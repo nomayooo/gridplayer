@@ -19,7 +19,6 @@ from gridplayer.models.favourites import (
     FavouriteFolder,
     Favourites,
     FavouriteVideo,
-    FolderNames,
     FolderPath,
     FolderVideos,
     added_now,
@@ -43,6 +42,14 @@ MENU_NAME_MAX_LENGTH = 60
 
 class FavouritesManager(ManagerBase):
     error = pyqtSignal(str)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # the names of the folder the last was saved into, for the next to
+        # be offered it: in this window, until it closes; another window, or
+        # the player started again, offers the top
+        self._last_folder_names: list[str] = []
 
     @property
     def commands(self):
@@ -82,11 +89,10 @@ class FavouritesManager(ManagerBase):
         Settings().sync()
 
     def _last_folder(self, favourites: Favourites) -> FolderPath:
-        """Where the last was saved into, if it is still there; else the
-        top."""
+        """Where the last was saved into in this window, if it is still
+        there; else the top."""
 
-        names = Settings().get("favourites/last_folder").root
-        found = favourites.folder_named(names)
+        found = favourites.folder_named(self._last_folder_names)
 
         return () if found is None else found
 
@@ -135,9 +141,7 @@ class FavouritesManager(ManagerBase):
                 where_now(path)
 
         picked = where_now(folder)
-        names = asked_folders[folder]
-
-        Settings().set("favourites/last_folder", FolderNames(names))
+        self._last_folder_names = list(asked_folders[folder])
 
         return favourites, picked
 

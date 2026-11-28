@@ -12,7 +12,7 @@ from gridplayer.dialogs.favourites import (
     AddFavouriteDialog,
     ImportPlaylistsDialog,
 )
-from gridplayer.models.favourites import FavouriteFolder, Favourites, FolderNames
+from gridplayer.models.favourites import FavouriteFolder, Favourites
 from gridplayer.player.managers import favourites as manager_module
 from gridplayer.settings import default_value
 from tests.test_favourites import (
@@ -193,40 +193,69 @@ def stored(monkeypatch):
 
 
 class TestTheLastFolderOffered:
+    """The folder the last was saved into, offered for the next: in this
+    window only, and only until it closes."""
+
     def test_the_next_one_offered_where_the_last_went(self, stored, monkeypatch):
         asked = _add_into(monkeypatch, (1, 1))
+        manager = _manager(active=_block())
 
-        _manager(active=_block()).cmd_add_to_favourites()
-        assert stored["favourites/last_folder"] == FolderNames(["Music", "Live"])
+        manager.cmd_add_to_favourites()
+        manager._ctx.active_block = _block(uri=NEW.with_name("next.mp4"))
+        manager.cmd_add_to_favourites()
 
-        _manager(active=_block(uri=NEW.with_name("next.mp4"))).cmd_add_to_favourites()
         assert asked.call_args.kwargs["folder"] == (1, 1)
 
-    def test_found_by_name_when_moved(self, stored, monkeypatch):
-        stored["favourites/last_folder"] = FolderNames(["Music", "Live"])
-        stored["favourites"].root.insert(0, FavouriteFolder(name="New first"))
-        asked = _add_into(monkeypatch, ())
+    def test_not_kept_with_the_settings(self, stored, monkeypatch):
+        _add_into(monkeypatch, (1, 1))
 
         _manager(active=_block()).cmd_add_to_favourites()
+
+        assert "favourites/last_folder" not in stored
+
+    def test_another_window_offered_the_top(self, stored, monkeypatch):
+        asked = _add_into(monkeypatch, (1, 1))
+        _manager(active=_block()).cmd_add_to_favourites()
+
+        # a window of its own, or the player started again
+        _manager(active=_block(uri=NEW.with_name("next.mp4"))).cmd_add_to_favourites()
+
+        assert asked.call_args.kwargs["folder"] == ()
+
+    def test_found_by_name_when_moved(self, stored, monkeypatch):
+        asked = _add_into(monkeypatch, (1, 1))
+        manager = _manager(active=_block())
+        manager.cmd_add_to_favourites()
+        stored["favourites"].root.insert(0, FavouriteFolder(name="New first"))
+
+        asked = _add_into(monkeypatch, ())
+        manager._ctx.active_block = _block(uri=NEW.with_name("next.mp4"))
+        manager.cmd_add_to_favourites()
 
         assert asked.call_args.kwargs["folder"] == (2, 1)
 
     def test_the_top_when_it_is_gone(self, stored, monkeypatch):
-        stored["favourites/last_folder"] = FolderNames(["Removed"])
-        asked = _add_into(monkeypatch, ())
+        asked = _add_into(monkeypatch, (1, 1))
+        manager = _manager(active=_block())
+        manager.cmd_add_to_favourites()
+        stored["favourites"].root[1].items.pop(1)  # "Live", in "Music"
 
-        _manager(active=_block()).cmd_add_to_favourites()
+        asked = _add_into(monkeypatch, ())
+        manager._ctx.active_block = _block(uri=NEW.with_name("next.mp4"))
+        manager.cmd_add_to_favourites()
 
         assert asked.call_args.kwargs["folder"] == ()
 
     def test_one_already_a_favourite_offered_its_own(self, stored, monkeypatch):
-        stored["favourites/last_folder"] = FolderNames(["Music", "Live"])
         stored["favourites"].root.append(
             FavouriteFolder(name="Mine", items=[_video("Kept", path=NEW)])
         )
-        asked = _add_into(monkeypatch, ())
+        asked = _add_into(monkeypatch, (1, 1))
+        manager = _manager(active=_block(uri=NEW.with_name("other.mp4")))
+        manager.cmd_add_to_favourites()
 
-        _manager(active=_block()).cmd_add_to_favourites()
+        manager._ctx.active_block = _block()
+        manager.cmd_add_to_favourites()
 
         assert asked.call_args.kwargs["folder"] == (3,)
 
@@ -234,23 +263,24 @@ class TestTheLastFolderOffered:
         monkeypatch.setattr(
             manager_module.AddFavouriteDialog, "ask", Mock(return_value=None)
         )
+        manager = _manager(active=_block())
 
-        _manager(active=_block()).cmd_add_to_favourites()
+        manager.cmd_add_to_favourites()
 
-        assert "favourites/last_folder" not in stored
+        assert manager._last_folder_names == []
 
     def test_add_all_offered_it_and_remembers_it(self, stored, monkeypatch):
-        stored["favourites/last_folder"] = FolderNames(["Music"])
         asked = Mock(side_effect=lambda favourites, **_: (favourites, (2,)))
         monkeypatch.setattr(manager_module.AddAllFavouritesDialog, "ask", asked)
+        manager = _grid_of(_block())
+        manager._last_folder_names = ["Music"]
 
-        _grid_of(_block()).cmd_add_all_to_favourites()
+        manager.cmd_add_all_to_favourites()
 
         assert asked.call_args.kwargs["folder"] == (1,)
-        assert stored["favourites/last_folder"] == FolderNames(["Empty"])
+        assert manager._last_folder_names == ["Empty"]
 
     def test_import_offered_it_too(self, stored, monkeypatch, tmp_path):
-        stored["favourites/last_folder"] = FolderNames(["Music"])
         monkeypatch.setattr(
             manager_module.QFileDialog,
             "getOpenFileNames",
@@ -258,15 +288,24 @@ class TestTheLastFolderOffered:
         )
         asked = Mock(return_value=None)
         monkeypatch.setattr(manager_module.ImportPlaylistsDialog, "ask", asked)
+        manager = _manager()
+        manager._last_folder_names = ["Music"]
 
-        _manager().cmd_import_playlists()
+        manager.cmd_import_playlists()
 
         assert asked.call_args.kwargs["folder"] == (1,)
 
-    def test_kept_with_the_settings_and_read_back(self):
-        kept = FolderNames(["Music", "Live"])
 
-        assert FolderNames.model_validate_json(kept.model_dump_json()) == kept
+def test_one_kept_before_by_the_settings_let_go_of(tmp_path, monkeypatch):
+    from gridplayer import settings as settings_module
+
+    monkeypatch.setattr(settings_module, "get_app_data_dir", lambda: tmp_path)
+    ini = tmp_path / "settings.ini"
+    ini.write_text('[favourites]\nlast_folder="[\\"Music\\"]"\n')
+
+    settings_module._Settings()
+
+    assert "last_folder" not in ini.read_text()
 
 
 class TestTheWindowsPickIt:
