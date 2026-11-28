@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from PyQt5.QtCore import QSettings
 
-from gridplayer.models.favourites import Favourites, FolderNames
+from gridplayer.models.favourites import Favourites
 from gridplayer.models.file_bookmarks import RememberedBookmarks
 from gridplayer.models.keymap_overrides import KeymapOverrides
 from gridplayer.models.recent_list import (
@@ -263,7 +263,6 @@ _default_settings = {
     "favourites/sort": FavouritesSort.ADDED_DESC,
     # the folder a favourite was last saved into, for the next to be offered
     # it again; the top for none yet
-    "favourites/last_folder": FolderNames(),
     # playlists imported into the favourites opened too, as Open Playlist
     # opens one
     "favourites/open_after_import": False,
@@ -318,6 +317,9 @@ class _Settings:
         self._migrate_repeat_to_end_action()
         self._migrate_mouse_triggers()
         self._migrate_aspect_to_cell_view_mode()
+
+        # kept now by each window, for itself (see FavouritesManager)
+        self.settings.remove("favourites/last_folder")
 
     def _migrate_track_changes_flag(self):
         """Legacy bool "warn about unsaved changes" flag → close mode enum."""

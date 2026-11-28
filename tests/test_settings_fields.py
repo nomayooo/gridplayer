@@ -44,7 +44,6 @@ INTERNAL_SETTINGS = {
     "recent_list_playlists",
     "favourites",
     "favourites/sort",
-    "favourites/last_folder",
     "favourites/open_after_import",
     "export/loop_fade_s",
     "export/loop_order",

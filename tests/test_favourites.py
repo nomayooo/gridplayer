@@ -25,7 +25,6 @@ from gridplayer.models.favourites import (
     FavouriteFolder,
     Favourites,
     FavouriteVideo,
-    FolderNames,
     latest_added,
     videos_in,
 )
@@ -220,7 +219,6 @@ def stored(monkeypatch):
     values = {
         "favourites": _favourites(),
         "favourites/sort": FavouritesSort.OWN,
-        "favourites/last_folder": FolderNames(),
     }
 
     monkeypatch.setattr(
