@@ -4,6 +4,7 @@ import secrets
 from functools import partial
 from operator import attrgetter
 from pathlib import Path
+from time import monotonic
 
 from pydantic_extra_types.color import Color
 from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
@@ -130,6 +131,10 @@ LEAVING_END_ACTIONS = frozenset(
         VideoEndAction.CLOSE,
     }
 )
+
+
+# the furthest the time is guessed on from where VLC last told it
+TIME_GUESS_MAX_MS = 1000
 
 
 class VideoBlock(QWidget):
@@ -1325,6 +1330,7 @@ class VideoBlock(QWidget):
         is_wrapped = self._is_loop_wrapped(new_time)
 
         self.time = new_time
+        self._time_seen_at = monotonic()
 
         is_seek_on_its_way = self._follow_seek(new_time)
 
@@ -2289,6 +2295,30 @@ class VideoBlock(QWidget):
         """
 
         return arriving_time(self.time, self._seek_target)
+
+    @property
+    def time_now(self) -> int:
+        """Where the video is at this moment, as near as can be told.
+
+        VLC tells the time every half a second or so: playing, the video is
+        on by the time since it last did, as fast as it plays. Paused, or a
+        seek on its way, as it says (see arriving_time).
+        """
+
+        seen_at = getattr(self, "_time_seen_at", None)
+
+        if (
+            seen_at is None
+            or self.is_live
+            or self.video_params.is_paused
+            or self.is_seek_on_its_way
+        ):
+            return self.arriving_time
+
+        since_ms = (monotonic() - seen_at) * 1000 * self.video_params.rate
+
+        # no further than the next would have told, should one not come
+        return self.time + round(min(since_ms, TIME_GUESS_MAX_MS))
 
     @property
     def is_seek_on_its_way(self) -> bool:

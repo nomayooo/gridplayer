@@ -209,6 +209,7 @@ PAGES = (
                 "player/seek_preview",
                 "player/show_bookmark_list",
                 Indented("player/bookmark_list_position"),
+                "player/bookmark_lead_s",
             ),
             Section(
                 tray_text(

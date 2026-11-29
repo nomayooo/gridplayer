@@ -5,6 +5,7 @@ from gridplayer.params.settings_fields import choices
 from gridplayer.params.settings_fields.kinds import (
     CheckboxField,
     ComboField,
+    FloatSpinField,
     KeymapField,
     LanguageField,
     PathField,
@@ -102,6 +103,21 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         label=translate("SettingsDialog", "Bookmark list position"),
         choices=choices.bookmark_list_positions,
         enabled_when=When("player/show_bookmark_list"),
+    ),
+    FloatSpinField(
+        settings_key="player/bookmark_lead_s",
+        label=translate("SettingsDialog", "Bookmark a playing video earlier by"),
+        minimum=0.0,
+        maximum=5.0,
+        decimals=1,
+        step=0.1,
+        suffix=translate("SettingsDialog", "(s)"),
+        tooltip=translate(
+            "SettingsDialog",
+            "A bookmark added while the video plays goes this much before the"
+            " moment the key is pressed, for the time it takes to press it."
+            " Paused, it goes where the video is.",
+        ),
     ),
     CheckboxField(
         settings_key="player/media_keys_background",

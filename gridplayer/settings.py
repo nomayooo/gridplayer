@@ -80,6 +80,8 @@ _default_settings = {
     # a video's bookmarks listed over it, to pick one from, and where;
     # the same for every playlist
     "player/show_bookmark_list": True,
+    # a bookmark added while the video plays goes this much before
+    "player/bookmark_lead_s": 0.5,
     "player/bookmark_list_position": BookmarkListPosition.TOP_LEFT,
     "player/media_keys_background": True,
     "player/one_instance": True,
