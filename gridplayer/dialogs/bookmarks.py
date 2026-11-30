@@ -948,7 +948,7 @@ class BookmarksDialog(QDialog):
         # way counts as there, as VLC reports a time a hair short of where
         # one landed, and a jump to a bookmark would read as short of it.
         if self._block.is_video_initialized:
-            position_ms = self._block.bookmarker.time_to_add
+            position_ms = self._block.bookmarker.time_told
 
         self._tell(position_ms)
         self._model.set_here(self._block.bookmarker.here)
@@ -1463,7 +1463,7 @@ class BookmarksDialog(QDialog):
         if not block.is_video_initialized:
             return
 
-        time_ms = block.bookmarker.time_to_add
+        time_ms = block.bookmarker.time_pressed
 
         if is_bookmarked(block.bookmarks, time_ms):
             self._pick_times([self._nearest_time(time_ms)])
@@ -1544,7 +1544,7 @@ class BookmarksDialog(QDialog):
         if row is None or not self._block.is_video_initialized:
             return
 
-        self._move(row, self._block.bookmarker.time_to_add)
+        self._move(row, self._block.bookmarker.time_pressed)
 
     def _move(self, row, time_ms):
         bookmarks = self._block.bookmarks

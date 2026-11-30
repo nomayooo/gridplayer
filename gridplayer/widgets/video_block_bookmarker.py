@@ -20,6 +20,7 @@ from gridplayer.dialogs.bookmarks import BookmarksDialog, held_end_action_txt
 from gridplayer.models.bookmark import Bookmark, bookmark_color
 from gridplayer.models.seek_mark import SeekMark, SeekMarkKind
 from gridplayer.params.static import VideoEndAction
+from gridplayer.settings import Settings
 from gridplayer.utils.bookmarks import (
     bookmark_at,
     default_bookmark_name,
@@ -129,7 +130,8 @@ class Bookmarker(VideoBlockPart):
 
     @property
     def time_to_add(self) -> int:
-        """Where a bookmark added now goes: where the video is.
+        """Where the video is, for a bookmark to go: at this moment, not
+        when VLC last told the time.
 
         A seek still on its way is where the viewer means, not where the
         stream reports it has got to so far. At the very end, the last moment
@@ -137,9 +139,34 @@ class Bookmarker(VideoBlockPart):
         and never reached.
         """
 
+        return self._within(self._block.time_now)
+
+    @property
+    def time_told(self) -> int:
+        """As time_to_add, at the time VLC last told: to go on from in the
+        bookmarks window, which goes on from each by itself."""
+
+        return self._within(self._block.arriving_time)
+
+    @property
+    def time_pressed(self) -> int:
+        """Where a bookmark added or moved here now goes: where the video is
+        (time_to_add); playing, a little before it, as set, the moment meant
+        being seen before the key is pressed."""
+
+        block = self._block
+        time_ms = self.time_to_add
+
+        if not block.video_params.is_paused and not block.is_seek_on_its_way:
+            lead_s = Settings().get("player/bookmark_lead_s")
+            time_ms -= round(lead_s * 1000 * block.video_params.rate)
+
+        return self._within(time_ms)
+
+    def _within(self, time_ms: int) -> int:
         last = max(self._block.video_driver.length - 1, 0)
 
-        return min(max(self._block.arriving_time, 0), last)
+        return min(max(time_ms, 0), last)
 
     @property
     def is_editing(self) -> bool:
@@ -152,7 +179,7 @@ class Bookmarker(VideoBlockPart):
     @only_seekable
     def add(self):
         bookmarks = self._block.bookmarks
-        time_ms = self.time_to_add
+        time_ms = self.time_pressed
 
         if is_bookmarked(bookmarks, time_ms):
             self._block.info_change.emit(translate("Bookmarks", "Already bookmarked"))
