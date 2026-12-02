@@ -125,44 +125,59 @@ class TestThePicturesLink:
         assert cover_link_in("<img src=a.png>", "img[[", self.URL) is None
 
 
+class _Client:
+    """Pages and pictures, as a site would answer."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.asked = []
+
+    def _answer(self, url):
+        from gridplayer.utils.covers import Fetched
+
+        self.asked.append(url)
+        data = self.answers.get(url)
+        return Fetched(status=200, data=data) if data else Fetched(status=404)
+
+    def page(self, url):
+        return self._answer(url)
+
+    def get(self, url, _limit):
+        return self._answer(url)
+
+
 class TestFindingOne:
     @pytest.fixture
     def site(self, monkeypatch, tmp_path):
         monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "covers")
-        pages = {
-            "https://covers.example/search?q=emma": (
-                b'<div class="result"><img src="/c/emma.png"></div>'
-            ),
-            "https://covers.example/c/emma.png": _png(),
-        }
-        asked = []
-
-        def fetch(_session, url, _limit):
-            asked.append(url)
-            return pages.get(url)
-
-        monkeypatch.setattr(covers, "_fetch", fetch)
-        return asked
+        return _Client(
+            {
+                "https://covers.example/search?q=emma": (
+                    b'<div class="result"><img src="/c/emma.png"></div>'
+                ),
+                "https://covers.example/c/emma.png": _png(),
+            }
+        )
 
     def test_searched_fetched_and_kept(self, site, tmp_path):
-        data = find_cover(RULE, "emma", session=object())
+        data = find_cover(RULE, "emma", client=site)
 
         assert not QImage.fromData(data).isNull()
-        assert site == [
+        assert site.asked == [
             "https://covers.example/search?q=emma",
             "https://covers.example/c/emma.png",
         ]
         assert (tmp_path / "covers" / cover_key(RULE, "emma")).read_bytes() == data
 
     def test_kept_not_fetched_again(self, site):
-        find_cover(RULE, "emma", session=object())
-        site.clear()
+        find_cover(RULE, "emma", client=site)
+        site.asked.clear()
 
-        assert find_cover(RULE, "emma", session=object()) is not None
-        assert site == []
+        assert find_cover(RULE, "emma", client=site) is not None
+        assert site.asked == []
 
     def test_none_for_none_on_the_page(self, site, tmp_path):
-        assert find_cover(RULE, "nobody", session=object()) is None
+        assert find_cover(RULE, "nobody", client=site) is None
         assert not (tmp_path / "covers").exists()
 
 

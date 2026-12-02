@@ -236,6 +236,8 @@ PAGES = (
                 "covers/path_pattern",
                 "covers/search_url",
                 "covers/image_selector",
+                "covers/flaresolverr_url",
+                Indented("covers/flaresolverr_path"),
                 Slot("covers_test"),
             ),
             Section(

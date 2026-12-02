@@ -240,6 +240,32 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         maximum=1000,
         suffix=translate("SettingsDialog", "(sec)"),
     ),
+    TextField(
+        settings_key="covers/flaresolverr_url",
+        label=translate("SettingsDialog", "FlareSolverr address"),
+        placeholder="http://localhost:8191/v1",
+        tooltip=translate(
+            "SettingsDialog",
+            'For a site that shows Cloudflare\'s "checking your browser" page'
+            " instead of its own: the search is fetched again through"
+            " FlareSolverr, which runs it in a real browser. Leave empty not to"
+            " use it.",
+        ),
+    ),
+    PathField(
+        settings_key="covers/flaresolverr_path",
+        label=translate("SettingsDialog", "FlareSolverr program"),
+        placeholder=translate("SettingsDialog", "Started by hand"),
+        browse_title=translate("SettingsDialog", "FlareSolverr program"),
+        is_file=True,
+        tooltip=translate(
+            "SettingsDialog",
+            "Where flaresolverr.exe is: started when a search needs it and it is"
+            " not running, if its address is this computer's, and stopped when"
+            " the last GridPlayer window closes.",
+        ),
+        enabled_when=When("covers/flaresolverr_url"),
+    ),
     CheckboxField(
         settings_key="misc/mouse_hide",
         label=translate("SettingsDialog", "Hide mouse after timeout"),

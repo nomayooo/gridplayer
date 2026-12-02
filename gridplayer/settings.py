@@ -110,6 +110,9 @@ _default_settings = {
     "covers/path_pattern": "",
     "covers/search_url": "",
     "covers/image_selector": "",
+    # for a site that puts Cloudflare's check in the way (see utils.flaresolverr)
+    "covers/flaresolverr_url": "",
+    "covers/flaresolverr_path": "",
     "player/list_max_mb": 512,
     # empty means the screenshots folder in the app data folder, worked out
     # when a screenshot is taken so it follows a portable or moved data dir

@@ -6,7 +6,7 @@ why. Nothing is kept."""
 from gridplayer.utils.checkup import Check, CheckResult, CheckStatus, Checkup
 from gridplayer.utils.covers import (
     MAX_COVER_BYTES,
-    MAX_PAGE_BYTES,
+    CoverClient,
     CoverRule,
     elements_picked,
     link_of,
@@ -16,12 +16,11 @@ from gridplayer.utils.qt import translate
 
 
 class CoverCheckup(Checkup):
-    def __init__(self, rule: CoverRule, name: str, net_opts=None):
+    def __init__(self, rule: CoverRule, name: str, client: CoverClient | None = None):
         self._rule = rule
         self._name = name.strip()
-        self._net_opts = net_opts
+        self._client = client if client is not None else CoverClient()
 
-        self._session = None
         self._page_url = ""
         self._page: bytes | None = None
         self._link: str | None = None
@@ -74,13 +73,16 @@ class CoverCheckup(Checkup):
         if not self._page_url:
             return self._skipped()
 
-        status, data, error = self._fetch(self._page_url, MAX_PAGE_BYTES)
+        page = self._client.page(self._page_url)
 
-        if error:
+        if page.is_blocked:
+            return self._blocked(page)
+
+        if page.error:
             return CheckResult(
                 CheckStatus.FAILED,
                 translate("Covers Checkup", "Couldn't fetch the page: {ERROR}").format(
-                    ERROR=error
+                    ERROR=page.error
                 ),
                 translate(
                     "Covers Checkup",
@@ -89,20 +91,62 @@ class CoverCheckup(Checkup):
                 ),
             )
 
-        if status >= 400:
+        if page.status >= 400:
             return CheckResult(
                 CheckStatus.FAILED,
                 translate("Covers Checkup", "The site answered {STATUS}").format(
-                    STATUS=status
+                    STATUS=page.status
                 ),
             )
 
-        self._page = data
+        self._page = page.data
+        size = max(1, len(page.data) // 1024)
+
+        if page.is_solved:
+            return CheckResult(
+                CheckStatus.PASSED,
+                translate(
+                    "Covers Checkup",
+                    "Blocked by Cloudflare's bot check, got past it with"
+                    " FlareSolverr ({SIZE} KB)",
+                ).format(SIZE=size),
+            )
 
         return CheckResult(
             CheckStatus.PASSED,
-            translate("Covers Checkup", "Got the page ({SIZE} KB)").format(
-                SIZE=max(1, len(data) // 1024)
+            translate("Covers Checkup", "Got the page ({SIZE} KB)").format(SIZE=size),
+        )
+
+    def _blocked(self, page) -> CheckResult:
+        if not self._client.has_flaresolverr:
+            return CheckResult(
+                CheckStatus.FAILED,
+                translate("Covers Checkup", "Blocked by Cloudflare's bot check"),
+                translate(
+                    "Covers Checkup",
+                    "Run FlareSolverr, and set its address (and program, for"
+                    " GridPlayer to start it) in the Covers settings.",
+                ),
+            )
+
+        if page.error:
+            return CheckResult(
+                CheckStatus.FAILED,
+                translate(
+                    "Covers Checkup", "Blocked by Cloudflare's bot check; {ERROR}"
+                ).format(ERROR=page.error),
+                translate(
+                    "Covers Checkup",
+                    "Check that FlareSolverr is running at the address set, or"
+                    " that the program set is FlareSolverr's.",
+                ),
+            )
+
+        return CheckResult(
+            CheckStatus.FAILED,
+            translate(
+                "Covers Checkup",
+                "Blocked by Cloudflare's bot check, FlareSolverr too",
             ),
         )
 
@@ -159,17 +203,17 @@ class CoverCheckup(Checkup):
 
         from PyQt5.QtGui import QImage
 
-        status, data, error = self._fetch(self._link, MAX_COVER_BYTES)
+        picture = self._client.get(self._link, MAX_COVER_BYTES)
 
-        if error or status >= 400:
+        if not picture.is_ok:
             return CheckResult(
                 CheckStatus.FAILED,
                 translate("Covers Checkup", "Couldn't fetch it: {ERROR}").format(
-                    ERROR=error or status
+                    ERROR=picture.why
                 ),
             )
 
-        image = QImage.fromData(data)
+        image = QImage.fromData(picture.data)
 
         if image.isNull():
             return CheckResult(
@@ -189,33 +233,9 @@ class CoverCheckup(Checkup):
             ).format(
                 WIDTH=image.width(),
                 HEIGHT=image.height(),
-                SIZE=max(1, len(data) // 1024),
+                SIZE=max(1, len(picture.data) // 1024),
             ),
         )
-
-    def _fetch(self, url: str, limit: int) -> tuple[int, bytes, str]:
-        from gridplayer.utils.network import fetch_capped
-
-        try:
-            status, data = fetch_capped(self._get_session(), url, limit + 1)
-        except Exception as e:
-            return 0, b"", str(e) or type(e).__name__
-
-        if len(data) > limit:
-            return status, b"", translate("Covers Checkup", "too large")
-
-        return status, data, ""
-
-    def _get_session(self):
-        if self._session is None:
-            from streamlink import Streamlink
-
-            from gridplayer.utils.network import configure_session
-
-            self._session = Streamlink()
-            configure_session(self._session, self._net_opts)
-
-        return self._session
 
     @staticmethod
     def _skipped() -> CheckResult:

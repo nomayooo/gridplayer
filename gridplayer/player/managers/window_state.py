@@ -9,6 +9,7 @@ from gridplayer.params.static import PLAYER_INITIAL_SIZE, PLAYER_MIN_SIZE, Windo
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
+from gridplayer.utils import flaresolverr
 from gridplayer.utils.misc import force_terminate
 from gridplayer.utils.taskbar import (
     is_taskbar_hiding_available,
@@ -167,6 +168,12 @@ class WindowStateManager(ManagerBase):
         self._ctx.commands.force_close_playlist()
 
         self.closing.emit()
+
+        # FlareSolverr, if this is the last GridPlayer and one started it
+        try:
+            flaresolverr.stop_if_last()
+        except Exception:
+            self._log.exception("FlareSolverr not stopped")
 
         force_terminate()
 

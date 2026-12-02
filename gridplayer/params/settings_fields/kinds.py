@@ -64,9 +64,12 @@ class TextField(SettingField):
 
 @dataclass(frozen=True, kw_only=True)
 class PathField(TextField):
-    """A folder, typed or picked."""
+    """A folder, typed or picked; or a file, if is_file."""
 
     browse_title: str
+    is_file: bool = False
+    # the kinds of file offered, as QFileDialog takes them
+    file_filter: str = ""
     # where picking starts for what is typed, by default what is typed
     start_dir: Callable[[str], Path] | None = None
 

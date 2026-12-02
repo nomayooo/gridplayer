@@ -392,7 +392,7 @@ class SettingsDialog(PagedDialog):
         """Search for the cover of a name typed in, with the Covers section
         and the network settings as the pages have them now."""
 
-        from gridplayer.utils.covers import CoverRule
+        from gridplayer.utils.covers import CoverClient, CoverRule
         from gridplayer.utils.covers_checkup import CoverCheckup
 
         name, is_ok = QInputDialog.getText(
@@ -416,7 +416,14 @@ class SettingsDialog(PagedDialog):
             selector=self.value("covers/image_selector"),
         )
 
-        CheckupDialog(self, CoverCheckup(rule, name, self.network_opts_on_page)).exec_()
+        client = CoverClient(
+            net_opts=self.network_opts_on_page,
+            is_cookies=self.value("cookies/enabled"),
+            flaresolverr_url=self.value("covers/flaresolverr_url"),
+            flaresolverr_program=self.value("covers/flaresolverr_path"),
+        )
+
+        CheckupDialog(self, CoverCheckup(rule, name, client)).exec_()
 
     def run_network_checkup(self):
         """Try the network settings as the page has them now.

@@ -197,7 +197,7 @@ def keep_cover(key: str, data: bytes) -> None:
         _log.warning(f"Cover not kept: {e}")
 
 
-def find_cover(rule: CoverRule, name: str, session=None) -> bytes | None:
+def find_cover(rule: CoverRule, name: str, client=None) -> bytes | None:
     """The cover for a file of this name: kept, or else searched for,
     fetched and kept. None where none is found."""
 
@@ -208,61 +208,233 @@ def find_cover(rule: CoverRule, name: str, session=None) -> bytes | None:
     if data is not None and _is_picture(data):
         return data
 
-    if session is None:
-        session = _session()
+    if client is None:
+        client = CoverClient.from_settings()
 
     page_url = search_url_for(rule.search_url, name)
-    page = _fetch(session, page_url, MAX_PAGE_BYTES)
+    page = client.page(page_url)
 
-    if page is None:
+    if not page.is_ok:
+        _log.info(f"Cover search failed: {page_url}: {page.why}")
         return None
 
-    link = cover_link_in(page, rule.selector, page_url)
+    link = cover_link_in(page.data, rule.selector, page_url)
 
     if link is None:
         _log.info(f"No cover on {page_url} for {rule.selector!r}")
         return None
 
-    data = _fetch(session, link, MAX_COVER_BYTES)
+    picture = client.get(link, MAX_COVER_BYTES)
 
-    if data is None or not _is_picture(data):
-        _log.info(f"Cover at {link} is not a picture")
+    if not picture.is_ok or not _is_picture(picture.data):
+        _log.info(f"Cover at {link} is not a picture: {picture.why}")
         return None
 
-    keep_cover(key, data)
+    keep_cover(key, picture.data)
 
-    return data
-
-
-def _fetch(session, url: str, limit: int) -> bytes | None:
-    from gridplayer.utils.network import fetch_capped
-
-    try:
-        status, data = fetch_capped(session, url, limit + 1)
-    except Exception as e:
-        _log.info(f"Cover search failed: {url}: {e}")
-        return None
-
-    if status >= 400 or len(data) > limit:
-        _log.info(f"Cover search failed: {url}: {status}, {len(data)} bytes")
-        return None
-
-    return data
+    return picture.data
 
 
 def _is_picture(data: bytes) -> bool:
     return not QImage.fromData(data).isNull()
 
 
-def _session():
-    from streamlink import Streamlink
+@dataclass(frozen=True)
+class Fetched:
+    """What came back for a URL: the status and the body; or why nothing
+    did. Whether it was a check of Cloudflare's in the way, and whether it
+    came through FlareSolverr."""
 
-    from gridplayer.utils.network import configure_session
+    status: int = 0
+    data: bytes = b""
+    error: str = ""
+    is_blocked: bool = False
+    is_solved: bool = False
 
-    session = Streamlink()
-    configure_session(session)
+    @property
+    def is_ok(self) -> bool:
+        return not self.error and not self.is_blocked and 0 < self.status < 400
 
-    return session
+    @property
+    def why(self) -> str:
+        if self.error:
+            return self.error
+        if self.is_blocked:
+            return "blocked by Cloudflare"
+        return f"answered {self.status}"
+
+
+# the cookies and the browser FlareSolverr got past a site's check with, by
+# its host: sent with what is fetched from it next, for the rest of the run
+_cleared: dict[str, tuple[dict, str]] = {}
+
+
+class CoverClient:
+    """Fetches for the cover search: as Chrome does, where curl_cffi is
+    there (not in the 32-bit Windows build), through the network settings
+    and with the cookies; a page Cloudflare checks fetched again through
+    FlareSolverr, if it is set."""
+
+    def __init__(
+        self,
+        net_opts=None,
+        is_cookies=True,
+        flaresolverr_url: str = "",
+        flaresolverr_program: str = "",
+    ):
+        self._net_opts = net_opts
+        self._is_cookies = is_cookies
+        self._flaresolverr_url = flaresolverr_url.strip()
+        self._flaresolverr_program = flaresolverr_program.strip()
+
+    @classmethod
+    def from_settings(cls) -> "CoverClient":
+        from gridplayer.settings import Settings
+
+        settings = Settings()
+
+        return cls(
+            is_cookies=settings.get("cookies/enabled"),
+            flaresolverr_url=settings.get("covers/flaresolverr_url"),
+            flaresolverr_program=settings.get("covers/flaresolverr_path"),
+        )
+
+    @property
+    def has_flaresolverr(self) -> bool:
+        return bool(self._flaresolverr_url)
+
+    def page(self, url: str) -> Fetched:
+        """A page: through FlareSolverr where Cloudflare's check is in the
+        way and it is set."""
+
+        fetched = self.get(url, MAX_PAGE_BYTES)
+
+        if not fetched.is_blocked or not self._flaresolverr_url:
+            return fetched
+
+        return self._solve(url)
+
+    def get(self, url: str, limit: int) -> Fetched:
+        try:
+            status, data = self._http_get(url, limit + 1)
+        except Exception as e:
+            return Fetched(error=str(e) or type(e).__name__)
+
+        if len(data) > limit:
+            return Fetched(status=status, error="too large")
+
+        from gridplayer.utils.flaresolverr import is_challenge
+
+        return Fetched(status=status, data=data, is_blocked=is_challenge(status, data))
+
+    def _solve(self, url: str) -> Fetched:
+        from gridplayer.utils import flaresolverr
+
+        if not flaresolverr.ensure_running(
+            self._flaresolverr_url, self._flaresolverr_program
+        ):
+            return Fetched(
+                error=f"FlareSolverr not running at {self._flaresolverr_url}",
+                is_blocked=True,
+            )
+
+        try:
+            solved = flaresolverr.solve(
+                self._flaresolverr_url, url, proxy=self._opts().proxy
+            )
+        except flaresolverr.FlareSolverrError as e:
+            return Fetched(error=f"FlareSolverr: {e}", is_blocked=True)
+
+        _cleared[_host(url)] = (solved.cookies, solved.user_agent)
+
+        return Fetched(
+            status=solved.status,
+            data=solved.html,
+            is_blocked=flaresolverr.is_challenge(solved.status, solved.html),
+            is_solved=True,
+        )
+
+    def _opts(self):
+        if self._net_opts is not None:
+            return self._net_opts
+
+        from gridplayer.utils.network import network_opts
+
+        return network_opts()
+
+    def _http_get(self, url: str, limit: int) -> tuple[int, bytes]:
+        try:
+            from curl_cffi import requests as curl_requests
+        except ImportError:
+            return self._streamlink_get(url, limit)
+
+        opts = self._opts()
+        cleared_cookies, cleared_agent = _cleared.get(_host(url), ({}, ""))
+
+        session = curl_requests.Session(
+            impersonate="chrome",
+            timeout=opts.timeout or 20,
+            verify=opts.verify_tls,
+            trust_env=opts.use_env,
+            proxies={"http": opts.proxy, "https": opts.proxy} if opts.proxy else None,
+        )
+
+        try:
+            jar = self._jar()
+            if jar is not None:
+                for cookie in jar:
+                    session.cookies.set(
+                        cookie.name, cookie.value or "", domain=cookie.domain
+                    )
+
+            for name, value in cleared_cookies.items():
+                session.cookies.set(name, value, domain=_host(url))
+
+            user_agent = cleared_agent or opts.user_agent
+            headers = {"User-Agent": user_agent} if user_agent else None
+
+            response = session.get(url, headers=headers, stream=True)
+
+            try:
+                data = bytearray()
+                for chunk in response.iter_content():
+                    data += chunk
+                    if len(data) >= limit:
+                        break
+                return response.status_code, bytes(data[:limit])
+            finally:
+                response.close()
+        finally:
+            session.close()
+
+    def _streamlink_get(self, url: str, limit: int) -> tuple[int, bytes]:
+        from streamlink import Streamlink
+
+        from gridplayer.utils.network import configure_session, fetch_capped
+
+        session = Streamlink()
+        configure_session(session, self._net_opts)
+
+        cleared_cookies, cleared_agent = _cleared.get(_host(url), ({}, ""))
+        headers = {"User-Agent": cleared_agent} if cleared_agent else {}
+
+        return fetch_capped(
+            session, url, limit, headers=headers, cookies=cleared_cookies or None
+        )
+
+    def _jar(self):
+        if not self._is_cookies:
+            return None
+
+        from gridplayer.utils.cookies import cookie_store, jar_or_none
+
+        return jar_or_none(cookie_store().jar)
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    return (urlsplit(url).hostname or "").casefold()
 
 
 class CoverFetcher(QObject):
