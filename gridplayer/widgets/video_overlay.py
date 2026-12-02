@@ -5,6 +5,7 @@ from PyQt5.QtCore import (
     QEvent,
     QPoint,
     QRect,
+    QSize,
     Qt,
     QTimer,
     pyqtSignal,
@@ -58,6 +59,10 @@ from gridplayer.widgets.video_overlay_icons import draw_play, draw_stop
 # far in over a cell with no picture, clear of its frame, which runs close
 # round the edge for them to stay where they are
 CONTROL_MARGIN = 10
+
+
+# how long a note of a cover not found stays
+COVER_NOTE_MS = 3000
 
 
 class OverlayMode(Enum):
@@ -150,8 +155,10 @@ class OverlayBlock(QWidget):
         self._is_active = False
 
         # a video's cover (see VideoBlock.cover), painted under the rest,
-        # shown while the cell would have the overlay hidden too
+        # shown while the cell would have the overlay hidden too; and what is
+        # said of it meanwhile, as long
         self._cover: QImage | None = None
+        self._is_cover_note_shown = False
         self._is_hidden_under_cover = False
         self._mode = OverlayMode.VIDEO
         self._is_on_chrome = False
@@ -185,6 +192,14 @@ class OverlayBlock(QWidget):
         self.label_info_hide_timer = QTimer()
         self.label_info_hide_timer.setSingleShot(True)
         self.label_info_hide_timer.timeout.connect(self.label_info.hide)
+
+        # what is said of a cover: on the overlay itself, not with its
+        # controls, which a cover hides
+        self.label_cover_note = OverlayShortLabel(parent=self)
+        self.label_cover_note.hide()
+        self.cover_note_timer = QTimer(self)
+        self.cover_note_timer.setSingleShot(True)
+        self.cover_note_timer.timeout.connect(self.clear_cover_note)
 
         self.label_info.hide()
         self.list_place_button.hide()
@@ -375,6 +390,7 @@ class OverlayBlock(QWidget):
     def resizeEvent(self, event):
         self._sync_progress_label()
         self._sync_bookmark_list()
+        self._place_cover_note()
 
     def paintEvent(self, event):
         self._paint_cover()
@@ -391,25 +407,77 @@ class OverlayBlock(QWidget):
         even while the cell has the overlay hidden, its controls hidden
         then."""
 
-        was_covered = self._cover is not None
         self._cover = None if image is None or image.isNull() else image
 
-        if self._cover is not None and not was_covered:
+        self._sync_held_open()
+        self._cover_changed()
+        self.update()
+
+    def show_cover_note(self, text: str, is_lasting: bool = False):
+        """Something said of the cover, over the video, even while the cell
+        has the overlay hidden: until another is said or it is taken away,
+        if lasting; else for a few seconds."""
+
+        note = self.label_cover_note
+        note.text = text
+        self._is_cover_note_shown = True
+        self._place_cover_note()
+        note.show()
+        note.raise_()
+
+        if is_lasting:
+            self.cover_note_timer.stop()
+        else:
+            self.cover_note_timer.start(COVER_NOTE_MS)
+
+        self._sync_held_open()
+        self._cover_changed()
+
+    def clear_cover_note(self):
+        self.cover_note_timer.stop()
+
+        if not self._is_cover_note_shown:
+            return
+
+        self._is_cover_note_shown = False
+        self.label_cover_note.hide()
+        self._sync_held_open()
+        self._cover_changed()
+
+    @property
+    def cover_note(self) -> str | None:
+        return self.label_cover_note.text if self._is_cover_note_shown else None
+
+    def _place_cover_note(self):
+        """In the middle of the cell."""
+
+        note = self.label_cover_note
+        metrics = note.fontMetrics()
+        size = QSize(metrics.horizontalAdvance(note.text) + 20, metrics.height() + 12)
+        rect = QRect(QPoint(0, 0), size)
+        rect.moveCenter(self.rect().center())
+        note.setGeometry(rect)
+
+    @property
+    def _is_held_open(self) -> bool:
+        return self._cover is not None or self._is_cover_note_shown
+
+    def _sync_held_open(self):
+        """Shown, the controls hidden, while a cover or a note of it is up
+        and the cell would have the overlay hidden; hidden again after."""
+
+        if self._is_held_open:
             if not self.isVisible():
                 self._is_hidden_under_cover = True
                 self._show_cover_only(True)
                 super().show()
-        elif self._cover is None and was_covered:
-            if self._is_hidden_under_cover:
-                self._is_hidden_under_cover = False
-                self._show_cover_only(False)
-                super().hide()
-
-        self._cover_changed()
-        self.update()
+        elif self._is_hidden_under_cover:
+            self._is_hidden_under_cover = False
+            self._show_cover_only(False)
+            super().hide()
 
     def hide(self):
-        if self._cover is not None:
+        if self._is_held_open:
             self._is_hidden_under_cover = True
             self._show_cover_only(True)
             return

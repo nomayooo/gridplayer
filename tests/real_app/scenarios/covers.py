@@ -1,7 +1,8 @@
 """Covers: a video in a folder matching the pattern set, opened paused from
 Manage Favourites or a playlist, shows the cover found for its name on the
 search site set until it is first played, and not again when paused; the
-cover kept, not fetched again."""
+cover kept, not fetched again. Said to be looked for meanwhile, and said
+not to be found when it is not, with the mouse elsewhere too."""
 
 SETTINGS = {
     "covers/path_pattern": "folder",
@@ -42,14 +43,33 @@ def scenario(d):
         colour = centre_colour(cell)
         return colour.red() > 200 and colour.green() < 60 and colour.blue() < 60
 
+    # a site that takes a moment to answer
+    import time
+
+    find_cover = covers.find_cover
+
+    def slow_find_cover(*args, **kwargs):
+        time.sleep(1.5)
+        return find_cover(*args, **kwargs)
+
+    covers.find_cover = slow_find_cover
+
     # as Open in Manage Favourites opens it
     favourites = d.player._managers_inst["favourites"]
     favourites.open_favourites(
         [FavouriteVideo(name="A", path=clip)], [], is_paused=True
     )
     a = d.wait_for_cell("a.mp4")
+    a.overlay.hide()  # the mouse elsewhere
+    d.wait_until(
+        lambda: a.overlay.cover_note == "Looking for cover...", "said to be looking"
+    )
+    d.check("said with the mouse elsewhere", a.overlay.isVisible())
+    d.shot("looking for cover", a)
     d.wait_until(lambda: a.is_playable, "loaded")
     d.wait_until(lambda: a.cover.is_shown, "cover shown", timeout=15)
+    d.check("no longer said", a.overlay.cover_note is None, a.overlay.cover_note)
+    covers.find_cover = find_cover
     d.wait_until(lambda: is_red(a), "the cover on screen")
     d.shot("cover", a)
     d.check("paused", a.video_params.is_paused)
@@ -87,3 +107,17 @@ def scenario(d):
     d.check("opened paused", b.video_params.is_paused)
     d.wait_until(lambda: b.cover.is_shown, "its cover, kept", timeout=15)
     d.wait_until(lambda: is_red(b), "on screen")
+    d.check("not said to be looking for one kept", b.overlay.cover_note is None)
+
+    # one the site has no page for
+    other = d.media.clips[1]
+    favourites.open_favourites(
+        [FavouriteVideo(name="B", path=other)], [], is_paused=True
+    )
+    c = d.wait_for_cell("b.mp4")
+    c.overlay.hide()
+    d.wait_until(lambda: c.overlay.cover_note == "No cover found", "said not found")
+    d.check("said with the mouse elsewhere", c.overlay.isVisible())
+    d.shot("no cover found", c)
+    d.wait_until(lambda: c.overlay.cover_note is None, "for a while", timeout=6)
+    d.check("no cover", not c.cover.is_shown)

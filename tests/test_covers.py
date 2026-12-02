@@ -161,7 +161,7 @@ class TestFindingOne:
 
 
 class _Fetcher(QObject):
-    """The covers, answered at once."""
+    """The covers, answered at once, or when told to."""
 
     found = pyqtSignal(str, object)
 
@@ -169,11 +169,17 @@ class _Fetcher(QObject):
         super().__init__()
         self.image = image
         self.asked = []
+        self.is_answering = True
 
     def cover(self, rule, name):
         self.asked.append(name)
-        self.found.emit(cover_key(rule, name), self.image)
+        if self.is_answering:
+            self.answer()
         return cover_key(rule, name)
+
+    def answer(self, image=...):
+        image = self.image if image is ... else image
+        self.found.emit(cover_key(RULE, self.asked[-1]), image)
 
 
 @pytest.fixture
@@ -264,6 +270,66 @@ class TestTheCell:
         block.set_pause(False)
 
         assert not block.overlay.isVisibleTo(block)
+
+
+class TestSaidMeanwhile:
+    """Looking for it said on the cell while it is looked for, and not found
+    said if it is not: shown with the overlay hidden too."""
+
+    @pytest.fixture
+    def looking(self, opened, fetcher, monkeypatch, tmp_path):
+        monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "kept")
+        fetcher.is_answering = False
+        block = opened()
+        return block
+
+    def test_looking_said(self, looking):
+        assert looking.overlay.cover_note == "Looking for cover..."
+        assert looking.overlay.label_cover_note.isVisibleTo(looking.overlay)
+
+    def test_said_with_the_overlay_hidden(self, looking):
+        looking.overlay.hide()
+
+        assert looking.overlay.isVisibleTo(looking)
+        assert looking.overlay.label_cover_note.isVisibleTo(looking.overlay)
+        assert not looking.overlay.control_widget.isVisibleTo(looking.overlay)
+
+    def test_gone_once_found(self, looking, fetcher):
+        fetcher.answer()
+
+        assert looking.overlay.cover_note is None
+        assert looking.cover.is_shown
+
+    def test_not_found_said_for_a_while(self, looking, fetcher):
+        looking.overlay.hide()
+
+        fetcher.answer(None)
+
+        assert looking.overlay.cover_note == "No cover found"
+        assert looking.overlay.isVisibleTo(looking)
+
+        looking.overlay.cover_note_timer.timeout.emit()
+
+        assert not looking.overlay.isVisibleTo(looking)
+
+    def test_gone_once_played(self, looking):
+        looking.overlay.hide()
+
+        looking.set_pause(False)
+
+        assert looking.overlay.cover_note is None
+        assert not looking.overlay.isVisibleTo(looking)
+
+    def test_not_said_for_one_kept(self, opened, fetcher, monkeypatch, tmp_path):
+        kept = tmp_path / "kept"
+        kept.mkdir()
+        (kept / cover_key(RULE, "emma")).write_bytes(_png())
+        monkeypatch.setattr(covers, "covers_dir", lambda: kept)
+        fetcher.is_answering = False
+
+        block = opened()
+
+        assert block.overlay.cover_note is None
 
 
 def test_a_favourite_opened_paused_wants_its_cover():

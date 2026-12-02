@@ -4,6 +4,7 @@ Favourites or a playlist, until it is first played (see utils.covers)."""
 from pathlib import Path
 
 from gridplayer.utils import covers
+from gridplayer.utils.qt import translate
 from gridplayer.widgets.video_block_guards import VideoBlockPart
 
 
@@ -21,7 +22,8 @@ class CoverControl(VideoBlockPart):
 
     def video_set(self):
         """The video put in the cell: its cover looked up, if it is to have
-        one, and shown as it comes."""
+        one, and shown as it comes; said to be looked for meanwhile, unless
+        it was kept, and said not to be found, if it is not."""
 
         params = self._block.video_params
 
@@ -47,6 +49,12 @@ class CoverControl(VideoBlockPart):
             self._is_listening = True
 
         self._key = covers.cover_key(rule, uri.stem)
+
+        if not covers.is_kept(self._key):
+            self._block.overlay.show_cover_note(
+                translate("Covers", "Looking for cover..."), is_lasting=True
+            )
+
         fetcher.cover(rule, uri.stem)
 
     def played(self):
@@ -75,10 +83,18 @@ class CoverControl(VideoBlockPart):
         if params is None or not params.is_cover_wanted:
             return
 
+        if image is None:
+            self._block.overlay.show_cover_note(translate("Covers", "No cover found"))
+            return
+
+        self._block.overlay.clear_cover_note()
         self._block.overlay.set_cover(image)
 
     def _let_go(self):
         self._key = None
 
-        if self._block.overlay.has_cover:
-            self._block.overlay.set_cover(None)
+        overlay = self._block.overlay
+        overlay.clear_cover_note()
+
+        if overlay.has_cover:
+            overlay.set_cover(None)

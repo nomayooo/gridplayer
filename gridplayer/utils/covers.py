@@ -150,6 +150,10 @@ def covers_dir() -> Path:
     return get_app_data_dir() / COVERS_DIR
 
 
+def is_kept(key: str) -> bool:
+    return (covers_dir() / key).is_file()
+
+
 def kept_cover(key: str) -> bytes | None:
     path = covers_dir() / key
 
