@@ -1,6 +1,7 @@
 """Covers: a video in a folder matching the pattern set, opened paused from
 Manage Favourites or a playlist, shows the cover found for its name on the
-search sites set until it is first played, and not again when paused; the
+search sites set until it is first played, and small in a corner when
+paused after, gone again while it plays; the
 cover kept, not fetched again. The first site set has none: the second,
 tried after it, has. Said to be looked for meanwhile, and said
 not to be found when it is not, with the mouse elsewhere too."""
@@ -103,7 +104,27 @@ def scenario(d):
     d.act(a, "Play / Pause")
     d.wait_until(lambda: a.video_params.is_paused, "paused again")
     d.pump()
-    d.check("not back when paused", not a.cover.is_shown)
+    d.check("not back over the whole video when paused", not a.cover.is_shown)
+
+    # but small in the top right corner, with the mouse elsewhere too
+    d.wait_until(lambda: a.cover.is_thumbnail_shown, "small while paused")
+    a.overlay.hide()
+    d.pump()
+    thumbnail = a.overlay.cover_thumbnail_rect()
+    d.check("in the top right", thumbnail.right() > a.width() * 0.8, str(thumbnail))
+    picture = a.grab().toImage()
+    d.check(
+        "on screen there",
+        picture.pixelColor(thumbnail.center()).name() == "#ff0000",
+        picture.pixelColor(thumbnail.center()).name(),
+    )
+    d.check("the video in the middle", not is_red(a), centre_colour(a).name())
+    d.shot("small cover while paused", a)
+
+    d.act(a, "Play / Pause")
+    d.wait_until(lambda: not a.cover.is_thumbnail_shown, "gone while playing")
+    d.act(a, "Play / Pause")
+    d.wait_until(lambda: a.video_params.is_paused, "paused once more")
 
     kept = covers.covers_dir() / covers.cover_key(covers.rule_from_settings(), "a")
     d.check("the cover kept", kept.is_file())

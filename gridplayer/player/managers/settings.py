@@ -14,6 +14,13 @@ from gridplayer.settings import Settings
 from gridplayer.utils import cache
 from gridplayer.utils.qt import translate
 
+# what the videos read for a cover shown small while paused
+COVER_THUMBNAIL_SETTINGS = (
+    "covers/paused_thumbnail",
+    "covers/thumbnail_corner",
+    "covers/thumbnail_size",
+)
+
 # what puts the tray icon up and takes the taskbar button away; the rest are
 # read as they are needed
 TRAY_SETTINGS = ("player/tray_icon", "player/hide_taskbar")
@@ -40,6 +47,8 @@ class SettingsManager(ManagerBase):
     set_subtitle_encoding = pyqtSignal(str)
     set_bookmarks_shared = pyqtSignal(bool)
     sponsorblock_changed = pyqtSignal()
+    # how a paused video's cover is shown small
+    cover_thumbnail_changed = pyqtSignal()
     tray_settings_changed = pyqtSignal()
 
     @property
@@ -107,6 +116,9 @@ class SettingsManager(ManagerBase):
         # one signal for the lot: the videos read what they need themselves
         if self._setting_changes(previous_settings, SPONSORBLOCK_SETTINGS):
             self.sponsorblock_changed.emit()
+
+        if self._setting_changes(previous_settings, COVER_THUMBNAIL_SETTINGS):
+            self.cover_thumbnail_changed.emit()
 
         if self._setting_changes(previous_settings, TRAY_SETTINGS):
             self.tray_settings_changed.emit()

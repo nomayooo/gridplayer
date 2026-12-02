@@ -213,6 +213,29 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         ),
     ),
     CoverSourcesField(settings_key="covers/sources"),
+    CheckboxField(
+        settings_key="covers/paused_thumbnail",
+        label=translate("SettingsDialog", "Show the cover small while paused"),
+        tooltip=translate(
+            "SettingsDialog",
+            "A video that has a cover shows it small in a corner of its cell"
+            " while it is paused, once it has been played.",
+        ),
+    ),
+    ComboField(
+        settings_key="covers/thumbnail_corner",
+        label=translate("SettingsDialog", "Corner"),
+        choices=choices.cell_corners,
+        enabled_when=When("covers/paused_thumbnail"),
+    ),
+    SpinField(
+        settings_key="covers/thumbnail_size",
+        label=translate("SettingsDialog", "Size"),
+        minimum=5,
+        maximum=100,
+        suffix=translate("SettingsDialog", "% of the cell"),
+        enabled_when=When("covers/paused_thumbnail"),
+    ),
     SpinField(
         settings_key="player/video_init_timeout",
         label=translate("SettingsDialog", "Video initialization timeout"),

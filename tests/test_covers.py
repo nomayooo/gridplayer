@@ -34,8 +34,8 @@ RULE = CoverRule(
 )
 
 
-def _png(color="red") -> bytes:
-    image = QImage(8, 8, QImage.Format_RGB32)
+def _png(color="red", size=(8, 8)) -> bytes:
+    image = QImage(*size, QImage.Format_RGB32)
     image.fill(QColor(color))
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)

@@ -181,6 +181,10 @@ class Player(QWidget, ManagersManager):
                     "sponsorblock_changed",
                     "video_blocks.apply_sponsorblock_settings",
                 ),
+                (
+                    "cover_thumbnail_changed",
+                    "video_blocks.apply_cover_thumbnail_settings",
+                ),
             ],
             "playlist": [
                 ("s.arguments_received", "process_arguments"),

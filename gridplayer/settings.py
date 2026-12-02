@@ -31,6 +31,7 @@ from gridplayer.params.static import (
     AudioTrackMode,
     BookmarkListPosition,
     CacheMode,
+    CellCorner,
     ColorScheme,
     DropAction,
     FavouritesSort,
@@ -111,6 +112,11 @@ _default_settings = {
     "covers/path_pattern": "",
     # the sites tried, in turn
     "covers/sources": CoverSources([]),
+    # a video's cover shown small in a corner while it is paused, once the
+    # whole cover has gone; its height a share of the cell's, in percent
+    "covers/paused_thumbnail": True,
+    "covers/thumbnail_corner": CellCorner.TOP_RIGHT,
+    "covers/thumbnail_size": 30,
     # for a site that puts Cloudflare's check in the way (see utils.flaresolverr)
     "covers/flaresolverr_url": "",
     "covers/flaresolverr_path": "",
