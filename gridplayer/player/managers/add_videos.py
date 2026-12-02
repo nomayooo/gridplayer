@@ -1199,6 +1199,8 @@ def favourite_as_video(favourite, is_paused: bool = False) -> Video | None:
     return _video(
         favourite.path,
         playback_state=VideoInitialState.PAUSED if is_paused else None,
+        # opened paused, its cover shown, if it has one, until played
+        is_cover_wanted=True if is_paused else None,
         loops=list(favourite.loops),
         loop_start=favourite.loop_start,
         earlier_loop_starts=list(favourite.earlier_loop_starts),

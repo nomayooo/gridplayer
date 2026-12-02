@@ -462,7 +462,9 @@ class Playlist(BaseModel):
         return data or None
 
     def _video_data(self, video: Video) -> dict:
-        data = video.model_dump(mode="json", exclude_none=True)
+        data = video.model_dump(
+            mode="json", exclude_none=True, exclude={"is_cover_wanted"}
+        )
 
         if not self._effective_flag("save_position", "playlist/save_position"):
             data.pop("current_position", None)

@@ -278,3 +278,49 @@ class TestTheKeysThemselves:
 
         assert settings.get("network/proxy_mode") is ProxyMode.SYSTEM
         assert settings.get("network/timeout") == 0
+
+
+class TestCoverSearchTest:
+    def _pressed(self, dialog, monkeypatch, typed=("emma 5th", True)):
+        opened = []
+        monkeypatch.setattr(
+            settings_dialog,
+            "CheckupDialog",
+            lambda parent, checkup: _Opened(opened, checkup),
+        )
+        monkeypatch.setattr(
+            settings_dialog.QInputDialog, "getText", lambda *_a, **_k: typed
+        )
+
+        dialog.widget("covers/search_url").setText("https://s.example/q=")
+        dialog.widget("covers/image_selector").setText("img.cover")
+
+        dialog.coversTestButton.click()
+
+        return opened
+
+    def test_a_checkup_of_the_page_as_typed(self, dialog, monkeypatch):
+        from gridplayer.utils.covers_checkup import CoverCheckup
+
+        (checkup,) = self._pressed(dialog, monkeypatch)
+
+        assert isinstance(checkup, CoverCheckup)
+        assert checkup._rule.search_url == "https://s.example/q="
+        assert checkup._rule.selector == "img.cover"
+        assert checkup._name == "emma 5th"
+
+    def test_nothing_if_thought_better_of(self, dialog, monkeypatch):
+        assert self._pressed(dialog, monkeypatch, typed=("emma", False)) == []
+
+    def test_the_name_offered_again(self, dialog, monkeypatch):
+        offered = []
+        self._pressed(dialog, monkeypatch, typed=("emma", True))
+        monkeypatch.setattr(
+            settings_dialog.QInputDialog,
+            "getText",
+            lambda *_a, **kw: offered.append(kw["text"]) or ("", False),
+        )
+
+        dialog.coversTestButton.click()
+
+        assert offered == ["emma"]

@@ -19,6 +19,7 @@ from gridplayer.params.settings_bindings import VIDEO_PARAM_ATTRS
 from gridplayer.params.static import (
     SeekSyncMode,
     UnsavedChangesMode,
+    VideoInitialState,
     WindowState,
 )
 from gridplayer.player.managers.base import ManagerBase
@@ -429,7 +430,7 @@ class PlaylistManager(ManagerBase):
         )
 
         self.grid_state_loaded.emit(playlist.grid_state)
-        self.videos_loaded.emit(list(playlist.videos or []))
+        self.videos_loaded.emit(_as_opened(list(playlist.videos or [])))
 
         _emit_if_not_empty(
             (self.window_state_loaded, playlist.window_state),
@@ -755,6 +756,25 @@ def _is_same_state(one: tuple, other: tuple) -> bool:
         and len(lists) == len(other_lists)
         and all(_is_same_list(a, b) for a, b in zip(lists, other_lists, strict=True))
     )
+
+
+def _as_opened(videos: list) -> list:
+    """A playlist's videos as they open: each paused, as those opened from
+    Manage Favourites are, its cover shown until it is first played, unless
+    playlists are set to open as they were saved."""
+
+    if not Settings().get("player/open_playlists_paused"):
+        return videos
+
+    return [
+        video.model_copy(
+            update={
+                "playback_state": VideoInitialState.PAUSED,
+                "is_cover_wanted": True,
+            }
+        )
+        for video in videos
+    ]
 
 
 def _held_lightly(state: tuple) -> tuple:

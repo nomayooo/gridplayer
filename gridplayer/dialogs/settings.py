@@ -5,6 +5,7 @@ from PyQt5.QtCore import QLocale, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -62,6 +63,9 @@ class SettingsDialog(PagedDialog):
     that aren't settings (the Slots), and the few settings that lean on each
     other in a way a rule can't put.
     """
+
+    # the name last tried in Test cover search, offered again
+    _cover_test_name = ""
 
     # what the cache comes to, worked out on a thread of its own
     cache_measured = pyqtSignal(object)
@@ -230,6 +234,22 @@ class SettingsDialog(PagedDialog):
         self.streamingTestButton.clicked.connect(self.run_youtube_checkup)
         return _on_the_right(self.streamingTestButton)
 
+    def _slot_covers_test(self):
+        self.coversTestButton = QPushButton(
+            QIcon.fromTheme("checkup"),
+            translate("SettingsDialog", "Test cover search"),
+        )
+        self.coversTestButton.setToolTip(
+            translate(
+                "SettingsDialog",
+                "Search for the cover of a video name you type, with these"
+                " settings, and show whether a picture is found, or which step"
+                " fails",
+            )
+        )
+        self.coversTestButton.clicked.connect(self.run_covers_checkup)
+        return _on_the_right(self.coversTestButton)
+
     def _slot_cookies_list(self):
         self.cookiesList = CookieStoreList()
         self.cookiesList.error.connect(self.cookie_import_failed)
@@ -367,6 +387,43 @@ class SettingsDialog(PagedDialog):
         )
 
         CheckupDialog(self, checkup).exec_()
+
+    def run_covers_checkup(self):
+        """Search for the cover of a name typed in, with the Covers section
+        and the network settings as the pages have them now."""
+
+        from gridplayer.utils.covers import CoverClient, CoverRule
+        from gridplayer.utils.covers_checkup import CoverCheckup
+
+        name, is_ok = QInputDialog.getText(
+            self,
+            translate("SettingsDialog", "Test cover search"),
+            translate(
+                "SettingsDialog",
+                "The file name of a video to search for, without its extension:",
+            ),
+            text=SettingsDialog._cover_test_name,
+        )
+
+        if not is_ok or not name.strip():
+            return
+
+        SettingsDialog._cover_test_name = name.strip()
+
+        rule = CoverRule(
+            pattern=self.value("covers/path_pattern"),
+            search_url=self.value("covers/search_url"),
+            selector=self.value("covers/image_selector"),
+        )
+
+        client = CoverClient(
+            net_opts=self.network_opts_on_page,
+            is_cookies=self.value("cookies/enabled"),
+            flaresolverr_url=self.value("covers/flaresolverr_url"),
+            flaresolverr_program=self.value("covers/flaresolverr_path"),
+        )
+
+        CheckupDialog(self, CoverCheckup(rule, name, client)).exec_()
 
     def run_network_checkup(self):
         """Try the network settings as the page has them now.

@@ -368,8 +368,43 @@ def test_load_playlist_emits_videos_in_file_order(mocker):
     playlist = _playlist(videos, shuffle_on_load=False)
     assert manager.load_playlist(playlist) is True
 
-    assert loaded == [videos]
+    assert [[v.id for v in batch] for batch in loaded] == [[v.id for v in videos]]
     commands.shuffle_layout.assert_not_called()
+
+
+class TestOpenedPaused:
+    """A playlist's videos open paused, as those from Manage Favourites do,
+    each to show its cover until played; or as saved, if set so."""
+
+    def _loaded(self, mocker, **settings):
+        values = {**_default_settings, **settings}
+        mocker.patch.object(Settings(), "get", side_effect=values.__getitem__)
+        manager, _parent = _make_manager(_ctx_with_grid(GridState()))
+        mocker.patch.object(manager, "check_playlist_save", return_value=True)
+        _patch_playlist_settings(mocker, _CUSTOM_PLAYLIST_DEFAULTS)
+        loaded = []
+        manager.videos_loaded.connect(loaded.extend)
+
+        manager.load_playlist(_playlist([_video("a")], shuffle_on_load=False))
+
+        return loaded
+
+    def test_paused_with_their_covers_out_of_the_box(self, mocker):
+        (video,) = self._loaded(mocker)
+
+        assert video.playback_state == VideoInitialState.PAUSED
+        assert video.is_cover_wanted is True
+
+    def test_as_saved_if_set_so(self, mocker):
+        (video,) = self._loaded(mocker, **{"player/open_playlists_paused": False})
+
+        assert video.playback_state == VideoInitialState.PLAYING
+        assert not video.is_cover_wanted
+
+    def test_never_saved_with_the_playlist(self):
+        video = _video("a").model_copy(update={"is_cover_wanted": True})
+
+        assert "is_cover_wanted" not in _playlist([video], False).dumps()
 
 
 def test_load_playlist_shuffles_layout_when_flag_on(mocker):
@@ -385,7 +420,7 @@ def test_load_playlist_shuffles_layout_when_flag_on(mocker):
     playlist = _playlist(videos, shuffle_on_load=True)
     assert manager.load_playlist(playlist) is True
 
-    assert loaded == [videos]
+    assert [[v.id for v in batch] for batch in loaded] == [[v.id for v in videos]]
     commands.shuffle_layout.assert_called_once_with()
 
 

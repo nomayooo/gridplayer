@@ -189,12 +189,82 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         settings_key="player/reopen_last_playlist",
         label=translate("SettingsDialog", "Reopen last playlist on startup"),
     ),
+    CheckboxField(
+        settings_key="player/open_playlists_paused",
+        label=translate("SettingsDialog", "Open playlists paused"),
+        tooltip=translate(
+            "SettingsDialog",
+            "Each video of a playlist opens paused, as videos opened from Manage"
+            " Favourites do, showing its cover if it has one. Off, each opens as"
+            " it was saved.",
+        ),
+    ),
+    TextField(
+        settings_key="covers/path_pattern",
+        label=translate("SettingsDialog", "For videos whose path contains"),
+        placeholder=translate("SettingsDialog", "birthday, or */Birthdays/*"),
+        tooltip=translate(
+            "SettingsDialog",
+            "Videos opened paused from Favourites or a playlist whose path"
+            " contains this, in any letter case, on any drive, show a cover"
+            " until they are played. With * or ? in it, it is a pattern the"
+            " whole path has to match.",
+        ),
+    ),
+    TextField(
+        settings_key="covers/search_url",
+        label=translate("SettingsDialog", "Search for the cover at"),
+        placeholder="https://example.com/search?q=",
+        tooltip=translate(
+            "SettingsDialog",
+            "The video's file name, without its extension, is added to the end"
+            " of this address, or put in place of {name} if it has one. The"
+            " page that comes back is searched for the cover.",
+        ),
+    ),
+    TextField(
+        settings_key="covers/image_selector",
+        label=translate("SettingsDialog", "Cover on the page (CSS selector)"),
+        placeholder="div.results img",
+        tooltip=translate(
+            "SettingsDialog",
+            "Picks the cover on the search page: the first element it matches,"
+            " by its src, data-src, srcset, href or content. A cover found is"
+            " kept, and not fetched again.",
+        ),
+    ),
     SpinField(
         settings_key="player/video_init_timeout",
         label=translate("SettingsDialog", "Video initialization timeout"),
         minimum=1,
         maximum=1000,
         suffix=translate("SettingsDialog", "(sec)"),
+    ),
+    TextField(
+        settings_key="covers/flaresolverr_url",
+        label=translate("SettingsDialog", "FlareSolverr address"),
+        placeholder="http://localhost:8191/v1",
+        tooltip=translate(
+            "SettingsDialog",
+            'For a site that shows Cloudflare\'s "checking your browser" page'
+            " instead of its own: the search is fetched again through"
+            " FlareSolverr, which runs it in a real browser. Leave empty not to"
+            " use it.",
+        ),
+    ),
+    PathField(
+        settings_key="covers/flaresolverr_path",
+        label=translate("SettingsDialog", "FlareSolverr program"),
+        placeholder=translate("SettingsDialog", "Started by hand"),
+        browse_title=translate("SettingsDialog", "FlareSolverr program"),
+        is_file=True,
+        tooltip=translate(
+            "SettingsDialog",
+            "Where flaresolverr.exe is: started when a search needs it and it is"
+            " not running, if its address is this computer's, and stopped when"
+            " the last GridPlayer window closes.",
+        ),
+        enabled_when=When("covers/flaresolverr_url"),
     ),
     CheckboxField(
         settings_key="misc/mouse_hide",

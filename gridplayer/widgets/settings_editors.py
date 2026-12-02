@@ -307,6 +307,22 @@ class _PathEditor(_TextEditor):
         else:
             start = Path(typed) if typed else None
 
+        if self.spec.is_file:
+            if start is not None and not start.is_dir():
+                start = start.parent
+
+            picked, _ = QFileDialog.getOpenFileName(
+                self.widget,
+                self.spec.browse_title,
+                str(start) if start is not None and start.is_dir() else "",
+                self.spec.file_filter,
+            )
+
+            if picked:
+                self.widget.setText(str(Path(picked)))
+
+            return
+
         folder = QFileDialog.getExistingDirectory(
             self.widget,
             self.spec.browse_title,

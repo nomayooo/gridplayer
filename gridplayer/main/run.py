@@ -7,6 +7,7 @@ from gridplayer.main.init_app import init_app
 from gridplayer.main.init_icons import init_icon
 from gridplayer.params import env
 from gridplayer.settings import Settings
+from gridplayer.utils.flaresolverr import register_instance
 from gridplayer.utils.libvlc import init_vlc
 from gridplayer.utils.qt import translate
 from gridplayer.widgets.tooltip import install_tooltips
@@ -39,6 +40,10 @@ def run_app():
     from gridplayer.player import Player
 
     player = Player()
+
+    # among the GridPlayers running, for the last to close to stop what
+    # they started together (see utils.flaresolverr)
+    register_instance()
     app.installEventFilter(player)
 
     # after the player's, so it sees the clicks and keys the player takes
