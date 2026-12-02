@@ -25,14 +25,14 @@ class CoverSourcesList(QtWidgets.QWidget):
         self.table.setHorizontalHeaderLabels(
             [
                 translate("SettingsDialog", "Search address"),
-                translate("SettingsDialog", "Cover (CSS selector)"),
+                translate("SettingsDialog", "Cover (CSS selector or JSON field)"),
             ]
         )
         header = self.table.header_view
         header.setDefaultAlignment(Qt.AlignLeft)
         header.setSectionResizeMode(COLUMN_URL, QtWidgets.QHeaderView.Stretch)
         header.setSectionResizeMode(COLUMN_SELECTOR, QtWidgets.QHeaderView.Interactive)
-        header.resizeSection(COLUMN_SELECTOR, 220)
+        header.resizeSection(COLUMN_SELECTOR, 260)
 
         self.table.horizontalHeaderItem(COLUMN_URL).setToolTip(
             translate(
@@ -46,7 +46,11 @@ class CoverSourcesList(QtWidgets.QWidget):
             translate(
                 "SettingsDialog",
                 "Picks the cover on the search page: the first element it"
-                " matches, by its src, data-src, srcset, href or content.",
+                " matches, by its src, data-src, srcset, href or content.\n"
+                "For a site that answers in JSON, the path to the field that"
+                " holds the cover's link instead: fields joined by dots, a"
+                " number for a place in a list, commas between paths to try in"
+                " turn (images.jacket_image.large2, images.jacket_image.large).",
             )
         )
 

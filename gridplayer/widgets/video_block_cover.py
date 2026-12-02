@@ -32,13 +32,19 @@ class CoverControl(VideoBlockPart):
             return
 
         uri = params.uri
-        rule = covers.rule_from_settings()
 
-        if (
-            not isinstance(uri, Path)
-            or not rule.is_set
-            or not covers.is_matching(uri, rule.pattern)
-        ):
+        if not isinstance(uri, Path):
+            self._let_go()
+            return
+
+        rule = covers.rule_from_settings()
+        key = covers.cover_key(rule, uri.stem)
+        is_kept = covers.is_kept(key)
+
+        # one outside the pattern shown a cover all the same if one was
+        # found for it (Manage Favourites' Find Covers for Selected), but
+        # not looked for
+        if not is_kept and not (rule.is_set and covers.is_matching(uri, rule.pattern)):
             self._let_go()
             return
 
@@ -48,9 +54,9 @@ class CoverControl(VideoBlockPart):
             fetcher.found.connect(self._on_found)
             self._is_listening = True
 
-        self._key = covers.cover_key(rule, uri.stem)
+        self._key = key
 
-        if not covers.is_kept(self._key):
+        if not is_kept:
             self._block.overlay.show_cover_note(
                 translate("Covers", "Looking for cover..."), is_lasting=True
             )

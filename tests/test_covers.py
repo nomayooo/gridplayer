@@ -271,6 +271,21 @@ class TestTheCell:
         assert not block.cover.is_shown
         assert fetcher.asked == []
 
+    def test_one_kept_shown_for_a_file_elsewhere(
+        self, opened, fetcher, monkeypatch, tmp_path
+    ):
+        """Found from Manage Favourites, which looks for any picked."""
+
+        kept = tmp_path / "kept"
+        kept.mkdir()
+        monkeypatch.setattr(covers, "covers_dir", lambda: kept)
+        (kept / cover_key(RULE, "emma")).write_bytes(_png())
+
+        block = opened(folder="Wedding")
+
+        assert block.cover.is_shown
+        assert block.overlay.cover_note is None
+
     def test_none_for_one_not_opened_so(self, opened, fetcher):
         block = opened(is_cover_wanted=False)
 

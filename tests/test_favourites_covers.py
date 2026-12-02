@@ -168,11 +168,60 @@ class TestFindingTheMissing:
 
 
 class TestFindingThoseSelected:
-    def test_not_with_none_that_can_have_one(self, dialog):
+    def test_not_with_no_video_selected(self, dialog):
         assert not dialog.find_cover_button.isEnabled()
-        _tree_item(dialog, 1, 1).setSelected(True)
 
-        assert not dialog.find_cover_button.isEnabled()
+    def test_one_outside_the_pattern_looked_for_all_the_same(self, dialog, fetcher):
+        holiday = _tree_item(dialog, 1, 1)
+        assert holiday.text(COLUMN_COVER) == ""
+        holiday.setSelected(True)
+        assert dialog.find_cover_button.isEnabled()
+
+        dialog.find_selected_covers()
+
+        assert fetcher.asked == [("sea", True)]
+        assert holiday.text(COLUMN_COVER) == "Looking..."
+
+    def test_one_outside_the_pattern_said_once_found(self, dialog, fetcher, kept):
+        holiday = _tree_item(dialog, 1, 1)
+        holiday.setSelected(True)
+        dialog.find_selected_covers()
+
+        kept("sea")
+        fetcher.answer("sea", True)
+
+        assert holiday.text(COLUMN_COVER) == "Found"
+        assert not holiday.icon(COLUMN_COVER).isNull()
+
+    def test_one_outside_the_pattern_said_none_found(self, dialog, fetcher):
+        holiday = _tree_item(dialog, 1, 1)
+        holiday.setSelected(True)
+        dialog.find_selected_covers()
+
+        fetcher.answer("sea", False)
+
+        assert holiday.text(COLUMN_COVER) == "None found"
+
+    def test_outside_the_pattern_not_among_the_missing(self, dialog, fetcher):
+        dialog.find_missing_covers()
+
+        assert ("sea", True) not in fetcher.asked
+
+    def test_with_no_pattern_set(self, monkeypatch, fetcher):
+        monkeypatch.setattr(
+            covers, "rule_from_settings", lambda: CoverRule("", RULE.sources)
+        )
+        dialog = ManageFavouritesDialog(_favourites())
+
+        # the column, for those looked for
+        assert not dialog.tree.isColumnHidden(COLUMN_COVER)
+        assert _cover(dialog, 1, 0) == ""
+        assert not dialog.find_missing_button.isEnabled()
+
+        _tree_item(dialog, 1, 0).setSelected(True)
+        assert dialog.find_cover_button.isEnabled()
+        dialog.find_selected_covers()
+        assert fetcher.asked == [("zoe", True)]
 
     def test_a_video(self, dialog, fetcher):
         _tree_item(dialog, 1, 0).setSelected(True)
@@ -187,7 +236,8 @@ class TestFindingThoseSelected:
 
         dialog.find_selected_covers()
 
-        assert fetcher.asked == [("zoe", True)]
+        # sea too, outside the pattern
+        assert fetcher.asked == [("zoe", True), ("sea", True)]
 
     def test_one_kept_looked_for_again(self, dialog, fetcher):
         _tree_item(dialog, 0).setSelected(True)
