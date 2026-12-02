@@ -13,7 +13,7 @@ is apart from the fetching, done off the GUI thread by CoverFetcher.
 import fnmatch
 import hashlib
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urljoin
@@ -197,17 +197,46 @@ def keep_cover(key: str, data: bytes) -> None:
         _log.warning(f"Cover not kept: {e}")
 
 
-def find_cover(rule: CoverRule, name: str, client=None) -> bytes | None:
+def find_cover(
+    rule: CoverRule, name: str, client=None, is_again: bool = False
+) -> bytes | None:
     """The cover for a file of this name: kept, or else searched for,
-    fetched and kept. None where none is found."""
+    fetched and kept. None where none is found.
+
+    Again: searched for even if one is kept, the one found kept in its
+    place, the one kept still had where none is."""
+
+    data, _ = look_for_cover(rule, name, client, is_again)
+
+    return data
+
+
+def look_for_cover(
+    rule: CoverRule, name: str, client=None, is_again: bool = False
+) -> tuple[bytes | None, bool]:
+    """As find_cover, and whether it was found by searching just now."""
 
     key = cover_key(rule, name)
 
     data = kept_cover(key)
 
-    if data is not None and _is_picture(data):
-        return data
+    if data is not None and not _is_picture(data):
+        data = None
 
+    if data is not None and not is_again:
+        return data, False
+
+    found = _searched_cover(rule, name, client)
+
+    if found is None:
+        return data, False
+
+    keep_cover(key, found)
+
+    return found, True
+
+
+def _searched_cover(rule: CoverRule, name: str, client=None) -> bytes | None:
     if client is None:
         client = CoverClient.from_settings()
 
@@ -229,8 +258,6 @@ def find_cover(rule: CoverRule, name: str, client=None) -> bytes | None:
     if not picture.is_ok or not _is_picture(picture.data):
         _log.info(f"Cover at {link} is not a picture: {picture.why}")
         return None
-
-    keep_cover(key, picture.data)
 
     return picture.data
 
@@ -439,12 +466,15 @@ def _host(url: str) -> str:
 
 class CoverFetcher(QObject):
     """Covers looked up off the GUI thread, a couple at a time, each once
-    a run: those found as pictures, those not as None."""
+    a run: those found as pictures, those not as None. Looked up again
+    when asked to (Manage Favourites' Find Cover)."""
 
     # the key, and the picture or None
     found = pyqtSignal(str, object)
+    # the key, and whether it was found by searching just now; after found
+    searched = pyqtSignal(str, bool)
 
-    _came = pyqtSignal(str, object)
+    _came = pyqtSignal(str, object, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -453,44 +483,66 @@ class CoverFetcher(QObject):
             max_workers=COVERS_AT_ONCE, thread_name_prefix="cover"
         )
         self._found: dict[str, QImage | None] = {}
-        self._asked: set[str] = set()
+        # those being looked up, or waiting to be
+        self._asked: dict[str, Future] = {}
 
         self._came.connect(self._on_came)
 
-    def cover(self, rule: CoverRule, name: str) -> str:
+    def cover(self, rule: CoverRule, name: str, is_again: bool = False) -> str:
         """Looked up, unless it has been: the key it comes as. Found before,
-        it comes again at once."""
+        it comes again at once. Again: searched for anew, even if found or
+        kept (see find_cover)."""
 
         key = cover_key(rule, name)
 
-        if key in self._found:
+        if key in self._asked:
+            return key
+
+        if key in self._found and not is_again:
             self.found.emit(key, self._found[key])
-        elif key not in self._asked:
-            self._asked.add(key)
-            self._pool.submit(self._look_up, key, rule, name)
+        else:
+            self._asked[key] = self._pool.submit(
+                self._look_up, key, rule, name, is_again
+            )
 
         return key
+
+    def is_asked(self, key: str) -> bool:
+        return key in self._asked
+
+    def cancel(self, key: str) -> bool:
+        """Not looked up, if it is still waiting to be: whether it was."""
+
+        future = self._asked.get(key)
+
+        if future is None or not future.cancel():
+            return False
+
+        del self._asked[key]
+
+        return True
 
     def stop(self):
         self._pool.shutdown(wait=False, cancel_futures=True)
 
-    def _look_up(self, key: str, rule: CoverRule, name: str):
+    def _look_up(self, key: str, rule: CoverRule, name: str, is_again: bool):
         try:
-            data = find_cover(rule, name)
+            data, is_new = look_for_cover(rule, name, is_again=is_again)
         except Exception:
             _log.exception("Cover not looked up")
-            data = None
+            data, is_new = None, False
 
         # a QImage made here and handed over: it is not tied to a thread
         image = QImage.fromData(data) if data else None
 
-        self._came.emit(key, image)
+        self._came.emit(key, image, is_new)
 
-    def _on_came(self, key: str, image):
-        self._asked.discard(key)
+    def _on_came(self, key: str, image, is_new: bool):
+        self._asked.pop(key, None)
         self._found[key] = image
 
         self.found.emit(key, image)
+        self.searched.emit(key, is_new)
 
 
 _fetcher: CoverFetcher | None = None

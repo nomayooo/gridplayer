@@ -38,6 +38,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from gridplayer.dialogs.favourites_covers import FavouriteCovers
 from gridplayer.dialogs.input_dialog import QCustomTextInput
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.models.favourites import (
@@ -71,6 +72,7 @@ ITEM_ADDED = Qt.UserRole + 1
 ITEM_ORDER = Qt.UserRole + 2
 
 COLUMN_ADDED = 4
+COLUMN_COVER = 5
 
 
 def _loop_start_txt(loop_start: int) -> str:
@@ -671,7 +673,12 @@ class ManageFavouritesDialog(QDialog):
     Shown in their own order, or sorted by name or by when they were added,
     each folder's own, the sort kept for the next time and the menu's too;
     their own order is the one kept on OK all the same. Dragged about only
-    in it: sorted, there is no place to drop one in."""
+    in it: sorted, there is no place to drop one in.
+
+    With covers set up (Settings, Covers), whether each video has one is
+    said in a column, and covers are looked for, for the videos picked
+    (those in the folders picked too), or for all those without one.
+    Found, a cover is kept, as one found as a video opens is."""
 
     # the videos to open here, and the lists of them for new windows
     open_requested = pyqtSignal(object, object)
@@ -683,7 +690,7 @@ class ManageFavouritesDialog(QDialog):
         self.resize(860, 440)
 
         self.tree = HoverTree(self)
-        self.tree.setColumnCount(5)
+        self.tree.setColumnCount(6)
         self.tree.setHeaderLabels(
             [
                 translate("Favourites", "Name"),
@@ -691,6 +698,7 @@ class ManageFavouritesDialog(QDialog):
                 translate("Favourites", "Opens At"),
                 translate("Favourites", "File"),
                 translate("Favourites", "Date Added"),
+                translate("Favourites", "Cover"),
             ]
         )
         self.tree.header().setSectionResizeMode(0, QHeaderView.Interactive)
@@ -761,6 +769,25 @@ class ManageFavouritesDialog(QDialog):
         sort_label = QLabel(translate("Favourites", "Sort by:"), self)
         sort_label.setBuddy(self.sort_box)
 
+        self.covers = FavouriteCovers(self.tree, COLUMN_COVER, ITEM_FAVOURITE, self)
+        self.covers.progressed.connect(self._covers_progressed)
+
+        self.find_cover_button = QPushButton(
+            translate("Favourites", "Find Covers for Selected"), self
+        )
+        self.find_cover_button.clicked.connect(self.find_selected_covers)
+
+        self.find_missing_button = QPushButton(
+            translate("Favourites", "Find All Missing Covers"), self
+        )
+        self.find_missing_button.clicked.connect(self.find_missing_covers)
+
+        self.stop_covers_button = QPushButton(translate("Favourites", "Stop"), self)
+        self.stop_covers_button.clicked.connect(self.covers.stop)
+        self.stop_covers_button.hide()
+
+        self.covers_progress = QLabel(self)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
         )
@@ -784,10 +811,26 @@ class ManageFavouritesDialog(QDialog):
         actions.addWidget(sort_label)
         actions.addWidget(self.sort_box)
 
+        cover_actions = QHBoxLayout()
+        cover_actions.addWidget(self.find_cover_button)
+        cover_actions.addWidget(self.find_missing_button)
+        cover_actions.addWidget(self.covers_progress)
+        cover_actions.addWidget(self.stop_covers_button)
+        cover_actions.addStretch(1)
+
         layout = QVBoxLayout(self)
         layout.addWidget(self.tree, 1)
         layout.addLayout(actions)
+        layout.addLayout(cover_actions)
         layout.addWidget(buttons)
+
+        if not self.covers.is_set:
+            self.tree.setColumnHidden(COLUMN_COVER, True)
+            not_set = translate(
+                "Favourites", "Set up covers in Settings first, under Covers."
+            )
+            self.find_cover_button.setToolTip(not_set)
+            self.find_missing_button.setToolTip(not_set)
 
         self.tree.itemSelectionChanged.connect(self._update_buttons)
         self.tree.itemChanged.connect(self._renamed)
@@ -799,6 +842,7 @@ class ManageFavouritesDialog(QDialog):
 
         self._fill(self.tree.invisibleRootItem(), favourites.root)
         self.tree.expandAll()
+        self.covers.show_all()
         self._update_buttons()
 
         # one moved, made or removed: the folders dated again, and placed
@@ -1077,6 +1121,7 @@ class ManageFavouritesDialog(QDialog):
 
     def done(self, result):
         self.stop_preview()
+        self.covers.close()
 
         if self._previewer is not None:
             self._previewer.close()
@@ -1213,6 +1258,33 @@ class ManageFavouritesDialog(QDialog):
         is_any_to_open = any(self._to_open(selected))
         self.open_button.setEnabled(is_any_to_open)
         self.open_close_button.setEnabled(is_any_to_open)
+
+        self._update_cover_buttons()
+
+    # covers
+
+    def _update_cover_buttons(self):
+        is_set = self.covers.is_set
+
+        self.find_cover_button.setEnabled(
+            is_set and bool(self.covers.keys_of(self.tree.selectedItems()))
+        )
+        self.find_missing_button.setEnabled(is_set and bool(self.covers.missing_keys()))
+
+    def find_selected_covers(self):
+        """Looked for anew for the videos picked, and those in the folders
+        picked: a cover kept replaced by the one found, still had where
+        none is."""
+
+        self.covers.look_for(self.covers.keys_of(self.tree.selectedItems()))
+
+    def find_missing_covers(self):
+        self.covers.look_for(self.covers.missing_keys())
+
+    def _covers_progressed(self):
+        self.covers_progress.setText(self.covers.progress_txt())
+        self.stop_covers_button.setVisible(self.covers.is_looking)
+        self._update_cover_buttons()
 
     def _new_folder_parent(self):
         """Where a new folder goes: into the folder picked, beside the video
