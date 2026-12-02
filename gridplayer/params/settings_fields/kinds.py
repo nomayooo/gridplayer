@@ -125,6 +125,11 @@ class ResolverPatternsField(SettingField):
     """The table of which resolver opens which links."""
 
 
+@dataclass(frozen=True, kw_only=True)
+class CoverSourcesField(SettingField):
+    """The table of the sites covers are looked for on, in turn."""
+
+
 # The layout. A layout is a tuple of items: a setting's key, a field, or one
 # of these. Written the way gridplayer.params.menu writes a menu, so that
 # reading it is reading the page.

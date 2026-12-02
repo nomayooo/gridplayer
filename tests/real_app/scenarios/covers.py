@@ -1,12 +1,12 @@
 """Covers: a video in a folder matching the pattern set, opened paused from
 Manage Favourites or a playlist, shows the cover found for its name on the
-search site set until it is first played, and not again when paused; the
-cover kept, not fetched again. Said to be looked for meanwhile, and said
+search sites set until it is first played, and not again when paused; the
+cover kept, not fetched again. The first site set has none: the second,
+tried after it, has. Said to be looked for meanwhile, and said
 not to be found when it is not, with the mouse elsewhere too."""
 
 SETTINGS = {
     "covers/path_pattern": "folder",
-    "covers/image_selector": "div.result img",
 }
 
 
@@ -16,6 +16,7 @@ def scenario(d):
 
     from PyQt5.QtGui import QColor, QImage
 
+    from gridplayer.models.cover_sources import CoverSource, CoverSources
     from gridplayer.models.favourites import FavouriteVideo
     from gridplayer.settings import Settings
     from gridplayer.utils import covers
@@ -31,7 +32,21 @@ def scenario(d):
     red.fill(QColor("red"))
     red.save(str(site / "pics" / "a.png"))
     base = d.serve(site)
-    Settings().set("covers/search_url", f"{base}/search/{{name}}.html")
+    Settings().set(
+        "covers/sources",
+        CoverSources(
+            [
+                CoverSource(
+                    search_url=f"{base}/nothing/{{name}}.html",
+                    selector="div.result img",
+                ),
+                CoverSource(
+                    search_url=f"{base}/search/{{name}}.html",
+                    selector="div.result img",
+                ),
+            ]
+        ),
+    )
 
     clip = d.media.clips[0]
 

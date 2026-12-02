@@ -21,6 +21,7 @@ from gridplayer.params.settings_fields.kinds import (
     CheckboxField,
     ColorField,
     ComboField,
+    CoverSourcesField,
     CropField,
     FloatSpinField,
     KeymapField,
@@ -37,6 +38,7 @@ from gridplayer.utils.keymap import default_keymap, merge_keymap
 from gridplayer.utils.qt import translate
 from gridplayer.widgets.color_palette import QCompactColorPicker
 from gridplayer.widgets.combo_box import cap_popup_height, combo_index
+from gridplayer.widgets.cover_sources_list import CoverSourcesList
 from gridplayer.widgets.keymap_tree_view import KeymapEditor
 from gridplayer.widgets.language_list import LanguageList
 from gridplayer.widgets.resolver_patterns_list import ResolverPatternsList
@@ -519,6 +521,23 @@ class _ResolverPatternsEditor(Editor):
         return self.widget.rows_data()
 
 
+class _CoverSourcesEditor(Editor):
+    fills = True
+
+    def _make_widget(self):
+        return CoverSourcesList()
+
+    @property
+    def changed(self):
+        return self.widget.changed
+
+    def set_value(self, value):
+        self.widget.set_rows(value)
+
+    def value(self):
+        return self.widget.rows_data()
+
+
 EDITORS: dict[type[SettingField], type[Editor]] = {
     CheckboxField: _CheckboxEditor,
     ComboField: _ComboEditor,
@@ -532,6 +551,7 @@ EDITORS: dict[type[SettingField], type[Editor]] = {
     LanguageField: _LanguageEditor,
     KeymapField: _KeymapEditor,
     ResolverPatternsField: _ResolverPatternsEditor,
+    CoverSourcesField: _CoverSourcesEditor,
 }
 
 

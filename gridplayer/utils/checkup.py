@@ -41,6 +41,9 @@ class CheckResult:
     summary: str
     # what to do about it, where there is something to do
     hint: str = ""
+    # a picture of what was found, as the file's bytes, shown under it
+    # (the cover a cover search found); left out of the report
+    picture: bytes | None = None
 
 
 @dataclasses.dataclass(frozen=True)

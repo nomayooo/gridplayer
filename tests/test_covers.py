@@ -8,6 +8,7 @@ import pytest
 from PyQt5.QtCore import QBuffer, QIODevice, QObject, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 
+from gridplayer.models.cover_sources import CoverSource
 from gridplayer.models.favourites import FavouriteVideo
 from gridplayer.params.static import VideoInitialState
 from gridplayer.player.managers.add_videos import favourite_as_video
@@ -24,8 +25,12 @@ from tests.test_video_block_bookmarks import make_block  # noqa: F401 (fixture)
 
 RULE = CoverRule(
     pattern="birthday",
-    search_url="https://covers.example/search?q=",
-    selector="div.result img",
+    sources=(
+        CoverSource(
+            search_url="https://covers.example/search?q=",
+            selector="div.result img",
+        ),
+    ),
 )
 
 
@@ -393,8 +398,12 @@ class TestTheCheckup:
 
         rule = CoverRule(
             pattern="x",
-            search_url=url or f"{site}/search/{{name}}.html",
-            selector=selector,
+            sources=(
+                CoverSource(
+                    search_url=url or f"{site}/search/{{name}}.html",
+                    selector=selector,
+                ),
+            ),
         )
         checkup = CoverCheckup(rule, name)
         return [check.run() for check in checkup.checks]
@@ -405,6 +414,9 @@ class TestTheCheckup:
         assert [r.status.value for r in results] == ["passed"] * 4
         assert results[2].summary == f"{site}/c/emma.png"
         assert results[3].summary == "Found a 8 x 8 picture (1 KB)"
+        # shown in the checkup window
+        assert not QImage.fromData(results[3].picture).isNull()
+        assert all(r.picture is None for r in results[:3])
 
     def test_nothing_kept(self, site, monkeypatch, tmp_path):
         monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "kept")
@@ -418,7 +430,8 @@ class TestTheCheckup:
 
         assert results[0].status.value == "failed"
         assert "CSS selector" in results[0].summary
-        assert [r.status.value for r in results[1:]] == ["skipped"] * 3
+        # no site to try
+        assert results[1:] == []
 
     def test_no_page(self, site):
         results = self._run(site, name="nobody")
@@ -438,6 +451,40 @@ class TestTheCheckup:
 
         assert results[2].status.value == "failed"
         assert "isn't valid" in results[2].summary
+
+    def test_the_picture_shown_under_its_step(self, site):
+        from gridplayer.dialogs.checkup import CheckRow
+
+        row = CheckRow("Cover picture")
+        row.set_result(self._run(site)[3])
+
+        assert not row.picture.isHidden()
+        assert row.picture.pixmap().size().width() == 8
+
+    def test_a_large_one_shown_smaller(self):
+        from gridplayer.dialogs.checkup import PICTURE_MAX, CheckRow
+        from gridplayer.utils.checkup import CheckResult, CheckStatus
+
+        image = QImage(1200, 600, QImage.Format_RGB32)
+        image.fill(QColor("blue"))
+        buffer = QBuffer()
+        buffer.open(QIODevice.WriteOnly)
+        image.save(buffer, "PNG")
+
+        row = CheckRow("Cover picture")
+        row.set_result(
+            CheckResult(CheckStatus.PASSED, "", picture=bytes(buffer.data()))
+        )
+
+        assert row.picture.pixmap().width() == PICTURE_MAX[0]
+
+    def test_no_picture_for_a_step_without_one(self, site):
+        from gridplayer.dialogs.checkup import CheckRow
+
+        row = CheckRow("Search page")
+        row.set_result(self._run(site)[1])
+
+        assert row.picture.isHidden()
 
     def test_a_link_to_a_page_not_a_picture(self, site):
         results = self._run(site, selector="div.result a")

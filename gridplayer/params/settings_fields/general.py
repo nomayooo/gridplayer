@@ -5,6 +5,7 @@ from gridplayer.params.settings_fields import choices
 from gridplayer.params.settings_fields.kinds import (
     CheckboxField,
     ComboField,
+    CoverSourcesField,
     FloatSpinField,
     KeymapField,
     LanguageField,
@@ -211,28 +212,7 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
             " whole path has to match.",
         ),
     ),
-    TextField(
-        settings_key="covers/search_url",
-        label=translate("SettingsDialog", "Search for the cover at"),
-        placeholder="https://example.com/search?q=",
-        tooltip=translate(
-            "SettingsDialog",
-            "The video's file name, without its extension, is added to the end"
-            " of this address, or put in place of {name} if it has one. The"
-            " page that comes back is searched for the cover.",
-        ),
-    ),
-    TextField(
-        settings_key="covers/image_selector",
-        label=translate("SettingsDialog", "Cover on the page (CSS selector)"),
-        placeholder="div.results img",
-        tooltip=translate(
-            "SettingsDialog",
-            "Picks the cover on the search page: the first element it matches,"
-            " by its src, data-src, srcset, href or content. A cover found is"
-            " kept, and not fetched again.",
-        ),
-    ),
+    CoverSourcesField(settings_key="covers/sources"),
     SpinField(
         settings_key="player/video_init_timeout",
         label=translate("SettingsDialog", "Video initialization timeout"),

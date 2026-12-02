@@ -15,6 +15,7 @@ import pytest
 from PyQt5.QtCore import QBuffer, QIODevice
 from PyQt5.QtGui import QColor, QImage
 
+from gridplayer.models.cover_sources import CoverSource
 from gridplayer.utils import covers, flaresolverr
 from gridplayer.utils.covers import CoverClient, CoverRule, find_cover
 from gridplayer.utils.covers_checkup import CoverCheckup
@@ -133,7 +134,9 @@ def solver(serving):
 
 
 def _rule(base, path="search"):
-    return CoverRule("x", f"{base}/{path}/{{name}}", "div.r img")
+    return CoverRule(
+        "x", (CoverSource(search_url=f"{base}/{path}/{{name}}", selector="div.r img"),)
+    )
 
 
 class TestTheSearch:

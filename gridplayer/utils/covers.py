@@ -21,6 +21,8 @@ from urllib.parse import quote, quote_plus, urljoin
 from PyQt5.QtCore import QObject, pyqtSignal
 from PyQt5.QtGui import QImage
 
+from gridplayer.models.cover_sources import CoverSource
+
 _log = logging.getLogger(__name__)
 
 # where the file's name goes in the search URL, if it says; else at its end
@@ -44,17 +46,19 @@ COVERS_AT_ONCE = 2
 
 @dataclass(frozen=True)
 class CoverRule:
-    """Which files have covers, and how they are found: the settings."""
+    """Which files have covers, and where they are looked for, each site in
+    turn: the settings."""
 
     pattern: str
-    search_url: str
-    selector: str
+    sources: tuple[CoverSource, ...] = ()
+
+    @property
+    def usable_sources(self) -> tuple[CoverSource, ...]:
+        return tuple(source for source in self.sources if source.is_set)
 
     @property
     def is_set(self) -> bool:
-        return bool(
-            self.pattern.strip() and self.search_url.strip() and self.selector.strip()
-        )
+        return bool(self.pattern.strip() and self.usable_sources)
 
 
 def rule_from_settings() -> CoverRule:
@@ -64,8 +68,7 @@ def rule_from_settings() -> CoverRule:
 
     return CoverRule(
         pattern=settings.get("covers/path_pattern"),
-        search_url=settings.get("covers/search_url"),
-        selector=settings.get("covers/image_selector"),
+        sources=tuple(settings.get("covers/sources")),
     )
 
 
@@ -160,12 +163,45 @@ def link_of(element, page_url: str) -> str | None:
 
 
 def cover_key(rule: CoverRule, name: str) -> str:
-    """What a cover is kept under: the same name searched the same way is
-    the same cover, wherever the file is."""
+    """What a cover is kept under: a file of the same name has the same
+    cover, wherever it is, and whichever site it was found on. One kept as
+    it was before there could be several sites is taken as it."""
 
-    said = f"{rule.search_url.strip()}\n{rule.selector.strip()}\n{name}"
+    key = hashlib.sha1(f"cover\n{name}".encode()).hexdigest()
 
-    return hashlib.sha1(said.encode("utf-8")).hexdigest()
+    _adopt_old_cover(rule, name, key)
+
+    return key
+
+
+# the names whose covers kept the old way have been looked for, by folder
+_adopted: set[tuple[Path, str]] = set()
+
+
+def _adopt_old_cover(rule: CoverRule, name: str, key: str) -> None:
+    """A cover kept under its search and selector, as each was kept when
+    there was one site, kept under its name alone."""
+
+    folder = covers_dir()
+
+    if (folder, name) in _adopted:
+        return
+
+    _adopted.add((folder, name))
+
+    if (folder / key).exists():
+        return
+
+    for source in rule.sources:
+        said = f"{source.search_url.strip()}\n{source.selector.strip()}\n{name}"
+        old = folder / hashlib.sha1(said.encode("utf-8")).hexdigest()
+
+        try:
+            old.rename(folder / key)
+        except OSError:
+            continue
+
+        return
 
 
 def covers_dir() -> Path:
@@ -237,20 +273,32 @@ def look_for_cover(
 
 
 def _searched_cover(rule: CoverRule, name: str, client=None) -> bytes | None:
+    """Each site in turn, until one has it."""
+
     if client is None:
         client = CoverClient.from_settings()
 
-    page_url = search_url_for(rule.search_url, name)
+    for source in rule.usable_sources:
+        found = _searched_on(source, name, client)
+
+        if found is not None:
+            return found
+
+    return None
+
+
+def _searched_on(source: CoverSource, name: str, client) -> bytes | None:
+    page_url = search_url_for(source.search_url, name)
     page = client.page(page_url)
 
     if not page.is_ok:
         _log.info(f"Cover search failed: {page_url}: {page.why}")
         return None
 
-    link = cover_link_in(page.data, rule.selector, page_url)
+    link = cover_link_in(page.data, source.selector, page_url)
 
     if link is None:
-        _log.info(f"No cover on {page_url} for {rule.selector!r}")
+        _log.info(f"No cover on {page_url} for {source.selector!r}")
         return None
 
     picture = client.get(link, MAX_COVER_BYTES)

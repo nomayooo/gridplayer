@@ -232,15 +232,6 @@ PAGES = (
                 "player/open_playlists_paused",
             ),
             Section(
-                translate("SettingsDialog", "Covers"),
-                "covers/path_pattern",
-                "covers/search_url",
-                "covers/image_selector",
-                "covers/flaresolverr_url",
-                Indented("covers/flaresolverr_path"),
-                Slot("covers_test"),
-            ),
-            Section(
                 translate("SettingsDialog", "Timeouts"),
                 "player/video_init_timeout",
                 "misc/mouse_hide",
@@ -303,6 +294,25 @@ PAGES = (
             ),
             scroll=False,
             icon="page-language",
+        ),
+        Page(
+            "covers",
+            translate("SettingsDialog", "Covers"),
+            Section(
+                translate("SettingsDialog", "Videos"),
+                "covers/path_pattern",
+            ),
+            Section(
+                translate("SettingsDialog", "Sites, tried from the top"),
+                "covers/sources",
+                Slot("covers_test"),
+            ),
+            Section(
+                "FlareSolverr",
+                "covers/flaresolverr_url",
+                Indented("covers/flaresolverr_path"),
+            ),
+            icon="page-covers",
         ),
     ),
     Group(

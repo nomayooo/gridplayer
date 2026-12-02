@@ -122,7 +122,7 @@ class TestTheColumn:
         assert _tree_item(dialog, 1, 0).icon(COLUMN_COVER).isNull()
 
     def test_hidden_with_covers_not_set_up(self, monkeypatch, fetcher):
-        monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule("", "", ""))
+        monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
         dialog = ManageFavouritesDialog(_favourites())
 
         assert dialog.tree.isColumnHidden(COLUMN_COVER)

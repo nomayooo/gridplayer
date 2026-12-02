@@ -1,13 +1,16 @@
 """The cover search tried step by step from the Settings, for a name typed
-in, as the Covers section has it on screen: the search page fetched, the
-cover picked out on it, the picture fetched; which step gives way, and
-why. Nothing is kept."""
+in, as the Covers page has it on screen: on each site in turn, the search
+page fetched, the cover picked out on it, the picture fetched; which step
+gives way, and why. Every site is tried, for each to be seen working or
+not, though a search stops at the first that has a cover. Nothing is
+kept."""
 
 from gridplayer.utils.checkup import Check, CheckResult, CheckStatus, Checkup
 from gridplayer.utils.covers import (
     MAX_COVER_BYTES,
     CoverClient,
     CoverRule,
+    CoverSource,
     elements_picked,
     link_of,
     search_url_for,
@@ -21,9 +24,10 @@ class CoverCheckup(Checkup):
         self._name = name.strip()
         self._client = client if client is not None else CoverClient()
 
-        self._page_url = ""
-        self._page: bytes | None = None
-        self._link: str | None = None
+        self._sites = [
+            _SiteSteps(source, self._name, self._client)
+            for source in rule.usable_sources
+        ]
 
     @property
     def title(self) -> str:
@@ -34,30 +38,39 @@ class CoverCheckup(Checkup):
         return translate(
             "Covers Checkup",
             "The cover of a video named “{NAME}” searched for as these"
-            " settings say. Nothing found is kept.",
+            " settings say, on each site. Nothing found is kept.",
         ).format(NAME=self._name)
 
     @property
     def checks(self) -> tuple[Check, ...]:
-        return (
-            Check(translate("Covers Checkup", "Settings"), self.check_settings),
-            Check(translate("Covers Checkup", "Search page"), self.check_page),
-            Check(translate("Covers Checkup", "Cover on the page"), self.check_link),
-            Check(translate("Covers Checkup", "Cover picture"), self.check_picture),
-        )
+        checks = [Check(translate("Covers Checkup", "Settings"), self.check_settings)]
+
+        is_numbered = len(self._sites) > 1
+
+        for number, site in enumerate(self._sites, start=1):
+            for title, step in site.steps():
+                if is_numbered:
+                    title = translate("Covers Checkup", "Site {NUMBER}: {STEP}").format(
+                        NUMBER=number, STEP=title
+                    )
+                checks.append(Check(title, step))
+
+        return tuple(checks)
 
     def check_settings(self) -> CheckResult:
-        missing = [
-            label
-            for label, value in (
-                (translate("Covers Checkup", "search address"), self._rule.search_url),
-                (translate("Covers Checkup", "CSS selector"), self._rule.selector),
-                (translate("Covers Checkup", "video name"), self._name),
+        missing = []
+
+        if not self._sites:
+            missing.append(
+                translate("Covers Checkup", "a site's search address and CSS selector")
             )
-            if not value.strip()
-        ]
+        if not self._name:
+            missing.append(translate("Covers Checkup", "video name"))
 
         if missing:
+            for site in self._sites:
+                site.page_url = ""
+
             return CheckResult(
                 CheckStatus.FAILED,
                 translate("Covers Checkup", "Missing: {WHAT}").format(
@@ -65,9 +78,37 @@ class CoverCheckup(Checkup):
                 ),
             )
 
-        self._page_url = search_url_for(self._rule.search_url, self._name)
+        for site in self._sites:
+            site.page_url = search_url_for(site.source.search_url, self._name)
 
-        return CheckResult(CheckStatus.PASSED, self._page_url)
+        return CheckResult(
+            CheckStatus.PASSED,
+            "\n".join(site.page_url for site in self._sites),
+        )
+
+
+class _SiteSteps:
+    """One site's steps: its page, the cover on it, the picture."""
+
+    def __init__(self, source: CoverSource, name: str, client: CoverClient):
+        self.source = source
+        self._name = name
+        self._client = client
+
+        self.page_url = ""
+        self._page: bytes | None = None
+        self._link: str | None = None
+
+    def steps(self):
+        return (
+            (translate("Covers Checkup", "Search page"), self.check_page),
+            (translate("Covers Checkup", "Cover on the page"), self.check_link),
+            (translate("Covers Checkup", "Cover picture"), self.check_picture),
+        )
+
+    @property
+    def _page_url(self) -> str:
+        return self.page_url
 
     def check_page(self) -> CheckResult:
         if not self._page_url:
@@ -157,7 +198,7 @@ class CoverCheckup(Checkup):
         from cssselect import SelectorError
 
         try:
-            picked = elements_picked(self._page, self._rule.selector)
+            picked = elements_picked(self._page, self.source.selector)
         except SelectorError as e:
             return CheckResult(
                 CheckStatus.FAILED,
@@ -171,7 +212,7 @@ class CoverCheckup(Checkup):
                 CheckStatus.FAILED,
                 translate(
                     "Covers Checkup", "Nothing on the page matches {SELECTOR}"
-                ).format(SELECTOR=self._rule.selector.strip()),
+                ).format(SELECTOR=self.source.selector.strip()),
                 translate(
                     "Covers Checkup",
                     "Sites often build their results with scripts, which are"
@@ -235,6 +276,7 @@ class CoverCheckup(Checkup):
                 HEIGHT=image.height(),
                 SIZE=max(1, len(picture.data) // 1024),
             ),
+            picture=picture.data,
         )
 
     @staticmethod

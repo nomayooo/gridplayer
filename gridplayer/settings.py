@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from PyQt5.QtCore import QSettings
 
+from gridplayer.models.cover_sources import CoverSource, CoverSources
 from gridplayer.models.favourites import Favourites
 from gridplayer.models.file_bookmarks import RememberedBookmarks
 from gridplayer.models.keymap_overrides import KeymapOverrides
@@ -108,8 +109,8 @@ _default_settings = {
     # covers for files whose path matches, looked up on a site's search page
     # (see utils.covers)
     "covers/path_pattern": "",
-    "covers/search_url": "",
-    "covers/image_selector": "",
+    # the sites tried, in turn
+    "covers/sources": CoverSources([]),
     # for a site that puts Cloudflare's check in the way (see utils.flaresolverr)
     "covers/flaresolverr_url": "",
     "covers/flaresolverr_path": "",
@@ -325,6 +326,7 @@ class _Settings:
                 self.settings.remove(old_key)
 
         self._migrate_track_changes_flag()
+        self._migrate_one_cover_source()
         self._migrate_paused_to_initial_state()
         self._migrate_repeat_to_end_action()
         self._migrate_mouse_triggers()
@@ -332,6 +334,28 @@ class _Settings:
 
         # kept now by each window, for itself (see FavouritesManager)
         self.settings.remove("favourites/last_folder")
+
+    def _migrate_one_cover_source(self):
+        """The one site covers were looked for on, before there could be
+        several: the first of them."""
+
+        old_keys = ("covers/search_url", "covers/image_selector")
+
+        if not any(self.settings.contains(key) for key in old_keys):
+            return
+
+        source = CoverSource(
+            search_url=str(self.settings.value(old_keys[0], "")),
+            selector=str(self.settings.value(old_keys[1], "")),
+        )
+
+        if not self.settings.contains("covers/sources") and (
+            source.search_url or source.selector
+        ):
+            self.set("covers/sources", CoverSources([source]))
+
+        for key in old_keys:
+            self.settings.remove(key)
 
     def _migrate_track_changes_flag(self):
         """Legacy bool "warn about unsaved changes" flag → close mode enum."""

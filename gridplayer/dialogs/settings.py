@@ -412,8 +412,7 @@ class SettingsDialog(PagedDialog):
 
         rule = CoverRule(
             pattern=self.value("covers/path_pattern"),
-            search_url=self.value("covers/search_url"),
-            selector=self.value("covers/image_selector"),
+            sources=tuple(self.value("covers/sources")),
         )
 
         client = CoverClient(
