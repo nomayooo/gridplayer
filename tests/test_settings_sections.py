@@ -18,7 +18,7 @@ from gridplayer.widgets.settings_page_scroll_area import PageScrollArea
 
 # the index as it is meant to read, group heading by group heading
 SECTIONS = (
-    ("General", ("Player", "Subtitle Style", "Shortcuts", "Language")),
+    ("General", ("Player", "Subtitle Style", "Shortcuts", "Language", "Covers")),
     ("Defaults", ("Playlist", "New Videos")),
     ("Streaming", ("Link Resolution", "SponsorBlock", "Cookies", "Network")),
     ("Advanced", ("Video Decoder", "Logging")),
@@ -31,6 +31,7 @@ PAGES = {
     "Subtitle Style": "page_subtitle_style",
     "Shortcuts": "page_shortcuts",
     "Language": "page_language",
+    "Covers": "page_covers",
     "Playlist": "page_playlist",
     "New Videos": "page_video",
     "Link Resolution": "page_resolution",

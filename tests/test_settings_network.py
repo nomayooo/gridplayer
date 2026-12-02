@@ -292,8 +292,13 @@ class TestCoverSearchTest:
             settings_dialog.QInputDialog, "getText", lambda *_a, **_k: typed
         )
 
-        dialog.widget("covers/search_url").setText("https://s.example/q=")
-        dialog.widget("covers/image_selector").setText("img.cover")
+        from gridplayer.models.cover_sources import CoverSource, CoverSources
+
+        dialog.widget("covers/sources").set_rows(
+            CoverSources(
+                [CoverSource(search_url="https://s.example/q=", selector="img.cover")]
+            )
+        )
 
         dialog.coversTestButton.click()
 
@@ -305,8 +310,9 @@ class TestCoverSearchTest:
         (checkup,) = self._pressed(dialog, monkeypatch)
 
         assert isinstance(checkup, CoverCheckup)
-        assert checkup._rule.search_url == "https://s.example/q="
-        assert checkup._rule.selector == "img.cover"
+        (source,) = checkup._rule.sources
+        assert source.search_url == "https://s.example/q="
+        assert source.selector == "img.cover"
         assert checkup._name == "emma 5th"
 
     def test_nothing_if_thought_better_of(self, dialog, monkeypatch):

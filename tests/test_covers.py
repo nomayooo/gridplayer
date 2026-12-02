@@ -8,6 +8,7 @@ import pytest
 from PyQt5.QtCore import QBuffer, QIODevice, QObject, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 
+from gridplayer.models.cover_sources import CoverSource
 from gridplayer.models.favourites import FavouriteVideo
 from gridplayer.params.static import VideoInitialState
 from gridplayer.player.managers.add_videos import favourite_as_video
@@ -24,8 +25,12 @@ from tests.test_video_block_bookmarks import make_block  # noqa: F401 (fixture)
 
 RULE = CoverRule(
     pattern="birthday",
-    search_url="https://covers.example/search?q=",
-    selector="div.result img",
+    sources=(
+        CoverSource(
+            search_url="https://covers.example/search?q=",
+            selector="div.result img",
+        ),
+    ),
 )
 
 
@@ -393,8 +398,12 @@ class TestTheCheckup:
 
         rule = CoverRule(
             pattern="x",
-            search_url=url or f"{site}/search/{{name}}.html",
-            selector=selector,
+            sources=(
+                CoverSource(
+                    search_url=url or f"{site}/search/{{name}}.html",
+                    selector=selector,
+                ),
+            ),
         )
         checkup = CoverCheckup(rule, name)
         return [check.run() for check in checkup.checks]
@@ -418,7 +427,8 @@ class TestTheCheckup:
 
         assert results[0].status.value == "failed"
         assert "CSS selector" in results[0].summary
-        assert [r.status.value for r in results[1:]] == ["skipped"] * 3
+        # no site to try
+        assert results[1:] == []
 
     def test_no_page(self, site):
         results = self._run(site, name="nobody")
