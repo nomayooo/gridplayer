@@ -16,7 +16,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote_plus, urljoin
+from urllib.parse import quote, quote_plus, urljoin
 
 from PyQt5.QtCore import QObject, pyqtSignal
 from PyQt5.QtGui import QImage
@@ -91,15 +91,20 @@ def is_matching(path: Path, pattern: str) -> bool:
 
 def search_url_for(template: str, name: str) -> str:
     """The URL a cover is searched for at: the name in place of {name}, or
-    else added to the end, as a query string's last value."""
+    else added to the end, as a query string's last value. In a query a
+    space is +, in the path before it %20."""
 
-    quoted = quote_plus(name)
     template = template.strip()
 
-    if NAME_PLACEHOLDER in template:
-        return template.replace(NAME_PLACEHOLDER, quoted)
+    if NAME_PLACEHOLDER not in template:
+        return template + quote_plus(name)
 
-    return template + quoted
+    path, is_query, query = template.partition("?")
+
+    path = path.replace(NAME_PLACEHOLDER, quote(name, safe=""))
+    query = query.replace(NAME_PLACEHOLDER, quote_plus(name))
+
+    return path + is_query + query
 
 
 def cover_link_in(page: str | bytes, selector: str, page_url: str) -> str | None:
@@ -107,30 +112,49 @@ def cover_link_in(page: str | bytes, selector: str, page_url: str) -> str | None
     picks, by the first of its attributes that holds one, made whole
     against the page's own address. None for none."""
 
-    import lxml.html
     from cssselect import SelectorError
 
     try:
-        document = lxml.html.fromstring(page)
-    except (ValueError, lxml.etree.ParserError):
-        return None
-
-    try:
-        picked = document.cssselect(selector.strip())
+        picked = elements_picked(page, selector)
     except SelectorError as e:
         _log.warning(f"Cover selector not understood: {selector!r}: {e}")
         return None
 
     for element in picked:
-        for attribute in LINK_ATTRIBUTES:
-            value = (element.get(attribute) or "").strip()
+        link = link_of(element, page_url)
+        if link is not None:
+            return link
 
-            if attribute == "srcset" and value:
-                # the first of its pictures
-                value = value.split(",")[0].strip().split(" ")[0]
+    return None
 
-            if value and not value.startswith("data:"):
-                return urljoin(page_url, value)
+
+def elements_picked(page: str | bytes, selector: str) -> list:
+    """The elements of a page the selector picks; none for a page that
+    cannot be read. A selector not understood raises SelectorError."""
+
+    import lxml.html
+
+    try:
+        document = lxml.html.fromstring(page)
+    except (ValueError, lxml.etree.ParserError):
+        return []
+
+    return document.cssselect(selector.strip())
+
+
+def link_of(element, page_url: str) -> str | None:
+    """The link an element holds, by the first of its attributes that has
+    one, made whole against the page's address."""
+
+    for attribute in LINK_ATTRIBUTES:
+        value = (element.get(attribute) or "").strip()
+
+        if attribute == "srcset" and value:
+            # the first of its pictures
+            value = value.split(",")[0].strip().split(" ")[0]
+
+        if value and not value.startswith("data:"):
+            return urljoin(page_url, value)
 
     return None
 

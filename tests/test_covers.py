@@ -72,10 +72,16 @@ class TestTheSearch:
             == "https://s.example/search?q=Emma+5th+%26+cake"
         )
 
-    def test_or_in_place_of_name(self):
+    def test_or_in_place_of_name_in_the_path(self):
         assert (
-            search_url_for("https://s.example/find/{name}/covers", "a b")
-            == "https://s.example/find/a+b/covers"
+            search_url_for("https://s.example/find/{name}/covers", "a b/c")
+            == "https://s.example/find/a%20b%2Fc/covers"
+        )
+
+    def test_or_in_place_of_name_in_the_query(self):
+        assert (
+            search_url_for("https://s.example/find?q={name}&kind=covers", "a b")
+            == "https://s.example/find?q=a+b&kind=covers"
         )
 
 
@@ -337,3 +343,95 @@ def test_a_favourite_opened_paused_wants_its_cover():
 
     assert favourite_as_video(favourite, is_paused=True).is_cover_wanted is True
     assert not favourite_as_video(favourite, is_paused=False).is_cover_wanted
+
+
+class TestTheCheckup:
+    """Test cover search in the Settings: each step, and which gives way."""
+
+    @pytest.fixture
+    def site(self, tmp_path, serving):
+        from functools import partial
+        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+        class Quiet(SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        root = tmp_path / "site"
+        (root / "search").mkdir(parents=True)
+        (root / "search" / "emma.html").write_text(
+            '<div class="result"><a href="/page"><img src="/c/emma.png"></a></div>'
+        )
+        (root / "search" / "page.html").write_text('<div class="result">no</div>')
+        (root / "c").mkdir()
+        (root / "c" / "emma.png").write_bytes(_png())
+        (root / "page").write_text("<html>not a picture</html>")
+
+        server = serving(
+            ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(root)))
+        )
+        return f"http://127.0.0.1:{server.server_address[1]}"
+
+    @staticmethod
+    def _run(site, name="emma", selector="div.result img", url=None):
+        from gridplayer.utils.covers_checkup import CoverCheckup
+
+        rule = CoverRule(
+            pattern="x",
+            search_url=url or f"{site}/search/{{name}}.html",
+            selector=selector,
+        )
+        checkup = CoverCheckup(rule, name)
+        return [check.run() for check in checkup.checks]
+
+    def test_a_picture_found(self, site):
+        results = self._run(site)
+
+        assert [r.status.value for r in results] == ["passed"] * 4
+        assert results[2].summary == f"{site}/c/emma.png"
+        assert results[3].summary == "Found a 8 x 8 picture (1 KB)"
+
+    def test_nothing_kept(self, site, monkeypatch, tmp_path):
+        monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "kept")
+
+        self._run(site)
+
+        assert not (tmp_path / "kept").exists()
+
+    def test_settings_missing(self, site):
+        results = self._run(site, selector=" ")
+
+        assert results[0].status.value == "failed"
+        assert "CSS selector" in results[0].summary
+        assert [r.status.value for r in results[1:]] == ["skipped"] * 3
+
+    def test_no_page(self, site):
+        results = self._run(site, name="nobody")
+
+        assert results[1].status.value == "failed"
+        assert "404" in results[1].summary
+
+    def test_nothing_matches(self, site):
+        results = self._run(site, name="page")
+
+        assert results[2].status.value == "failed"
+        assert results[2].summary == "Nothing on the page matches div.result img"
+        assert results[2].hint
+
+    def test_a_selector_not_valid(self, site):
+        results = self._run(site, selector="img[[")
+
+        assert results[2].status.value == "failed"
+        assert "isn't valid" in results[2].summary
+
+    def test_a_link_to_a_page_not_a_picture(self, site):
+        results = self._run(site, selector="div.result a")
+
+        assert results[3].status.value == "failed"
+        assert results[3].summary == "What it links to isn't a picture"
+
+    def test_a_site_not_there(self):
+        results = self._run("", url="http://127.0.0.1:9/search?q=")
+
+        assert results[1].status.value == "failed"
+        assert results[1].summary.startswith("Couldn't fetch the page")

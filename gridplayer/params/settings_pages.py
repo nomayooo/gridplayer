@@ -236,6 +236,7 @@ PAGES = (
                 "covers/path_pattern",
                 "covers/search_url",
                 "covers/image_selector",
+                Slot("covers_test"),
             ),
             Section(
                 translate("SettingsDialog", "Timeouts"),
