@@ -60,6 +60,7 @@ def _block_parts():
     from gridplayer.widgets.video_block_audio import AudioControl
     from gridplayer.widgets.video_block_bookmarker import Bookmarker
     from gridplayer.widgets.video_block_chapters import ChapterControl
+    from gridplayer.widgets.video_block_cover import CoverControl
     from gridplayer.widgets.video_block_loop import LoopControl
     from gridplayer.widgets.video_block_navigation import NavigationControl
     from gridplayer.widgets.video_block_preview import PreviewControl
@@ -75,6 +76,7 @@ def _block_parts():
         "audio": AudioControl,
         "bookmarker": Bookmarker,
         "chapters": ChapterControl,
+        "cover": CoverControl,
         "loop": LoopControl,
         "navigation": NavigationControl,
         "preview": PreviewControl,

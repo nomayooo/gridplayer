@@ -79,6 +79,7 @@ from gridplayer.widgets.stacked_layout_floating import QStackedLayoutFloating
 from gridplayer.widgets.video_block_audio import AudioControl
 from gridplayer.widgets.video_block_bookmarker import Bookmarker
 from gridplayer.widgets.video_block_chapters import ChapterControl
+from gridplayer.widgets.video_block_cover import CoverControl
 from gridplayer.widgets.video_block_guards import (
     only_initialized,
     only_seekable,
@@ -270,6 +271,7 @@ class VideoBlock(QWidget):
         self.stream = StreamControl(self)
         self.navigation = NavigationControl(self)
         self.preview = PreviewControl(self)
+        self.cover = CoverControl(self)
 
         self.url_resolver = self.init_url_resolver()
 
@@ -542,6 +544,8 @@ class VideoBlock(QWidget):
         self.sponsorblock.stop_listening()
 
         self.navigation.close()
+
+        self.cover.cleanup()
 
         self._log.debug(f"{self.id}: cleaning up driver ")
         self._destroy_video_driver()
@@ -1822,6 +1826,9 @@ class VideoBlock(QWidget):
         if not is_first_video or is_reopen:
             self.reset()
 
+        # opened paused from Favourites or a playlist: its cover, if it has one
+        self.cover.video_set()
+
         if self.video_params.is_stopped and not self.is_video_initialized:
             self._present_stopped()
             return
@@ -2430,6 +2437,10 @@ class VideoBlock(QWidget):
     def set_pause(self, paused):
         if self._is_state_change_in_progress:
             return
+
+        # played as asked: its cover gone for good, whatever comes of it
+        if not paused:
+            self.cover.played()
 
         if not self.is_video_initialized:
             if not paused:

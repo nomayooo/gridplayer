@@ -229,6 +229,13 @@ PAGES = (
                 "player/recent_list_enabled",
                 Indented("player/recent_list_max_size"),
                 "player/reopen_last_playlist",
+                "player/open_playlists_paused",
+            ),
+            Section(
+                translate("SettingsDialog", "Covers"),
+                "covers/path_pattern",
+                "covers/search_url",
+                "covers/image_selector",
             ),
             Section(
                 translate("SettingsDialog", "Timeouts"),

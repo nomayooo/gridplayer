@@ -232,6 +232,10 @@ class Video(BaseModel):
     aspect_ratio: str = session_field("video_defaults/aspect_ratio")
     is_muted: bool = session_field("video_defaults/muted")
     playback_state: VideoInitialState = session_field("video_defaults/initial_state")
+    # opened paused from Favourites or a playlist: its cover shown until it
+    # is first played (see utils.covers). Handed to a new window with the
+    # cell, never saved in a playlist; None once played
+    is_cover_wanted: bool | None = None
     scale: Annotated[float, Field(ge=MIN_SCALE, le=MAX_SCALE)] = session_field(
         "video_defaults/scale"
     )

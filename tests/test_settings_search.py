@@ -229,15 +229,20 @@ class TestTheDialog:
 
         assert _found_on(dialog, "playlist") == 3
         assert _found_on(dialog, "video") == 3
-        assert _found_on(dialog, "player") == 0
+        # Open playlists paused
+        assert _found_on(dialog, "player") == 1
 
+    def test_a_page_with_none_found_is_greyed_out(self, dialog):
+        dialog.search("minimized")
+
+        assert _found_on(dialog, "player") == 0
         item = dialog._index_items["player"]
         assert not item.flags() & Qt.ItemIsEnabled
 
     def test_a_page_with_settings_found_opens_first(self, dialog):
         dialog.show_page("player")
 
-        dialog.search("pause")
+        dialog.search("minimized")
 
         # Shortcuts comes first, but has only the shortcuts its filter found
         assert dialog.section_page.currentWidget() is dialog.pages["playlist"]
@@ -343,7 +348,7 @@ class TestTheDialog:
         assert before > 0
 
         # found elsewhere, so the page is out of sight as the search ends
-        dialog.search("pause")
+        dialog.search("minimized")
         assert dialog.section_page.currentWidget() is not dialog.pages["player"]
         dialog.search("")
         dialog.show_page("player")
