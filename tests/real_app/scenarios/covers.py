@@ -46,13 +46,13 @@ def scenario(d):
     # a site that takes a moment to answer
     import time
 
-    find_cover = covers.find_cover
+    look_for_cover = covers.look_for_cover
 
-    def slow_find_cover(*args, **kwargs):
+    def slow_look_for_cover(*args, **kwargs):
         time.sleep(1.5)
-        return find_cover(*args, **kwargs)
+        return look_for_cover(*args, **kwargs)
 
-    covers.find_cover = slow_find_cover
+    covers.look_for_cover = slow_look_for_cover
 
     # as Open in Manage Favourites opens it
     favourites = d.player._managers_inst["favourites"]
@@ -69,7 +69,7 @@ def scenario(d):
     d.wait_until(lambda: a.is_playable, "loaded")
     d.wait_until(lambda: a.cover.is_shown, "cover shown", timeout=15)
     d.check("no longer said", a.overlay.cover_note is None, a.overlay.cover_note)
-    covers.find_cover = find_cover
+    covers.look_for_cover = look_for_cover
     d.wait_until(lambda: is_red(a), "the cover on screen")
     d.shot("cover", a)
     d.check("paused", a.video_params.is_paused)

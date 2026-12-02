@@ -1,0 +1,318 @@
+"""Manage Favourites' covers: a column saying which videos have one, and
+covers looked for, for the videos picked or for all those without one
+(utils.covers)."""
+
+from pathlib import Path
+
+from PyQt5.QtCore import QObject, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QIcon, QImageReader, QPixmap
+
+from gridplayer.utils import covers
+from gridplayer.utils.qt import count_txt, translate
+
+# what a video's cover is kept under, None for one that has none (its file
+# does not match the pattern set)
+ITEM_COVER_KEY = Qt.UserRole + 3
+
+# how large a cover is drawn in the tooltip of its cell, in pixels
+TOOLTIP_COVER_HEIGHT = 240
+
+
+def _cover_icon(key: str) -> QIcon:
+    """The cover kept, small: read at that size, not whole."""
+
+    reader = QImageReader(str(covers.covers_dir() / key))
+    reader.setDecideFormatFromContent(True)
+
+    size = reader.size()
+    if size.isValid() and size.height() > 0:
+        height = 32
+        reader.setScaledSize(
+            QSize(max(1, size.width() * height // size.height()), height)
+        )
+
+    image = reader.read()
+
+    if image.isNull():
+        return QIcon()
+
+    return QIcon(QPixmap.fromImage(image))
+
+
+class FavouriteCovers(QObject):
+    """A tree of Manage Favourites' covers: which have one, said in a
+    column of its own, and those to look for looked for, two at a time
+    (covers.CoverFetcher), as many as are left said as they come."""
+
+    # the count of those looked for, or of those left, has changed
+    progressed = pyqtSignal()
+
+    def __init__(self, tree, column: int, favourite_role: int, parent=None):
+        super().__init__(parent)
+
+        self._tree = tree
+        self._column = column
+        self._favourite_role = favourite_role
+
+        self.rule = covers.rule_from_settings()
+
+        # those this window looks for, and how each went
+        self._looked_for: list[str] = []
+        self._looking: set[str] = set()
+        self._not_found: set[str] = set()
+        self._found_now: set[str] = set()
+        # those asked of the fetcher by this window, to take back if it is
+        # stopped, rather than others' (the cells') it waits for too
+        self._own: set[str] = set()
+
+        self._fetcher = None
+
+    @property
+    def is_set(self) -> bool:
+        return self.rule.is_set
+
+    # the column
+
+    def key_of(self, tree_item) -> str | None:
+        """What its cover is kept under; None for a folder, or for a video
+        whose file does not match the pattern set."""
+
+        video = tree_item.data(0, self._favourite_role)
+
+        if video is None or not self.is_set:
+            return None
+
+        path = Path(video.path)
+
+        if not covers.is_matching(path, self.rule.pattern):
+            return None
+
+        return covers.cover_key(self.rule, path.stem)
+
+    def show(self, tree_item) -> None:
+        """Its cell said as it is now."""
+
+        key = self.key_of(tree_item)
+        tree_item.setData(0, ITEM_COVER_KEY, key)
+
+        column = self._column
+
+        if key is None:
+            tree_item.setText(column, "")
+            tree_item.setIcon(column, QIcon())
+            tree_item.setToolTip(column, "")
+            return
+
+        is_kept = covers.is_kept(key)
+
+        if key in self._looking:
+            text = translate("Favourites", "Looking...")
+        elif key in self._not_found and is_kept:
+            text = translate("Favourites", "None found, kept the one before")
+        elif key in self._not_found:
+            text = translate("Favourites", "None found")
+        elif is_kept:
+            text = translate("Favourites", "Found")
+        else:
+            text = translate("Favourites", "No cover")
+
+        tree_item.setText(column, text)
+        tree_item.setIcon(column, _cover_icon(key) if is_kept else QIcon())
+
+        if is_kept:
+            # a rich tooltip, the picture read off its file
+            path = (covers.covers_dir() / key).as_posix()
+            tree_item.setToolTip(
+                column,
+                f'<img src="{path}" height="{TOOLTIP_COVER_HEIGHT}">',
+            )
+        else:
+            tree_item.setToolTip(column, "")
+
+    def show_all(self) -> None:
+        for tree_item in self._videos():
+            self.show(tree_item)
+
+    def _videos(self) -> list:
+        found = []
+
+        def walk(parent_item):
+            for index in range(parent_item.childCount()):
+                child = parent_item.child(index)
+                if child.data(0, self._favourite_role) is None:
+                    walk(child)
+                else:
+                    found.append(child)
+
+        walk(self._tree.invisibleRootItem())
+
+        return found
+
+    # those to look for
+
+    def keys_of(self, tree_items) -> list[str]:
+        """Those that can have a cover, of these and of those within the
+        folders among them, each once."""
+
+        keys = []
+
+        def add(tree_item):
+            if tree_item.data(0, self._favourite_role) is None:
+                for index in range(tree_item.childCount()):
+                    add(tree_item.child(index))
+                return
+
+            key = self.key_of(tree_item)
+            if key is not None and key not in keys:
+                keys.append(key)
+
+        for tree_item in tree_items:
+            add(tree_item)
+
+        return keys
+
+    def missing_keys(self) -> list[str]:
+        """Those without a cover kept."""
+
+        keys = self.keys_of(self._videos())
+
+        return [key for key in keys if not covers.is_kept(key)]
+
+    def names_of(self, keys: list[str]) -> dict[str, str]:
+        """The names searched for, by key."""
+
+        names = {}
+
+        for tree_item in self._videos():
+            key = self.key_of(tree_item)
+            if key in keys and key not in names:
+                names[key] = Path(tree_item.data(0, self._favourite_role).path).stem
+
+        return names
+
+    @property
+    def is_looking(self) -> bool:
+        return bool(self._looking)
+
+    @property
+    def count_looked_for(self) -> int:
+        return len(self._looked_for)
+
+    @property
+    def count_left(self) -> int:
+        return len(self._looking)
+
+    @property
+    def count_found(self) -> int:
+        return len(self._found_now)
+
+    def progress_txt(self) -> str:
+        """As many as are left, or how it went, once they are done; nothing
+        before any were looked for."""
+
+        if not self._looked_for:
+            return ""
+
+        done = self.count_looked_for - self.count_left
+
+        if self.is_looking:
+            return translate(
+                "Favourites", "Looking for covers: {DONE} of {ALL}"
+            ).format(DONE=count_txt(done), ALL=count_txt(self.count_looked_for))
+
+        return translate("Favourites", "Covers found: {FOUND} of {ALL}").format(
+            FOUND=count_txt(self.count_found), ALL=count_txt(done)
+        )
+
+    def look_for(self, keys: list[str]) -> None:
+        """Looked for anew, even those kept (the one kept still had, should
+        none be found); those already being looked for left to come."""
+
+        keys = [key for key in keys if key not in self._looking]
+
+        if not keys:
+            return
+
+        if not self._looking:
+            # a new round
+            self._looked_for = []
+            self._found_now = set()
+
+        names = self.names_of(keys)
+        fetcher = self._connected_fetcher()
+
+        for key in keys:
+            name = names.get(key)
+            if name is None:
+                continue
+
+            self._looked_for.append(key)
+            self._looking.add(key)
+            self._not_found.discard(key)
+
+            if not fetcher.is_asked(key):
+                self._own.add(key)
+
+            fetcher.cover(self.rule, name, is_again=True)
+
+        self._show_keys(set(keys))
+        self.progressed.emit()
+
+    def stop(self) -> None:
+        """Those still waiting not looked for: taken back from the fetcher,
+        those this window asked for."""
+
+        if self._fetcher is None:
+            return
+
+        taken_back = set()
+
+        for key in list(self._looking):
+            if key in self._own and self._fetcher.cancel(key):
+                self._looking.discard(key)
+                self._looked_for.remove(key)
+                self._own.discard(key)
+                taken_back.add(key)
+
+        self._show_keys(taken_back)
+        self.progressed.emit()
+
+    def close(self) -> None:
+        """The window gone: those still waiting not looked for, and nothing
+        more heard."""
+
+        self.stop()
+
+        if self._fetcher is not None:
+            self._fetcher.searched.disconnect(self._on_searched)
+            self._fetcher = None
+
+    def _connected_fetcher(self):
+        if self._fetcher is None:
+            self._fetcher = covers.fetcher()
+            self._fetcher.searched.connect(self._on_searched)
+
+        return self._fetcher
+
+    def _on_searched(self, key: str, is_found: bool):
+        if key not in self._looking:
+            return
+
+        self._looking.discard(key)
+        self._own.discard(key)
+
+        if is_found:
+            self._found_now.add(key)
+        else:
+            self._not_found.add(key)
+
+        self._show_keys({key})
+        self.progressed.emit()
+
+    def _show_keys(self, keys: set[str]) -> None:
+        for tree_item in self._videos():
+            if (
+                tree_item.data(0, ITEM_COVER_KEY) in keys
+                or self.key_of(tree_item) in keys
+            ):
+                self.show(tree_item)
