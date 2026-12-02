@@ -276,6 +276,7 @@ class _SiteSteps:
                 HEIGHT=image.height(),
                 SIZE=max(1, len(picture.data) // 1024),
             ),
+            picture=picture.data,
         )
 
     @staticmethod

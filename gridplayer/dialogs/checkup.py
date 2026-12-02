@@ -18,7 +18,7 @@ import threading
 
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QIcon, QPalette
+from PyQt5.QtGui import QIcon, QImage, QPalette, QPixmap
 from PyQt5.QtWidgets import QApplication, QDialog, QDialogButtonBox
 
 from gridplayer.params.theme import set_html_with_links
@@ -55,6 +55,9 @@ TICK_MS = 500
 SECONDS_IN_MINUTE = 60
 
 DIALOG_SIZE = (620, 560)
+
+# the most a picture a step found takes on screen, in pixels
+PICTURE_MAX = (360, 240)
 
 # a hint is as likely as not to end in the page that explains the rest of
 # it, and a URL nobody can click is a URL nobody reads
@@ -126,6 +129,8 @@ class CheckRow(QtWidgets.QWidget):
         self.title = self._ui_title(title)
         self.summary = _wrapping_label(translate("Checkup", "Waiting"))
         self.hint = self._ui_hint()
+        self.picture = QtWidgets.QLabel(parent=self)
+        self.picture.setVisible(False)
 
         lines = QtWidgets.QVBoxLayout()
         lines.setContentsMargins(0, 0, 0, 0)
@@ -133,6 +138,7 @@ class CheckRow(QtWidgets.QWidget):
         lines.addWidget(self.title)
         lines.addWidget(self.summary)
         lines.addWidget(self.hint)
+        lines.addWidget(self.picture, alignment=Qt.AlignLeft)
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -161,6 +167,25 @@ class CheckRow(QtWidgets.QWidget):
 
         set_html_with_links(self.hint, _linked(check_result.hint))
         self.hint.setVisible(bool(check_result.hint))
+
+        self._set_picture(check_result.picture)
+
+    def _set_picture(self, data: bytes | None) -> None:
+        image = QImage.fromData(data) if data else QImage()
+
+        if image.isNull():
+            self.picture.clear()
+            self.picture.setVisible(False)
+            return
+
+        width, height = PICTURE_MAX
+        if image.width() > width or image.height() > height:
+            image = image.scaled(
+                width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+
+        self.picture.setPixmap(QPixmap.fromImage(image))
+        self.picture.setVisible(True)
 
     def set_not_run(self) -> None:
         self._set_icon(PENDING_ICON)
