@@ -45,7 +45,6 @@ from PyQt5.QtWidgets import (
 from gridplayer.dialogs.favourites_covers import FavouriteCovers
 from gridplayer.dialogs.favourites_gallery import (
     GRID_COLUMNS,
-    GRID_ROWS,
     PANE_WIDTH,
     FavouritesGallery,
     PreviewPane,
@@ -732,7 +731,7 @@ class ManageFavouritesDialog(QDialog):
     found as a video opens is, and shown on the video opened paused.
 
     Shown as covers, by default, a grid of them for each folder (so many
-    across and down, set there), the one picked shown moving in a pane
+    across, set there), the one picked shown moving in a pane
     beside them; or as the list, a tree of
     them all (View, kept for the next time). The tree is what is kept
     either way: the covers are a view of it, and what is picked among them
@@ -876,7 +875,7 @@ class ManageFavouritesDialog(QDialog):
 
         view_label = QLabel(translate("Favourites", "View:"), self)
 
-        # how many covers across and down each folder shows
+        # how many covers across each folder shows
         self.columns_box = QSpinBox(self)
         self.columns_box.setRange(1, 12)
         self.columns_box.setValue(
@@ -885,24 +884,11 @@ class ManageFavouritesDialog(QDialog):
         self.columns_box.setToolTip(
             translate("Favourites", "How many covers across, as big as fills the width")
         )
-        self.rows_box = QSpinBox(self)
-        self.rows_box.setRange(1, 20)
-        self.rows_box.setValue(Settings().get("favourites/grid_rows") or GRID_ROWS)
-        self.rows_box.setToolTip(
-            translate(
-                "Favourites",
-                "How many rows of covers each folder shows; one with more"
-                " scrolls within",
-            )
-        )
         self.columns_label = QLabel(translate("Favourites", "Columns:"), self)
         self.columns_label.setBuddy(self.columns_box)
-        self.rows_label = QLabel(translate("Favourites", "Rows:"), self)
-        self.rows_label.setBuddy(self.rows_box)
 
-        self.gallery.set_grid(self.columns_box.value(), self.rows_box.value())
-        self.columns_box.valueChanged.connect(self._grid_picked)
-        self.rows_box.valueChanged.connect(self._grid_picked)
+        self.gallery.set_columns(self.columns_box.value())
+        self.columns_box.valueChanged.connect(self._columns_picked)
 
         self.view = None
         self._is_gallery_due = False
@@ -945,8 +931,6 @@ class ManageFavouritesDialog(QDialog):
         views_bar.addSpacing(16)
         views_bar.addWidget(self.columns_label)
         views_bar.addWidget(self.columns_box)
-        views_bar.addWidget(self.rows_label)
-        views_bar.addWidget(self.rows_box)
         views_bar.addStretch(1)
 
         layout = QVBoxLayout(self)
@@ -1027,12 +1011,7 @@ class ManageFavouritesDialog(QDialog):
         self.view = view
 
         is_covers = view == FavouritesView.COVERS
-        for widget in (
-            self.columns_label,
-            self.columns_box,
-            self.rows_label,
-            self.rows_box,
-        ):
+        for widget in (self.columns_label, self.columns_box):
             widget.setVisible(is_covers)
         self.covers_view_button.setChecked(is_covers)
         self.list_view_button.setChecked(not is_covers)
@@ -1049,11 +1028,9 @@ class ManageFavouritesDialog(QDialog):
                 self.tree.scrollToItem(current)
             self.tree.setFocus()
 
-    def _grid_picked(self, *_):
-        columns, rows = self.columns_box.value(), self.rows_box.value()
+    def _columns_picked(self, columns: int):
         Settings().set("favourites/grid_columns", columns)
-        Settings().set("favourites/grid_rows", rows)
-        self.gallery.set_grid(columns, rows)
+        self.gallery.set_columns(columns)
 
     @property
     def is_covers_view(self) -> bool:

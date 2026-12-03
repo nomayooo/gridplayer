@@ -5,7 +5,7 @@ picked in the tree too, for the buttons; and the list a click away."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QCoreApplication
+from PyQt5.QtCore import QCoreApplication, Qt
 from PyQt5.QtGui import QColor
 
 from gridplayer.dialogs import favourites as dialogs
@@ -379,8 +379,8 @@ class TestFilled:
 
 
 class TestTheGrid:
-    """So many covers across, as big as fills the width; so many rows of
-    them shown, a folder with more scrolled within."""
+    """So many covers across, as big as fills the width; every row of a
+    folder shown, only the gallery scrolled."""
 
     @pytest.fixture
     def many(self, values, rule, films, previewer):  # noqa: F811
@@ -400,7 +400,7 @@ class TestTheGrid:
             )
         )
         made.show()
-        made.gallery.set_grid(4, 2)
+        made.gallery.set_columns(4)
         yield made
         made.reject()
 
@@ -412,12 +412,23 @@ class TestTheGrid:
         assert 4 * grid.gridSize().width() <= room
         assert 5 * grid.gridSize().width() > room - 40
 
-    def test_so_many_rows_shown_the_rest_scrolled(self, many):
+    def test_every_row_shown_none_scrolled_within(self, many):
         _settle()
         lots = many.gallery.grids[0]
 
-        assert lots.height() == 2 * lots.gridSize().height() + 2 * lots.frameWidth()
-        assert lots.verticalScrollBar().maximum() > 0
+        # eleven, four across: three rows
+        assert lots.height() == 3 * lots.gridSize().height() + 2 * lots.frameWidth()
+        assert lots.verticalScrollBar().maximum() == 0
+        assert lots.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+
+    def test_the_gallery_scrolled_to_one_picked(self, many):
+        many.resize(many.width(), 400)
+        _settle()
+
+        _pick(many, 0, 10)
+        _settle()
+
+        assert many.gallery.scroll.verticalScrollBar().value() > 0
 
     def test_no_more_rows_than_it_has(self, many):
         few = many.gallery.grids[1]
@@ -427,7 +438,7 @@ class TestTheGrid:
     def test_fewer_across_bigger(self, many):
         before = many.gallery.tile_size
 
-        many.gallery.set_grid(2, 2)
+        many.gallery.set_columns(2)
 
         assert many.gallery.tile_size.width() > before.width()
 
@@ -440,20 +451,17 @@ class TestTheGrid:
 
     def test_set_and_kept(self, many, values):
         many.columns_box.setValue(6)
-        many.rows_box.setValue(3)
 
         assert values["favourites/grid_columns"] == 6
-        assert values["favourites/grid_rows"] == 3
-        assert (many.gallery.columns, many.gallery.grid_rows) == (6, 3)
+        assert many.gallery.columns == 6
 
     def test_as_left(self, values, rule, films, previewer):  # noqa: F811
         values["favourites/grid_columns"] = 7
-        values["favourites/grid_rows"] = 2
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
 
-        assert (made.columns_box.value(), made.rows_box.value()) == (7, 2)
-        assert (made.gallery.columns, made.gallery.grid_rows) == (7, 2)
+        assert made.columns_box.value() == 7
+        assert made.gallery.columns == 7
 
     def test_only_with_the_covers(self, many):
         many.show_view(FavouritesView.LIST)

@@ -1,6 +1,6 @@
 """Manage Favourites' cover view: the favourites as covers, a grid of them
-for each folder, so many across and so many down, as a streaming service
-shows its shelves, and a pane beside them showing the one picked moving,
+for each folder, so many across, all of it shown, the gallery scrolled
+down through them, as a streaming service shows its shelves, and a pane beside them showing the one picked moving,
 its cover and what it is.
 
 It is a view of the dialog's tree, which stays what is kept: built from it
@@ -39,10 +39,8 @@ TILE_MIN_WIDTH = 60
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
 
-# how many covers across and down a folder shows, unless set otherwise;
-# more than that, its grid scrolls
+# how many covers across a folder shows, unless set otherwise
 GRID_COLUMNS = 4
-GRID_ROWS = 5
 
 # what a video without a cover is shown as, a tile of its name
 TILE_BACKGROUND = QColor("#2b2b2b")
@@ -101,8 +99,8 @@ def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QP
 
 class CoverGrid(QListWidget):
     """A folder's videos, so many covers across, as many rows of them as
-    there are, up to so many shown, scrolled down within for the rest; the
-    wheel left to the gallery once it has gone as far as it goes."""
+    there are, all shown: not scrolled itself, the wheel left to the
+    gallery."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -115,9 +113,8 @@ class CoverGrid(QListWidget):
         self.setUniformItemSizes(True)
         self.setTextElideMode(Qt.ElideRight)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.NoFrame)
         self.viewport().setAutoFillBackground(False)
         # the one picked framed, its cover left as it is
@@ -129,35 +126,22 @@ class CoverGrid(QListWidget):
         )
 
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.lay_out(TILE_SIZE, GRID_COLUMNS, GRID_ROWS)
+        self.lay_out(TILE_SIZE, GRID_COLUMNS)
 
-    def lay_out(self, tile: QSize, columns: int, rows: int) -> None:
-        """Its covers so big, columns of them across, as many rows shown
-        as it has, up to rows."""
+    def lay_out(self, tile: QSize, columns: int) -> None:
+        """Its covers so big, columns of them across, as tall as all its
+        rows of them."""
 
         self.setIconSize(tile)
         self.setGridSize(tile + TILE_SPACE)
 
-        needed = max(1, math.ceil(self.count() / max(1, columns)))
-        shown = min(rows, needed)
+        rows = max(1, math.ceil(self.count() / max(1, columns)))
 
-        self.setFixedHeight(shown * self.gridSize().height() + 2 * self.frameWidth())
+        self.setFixedHeight(rows * self.gridSize().height() + 2 * self.frameWidth())
 
     def wheelEvent(self, event):
-        bar = self.verticalScrollBar()
-        delta = event.angleDelta().y()
-
-        is_scrollable = bar.maximum() > 0 and (
-            (delta < 0 and bar.value() < bar.maximum())
-            or (delta > 0 and bar.value() > bar.minimum())
-        )
-
-        if delta and not is_scrollable:
-            # down the folders, this one gone as far as it goes
-            event.ignore()
-            return
-
-        super().wheelEvent(event)
+        # the gallery scrolled, not this
+        event.ignore()
 
 
 class FavouritesGallery(QWidget):
@@ -192,7 +176,6 @@ class FavouritesGallery(QWidget):
         self._is_showing = False
 
         self.columns = GRID_COLUMNS
-        self.grid_rows = GRID_ROWS
         self._tile = QSize(TILE_SIZE)
 
         # laid out again once a resize has settled, not at each step of it
@@ -225,26 +208,20 @@ class FavouritesGallery(QWidget):
     def tile_size(self) -> QSize:
         return QSize(self._tile)
 
-    def set_grid(self, columns: int, rows: int) -> None:
-        """So many covers across, and so many rows of them shown."""
+    def set_columns(self, columns: int) -> None:
+        """So many covers across."""
 
         self.columns = max(1, columns)
-        self.grid_rows = max(1, rows)
         self.lay_out()
 
     def _fitting_tile(self) -> QSize:
-        """As big as fills the width with columns of them, room left for a
-        grid's own scrollbar."""
+        """As big as fills the width with columns of them, room kept for
+        the gallery's scrollbar, whether it is shown yet or not."""
 
         margins = self._layout.contentsMargins()
-        scrollbar = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
-        room = (
-            self.scroll.viewport().width()
-            - margins.left()
-            - margins.right()
-            - scrollbar
-            - 4
-        )
+        room = self.scroll.width() - 2 * self.scroll.frameWidth()
+        room -= self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        room -= margins.left() + margins.right() + 4
 
         width = max(TILE_MIN_WIDTH, room // self.columns - TILE_SPACE.width())
 
@@ -259,7 +236,7 @@ class FavouritesGallery(QWidget):
         self._tile = tile
 
         for grid in self._rows:
-            grid.lay_out(tile, self.columns, self.grid_rows)
+            grid.lay_out(tile, self.columns)
 
         if is_resized:
             for video_item in self._items:
@@ -311,7 +288,7 @@ class FavouritesGallery(QWidget):
 
         self._tile = self._fitting_tile()
         for grid in self._rows:
-            grid.lay_out(self._tile, self.columns, self.grid_rows)
+            grid.lay_out(self._tile, self.columns)
 
         self.show_selection()
 
@@ -396,6 +373,12 @@ class FavouritesGallery(QWidget):
                 self._add_tile(row, video_item)
 
             row.itemSelectionChanged.connect(lambda row=row: self._row_picked(row))
+            # moved to by the keys: the gallery scrolled to it
+            row.currentItemChanged.connect(
+                lambda tile, _before, row=row: (
+                    tile is not None and self.scroll_to(row, tile)
+                )
+            )
             row.itemDoubleClicked.connect(
                 lambda tile: self.opened.emit(self._item_of(tile))
             )
@@ -521,14 +504,26 @@ class FavouritesGallery(QWidget):
                 row, tile = found
                 row.setCurrentItem(tile)
                 tile.setSelected(True)
-                row.scrollToItem(tile)
-                self.scroll.ensureWidgetVisible(row, 0, 40)
+                self.scroll_to(row, tile)
             elif id(current) in self._titles:
                 button = self._titles[id(current)]
                 button.setChecked(True)
                 self.scroll.ensureWidgetVisible(button, 0, 40)
 
         self._is_showing = False
+
+    def scroll_to(self, grid: CoverGrid, tile: QListWidgetItem) -> None:
+        """The gallery scrolled for a tile to be seen whole."""
+
+        rect = grid.visualItemRect(tile)
+        top = grid.viewport().mapTo(self._content, rect.topLeft())
+
+        self.scroll.ensureVisible(
+            top.x() + rect.width() // 2,
+            top.y() + rect.height() // 2,
+            0,
+            rect.height() // 2 + 8,
+        )
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.FocusIn and isinstance(watched, CoverGrid):
