@@ -33,6 +33,7 @@ class _FakePreviewer:
         self.closed = False
         self.warmed = 0
         self.unreadable = set()
+        self.sizes = []
 
         from PyQt5.QtCore import QObject, pyqtSignal
 
@@ -50,8 +51,9 @@ class _FakePreviewer:
     def is_readable(self, path):
         return path not in self.unreadable
 
-    def play(self, path, places=None):
+    def play(self, path, places=None, size=None):
         self.played.append(path)
+        self.sizes.append(size)
         return True
 
     def stop(self):
@@ -131,6 +133,18 @@ class TestShown:
 
         assert dialog._preview.isVisible()
         assert dialog._preview.frame.pixmap().size().width() == 320
+
+    def test_as_big_as_set(self, dialog, previewer, monkeypatch):
+        from types import SimpleNamespace
+
+        values = {"favourites/preview_size": 720}
+        monkeypatch.setattr(
+            dialogs, "Settings", lambda: SimpleNamespace(get=values.get)
+        )
+
+        _rest_on(dialog, 0)
+
+        assert previewer.sizes == [720]
 
     def test_one_within_a_folder(self, dialog, previewer, films):
         _rest_on(dialog, 1, 0)
@@ -343,10 +357,12 @@ class _Player:
         self.played = []
         self.places = []
         self.stopped = 0
+        self.sizes = []
         self._frames = frames
 
-    def play(self, path):
+    def play(self, path, most=None):
         self.played.append(path)
+        self.sizes.append(most)
 
     def go_to(self, place):
         self.places.append(place)
@@ -368,6 +384,14 @@ class TestTheProcessLoop:
         assert player.played == ["/a.mp4"]
         assert player.places[0] == 0.2
         assert [answer[:2] for answer in conn.sent] == [("frame", 7)] * 3
+
+    def test_at_the_size_asked(self):
+        conn = _Conn([("play", 7, "/a.mp4", [0.5], 2.0, 640)])
+        player = _Player()
+
+        reader._loop(conn, player)
+
+        assert player.sizes == [640]
 
     def test_only_the_last_asked_played(self):
         conn = _Conn(

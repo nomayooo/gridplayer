@@ -296,6 +296,19 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         ),
     ),
     SpinField(
+        settings_key="favourites/preview_size",
+        label=translate("SettingsDialog", "Preview size"),
+        minimum=160,
+        maximum=1280,
+        suffix=translate("SettingsDialog", "(px)"),
+        tooltip=translate(
+            "SettingsDialog",
+            "How big a video is shown moving when the mouse rests on it in"
+            " Manage Favourites, its longest side; its cover is shown beside"
+            " it, as tall.",
+        ),
+    ),
+    SpinField(
         settings_key="player/loop_mark_width",
         label=translate("SettingsDialog", "A-B loop marker width"),
         minimum=1,

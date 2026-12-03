@@ -246,6 +246,10 @@ PAGES = (
                 "player/loop_mark_width",
             ),
             Section(
+                translate("SettingsDialog", "Manage Favourites"),
+                "favourites/preview_size",
+            ),
+            Section(
                 translate("SettingsDialog", "Memory"),
                 "player/list_max_mb",
             ),

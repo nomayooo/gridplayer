@@ -292,6 +292,9 @@ _default_settings = {
     # playlists imported into the favourites opened too, as Open Playlist
     # opens one
     "favourites/open_after_import": False,
+    # how big a video is shown moving in Manage Favourites, its longest side
+    # in pixels; its cover beside it as tall
+    "favourites/preview_size": 480,
     # Export Loops, as it was last asked: see utils.loop_export
     "export/loop_fade_s": 0.5,
     "export/loop_order": LoopOrder.TIMELINE,

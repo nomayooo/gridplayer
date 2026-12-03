@@ -1131,7 +1131,9 @@ class ManageFavouritesDialog(QDialog):
         path = Path(tree_item.data(0, ITEM_FAVOURITE).path)
         previewer = self._clip_previewer()
 
-        if not previewer.is_readable(path) or not previewer.play(path):
+        size = Settings().get("favourites/preview_size")
+
+        if not previewer.is_readable(path) or not previewer.play(path, size=size):
             self._preview_item = None
             return
 

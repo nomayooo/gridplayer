@@ -44,9 +44,10 @@ def scenario(d):
         frames = []
         window._previewer.frame.connect(lambda image: frames.append(image))
         d.wait_until(lambda: len(frames) >= 20, "its frames coming")
+        most = Settings().get("favourites/preview_size")
         d.check(
-            "small, as it is shaped",
-            frames[-1].width() <= 320 and frames[-1].height() <= 320,
+            "no bigger than set, as it is shaped",
+            frames[-1].width() <= most and frames[-1].height() <= most,
             (frames[-1].width(), frames[-1].height()),
         )
         box = window._preview
