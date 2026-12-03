@@ -477,7 +477,8 @@ class TestTheRowUnderTheMouse:
         rect = dialog.tree.visualItemRect(_tree_item(dialog, *path))
         image = dialog.tree.viewport().grab().toImage()
         # past what the row says, where it is bare
-        return image.pixelColor(rect.right() - 5, rect.center().y()).name()
+        right = min(rect.right(), image.width() - 1)
+        return image.pixelColor(right - 5, rect.center().y()).name()
 
     def test_drawn_tinted(self, laid_out):
         bare, other = self._row_colour(laid_out, 2), self._row_colour(laid_out, 0)

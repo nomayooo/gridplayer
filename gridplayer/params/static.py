@@ -346,6 +346,14 @@ class ListUpdate(AutoName):
     CUSTOM = auto()
 
 
+class FavouritesView(AutoName):
+    """How Manage Favourites shows them: as covers, a row for each folder,
+    with a pane for the one picked; or as the list they always were."""
+
+    COVERS = auto()
+    LIST = auto()
+
+
 class FavouritesSort(AutoName):
     """How the favourites are shown, in the menu and in Manage Favourites,
     each folder's own sorted so, folders and videos together; their own

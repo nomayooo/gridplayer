@@ -1,0 +1,338 @@
+"""Manage Favourites as covers: a row for each folder, its videos' covers
+in it, the one picked shown moving in a pane beside them, with its cover;
+picked in the tree too, for the buttons; and the list a click away."""
+
+from types import SimpleNamespace
+
+import pytest
+from PyQt5.QtCore import QCoreApplication
+from PyQt5.QtGui import QColor
+
+from gridplayer.dialogs import favourites as dialogs
+from gridplayer.dialogs.favourites import ManageFavouritesDialog
+from gridplayer.dialogs.favourites_gallery import (
+    FOLDER_SEPARATOR,
+    TILE_BACKGROUND,
+    TILE_SIZE,
+)
+from gridplayer.models.favourites import FavouriteFolder, Favourites
+from gridplayer.params.static import FavouritesSort, FavouritesView
+from gridplayer.utils import covers
+from gridplayer.utils.covers import CoverRule, cover_key
+from tests.test_covers import RULE, _png
+from tests.test_favourites import (
+    _tree_item,
+    _video,
+    undated,  # noqa: F401 (autouse here too)
+)
+from tests.test_favourites_hover_preview import (  # noqa: F401 (fixture)
+    _frame,
+    previewer,
+)
+
+
+@pytest.fixture
+def values(monkeypatch, undated):  # noqa: F811
+    values = {
+        "favourites/sort": FavouritesSort.OWN,
+        "favourites/view": FavouritesView.COVERS,
+    }
+    monkeypatch.setattr(
+        dialogs,
+        "Settings",
+        lambda: SimpleNamespace(get=values.get, set=values.__setitem__),
+    )
+    return values
+
+
+@pytest.fixture
+def rule(monkeypatch, tmp_path):
+    folder = tmp_path / "covers"
+    folder.mkdir()
+    monkeypatch.setattr(covers, "covers_dir", lambda: folder)
+    made = CoverRule(pattern=str(tmp_path), sources=RULE.sources)
+    monkeypatch.setattr(covers, "rule_from_settings", lambda: made)
+    return made
+
+
+def _keep(rule, name, color="blue"):
+    (covers.covers_dir() / cover_key(rule, name)).write_bytes(
+        _png(color, size=(141, 200))
+    )
+
+
+@pytest.fixture
+def films(tmp_path):
+    made = {}
+    for name in ("emma", "zoe", "sea", "deep"):
+        path = tmp_path / f"{name}.mp4"
+        path.write_bytes(b"video")
+        made[name] = path
+    return made
+
+
+@pytest.fixture
+def dialog(values, rule, films, previewer):  # noqa: F811
+    _keep(rule, "emma")
+
+    made = ManageFavouritesDialog(
+        Favourites(
+            [
+                _video("Emma", path=films["emma"]),
+                FavouriteFolder(
+                    name="Party",
+                    items=[
+                        _video("Zoe", path=films["zoe"]),
+                        FavouriteFolder(
+                            name="Pool", items=[_video("Deep", path=films["deep"])]
+                        ),
+                    ],
+                ),
+                FavouriteFolder(
+                    name="Holiday", items=[_video("Sea", path=films["sea"])]
+                ),
+                FavouriteFolder(name="Empty", items=[]),
+            ]
+        )
+    )
+    made.show()
+    yield made
+    made.stop_preview()
+    made.reject()
+
+
+def _settle():
+    for _ in range(3):
+        QCoreApplication.processEvents()
+
+
+def _tile_names(row):
+    return [row.item(i).text() for i in range(row.count())]
+
+
+def _pick(dialog, row_index, tile_index=0):
+    row = dialog.gallery.rows[row_index]
+    row.setCurrentRow(tile_index)
+    return row.item(tile_index)
+
+
+def _tile_colour(tile) -> str:
+    image = tile.icon().pixmap(TILE_SIZE).toImage()
+    return image.pixelColor(image.width() // 2, image.height() // 2).name()
+
+
+class TestTheRows:
+    def test_shown_as_covers_by_default(self, dialog):
+        assert dialog.views.currentWidget() is dialog.covers_view
+        assert dialog.covers_view_button.isChecked()
+
+    def test_one_for_each_folder_those_in_none_first(self, dialog):
+        assert dialog.gallery.titles() == [
+            "Favourites",
+            "Party",
+            f"Party{FOLDER_SEPARATOR}Pool",
+            "Holiday",
+            "Empty",
+        ]
+
+    def test_each_folder_s_own_videos_in_it(self, dialog):
+        assert [_tile_names(row) for row in dialog.gallery.rows] == [
+            ["Emma"],
+            ["Zoe"],
+            ["Deep"],
+            ["Sea"],
+        ]
+
+    def test_a_cover_kept_shown(self, dialog):
+        emma = dialog.gallery.rows[0].item(0)
+
+        assert _tile_colour(emma) == QColor("blue").name()
+
+    def test_one_without_one_shown_by_its_name(self, dialog):
+        zoe = dialog.gallery.rows[1].item(0)
+
+        assert _tile_colour(zoe) == TILE_BACKGROUND.name()
+
+    def test_no_row_of_those_in_none_where_there_are_none(
+        self,
+        values,
+        rule,
+        films,
+        previewer,  # noqa: F811
+    ):
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name="Party", items=[_video("Zoe", path=films["zoe"])]
+                    )
+                ]
+            )
+        )
+
+        assert made.gallery.titles() == ["Party"]
+
+
+class TestPicked:
+    def test_picked_in_the_tree(self, dialog):
+        _pick(dialog, 1)
+
+        assert dialog.tree.selectedItems() == [_tree_item(dialog, 1, 0)]
+        assert dialog.open_button.isEnabled()
+        assert dialog.rename_button.isEnabled()
+
+    def test_only_one_across_the_rows(self, dialog):
+        _pick(dialog, 1)
+        _pick(dialog, 3)
+
+        assert not dialog.gallery.rows[1].selectedItems()
+        assert dialog.tree.selectedItems() == [_tree_item(dialog, 2, 0)]
+
+    def test_shown_moving_in_the_pane(self, dialog, previewer, films):  # noqa: F811
+        _pick(dialog, 1)
+
+        assert previewer.played == [films["zoe"]]
+        assert dialog.pane.title.text() == "Zoe"
+
+        previewer.frame.emit(_frame(320, 180))
+
+        assert dialog.pane.frame.isVisible()
+        assert not dialog._preview.isVisible()
+
+    def test_as_big_as_the_pane(self, dialog, previewer):  # noqa: F811
+        _pick(dialog, 1)
+
+        assert previewer.sizes == [dialog.pane.frame_width]
+
+    def test_its_cover_in_the_pane(self, dialog):
+        _pick(dialog, 0)
+
+        assert dialog.pane._cover_picture is not None
+        assert not dialog.pane.note.isVisible()
+
+    def test_none_said_without_one(self, dialog):
+        _pick(dialog, 1)
+
+        assert dialog.pane._cover_picture is None
+        assert dialog.pane.note.text() == "No cover yet."
+
+    def test_another_stops_the_one_before(self, dialog, previewer, films):  # noqa: F811
+        _pick(dialog, 1)
+        _pick(dialog, 3)
+
+        assert previewer.stopped >= 1
+        assert previewer.played[-1] == films["sea"]
+
+    def test_a_file_gone_not_played(self, dialog, previewer, films):  # noqa: F811
+        films["zoe"].unlink()
+
+        _pick(dialog, 1)
+
+        assert previewer.played == []
+        assert "not there" in dialog.pane.details.text()
+
+    def test_a_folder_by_its_title(self, dialog, previewer):  # noqa: F811
+        dialog.gallery.title_of(_tree_item(dialog, 1)).click()
+
+        assert dialog.tree.selectedItems() == [_tree_item(dialog, 1)]
+        assert dialog.pane.title.text() == "Party"
+        assert "2 videos" in dialog.pane.details.text()
+        assert previewer.played == []
+
+    def test_opened_by_a_double_click(self, dialog, films):
+        asked = []
+        dialog.open_requested.connect(lambda here, apart: asked.append(here))
+        row = dialog.gallery.rows[1]
+
+        row.itemDoubleClicked.emit(row.item(0))
+
+        assert [video.path for video in asked[0]] == [films["zoe"]]
+
+    def test_picked_in_the_list_shown_here(self, dialog):
+        dialog.show_view(FavouritesView.LIST)
+        dialog.tree.setCurrentItem(_tree_item(dialog, 2, 0))
+
+        dialog.show_view(FavouritesView.COVERS)
+
+        assert dialog.gallery.rows[3].selectedItems()
+        assert dialog.pane.title.text() == "Sea"
+
+
+class TestChanged:
+    def test_one_removed_gone(self, dialog):
+        _pick(dialog, 3)
+
+        dialog.remove_selected()
+        _settle()
+
+        assert [_tile_names(row) for row in dialog.gallery.rows] == [
+            ["Emma"],
+            ["Zoe"],
+            ["Deep"],
+        ]
+
+    def test_a_folder_made_shown(self, dialog, monkeypatch):
+        monkeypatch.setattr(dialogs, "_new_folder_name", lambda parent: "New")
+
+        dialog.new_folder()
+        _settle()
+
+        assert "New" in dialog.gallery.titles()
+
+    def test_renamed_asked_for(self, dialog, monkeypatch):
+        monkeypatch.setattr(
+            dialogs.QCustomTextInput,
+            "get_text",
+            staticmethod(lambda parent, title, initial: "Zoe 2"),
+        )
+        _pick(dialog, 1)
+
+        dialog.rename_selected()
+        _settle()
+
+        assert _tree_item(dialog, 1, 0).text(0) == "Zoe 2"
+        assert _tile_names(dialog.gallery.rows[1]) == ["Zoe 2"]
+
+    def test_moved_into_another_folder(self, dialog):
+        _pick(dialog, 3)
+
+        dialog.move_into(dialog._moved_ones(), _tree_item(dialog, 1))
+        _settle()
+
+        assert _tile_names(dialog.gallery.rows[1]) == ["Zoe", "Sea"]
+        assert dialog.gallery.rows[1].selectedItems()
+
+    def test_a_cover_found_shown(self, dialog, rule):
+        _pick(dialog, 1)
+        _keep(rule, "zoe", "green")
+
+        dialog.covers.progressed.emit()
+
+        assert _tile_colour(dialog.gallery.rows[1].item(0)) == QColor("green").name()
+        assert dialog.pane._cover_picture is not None
+
+
+class TestTheView:
+    def test_the_list_a_click_away(self, dialog, values):
+        dialog.list_view_button.click()
+
+        assert dialog.views.currentWidget() is dialog.tree
+        assert values["favourites/view"] == FavouritesView.LIST
+
+    def test_shown_as_left(self, values, rule, films, previewer):  # noqa: F811
+        values["favourites/view"] = FavouritesView.LIST
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+
+        assert made.views.currentWidget() is made.tree
+        assert made.list_view_button.isChecked()
+
+    def test_the_list_s_preview_by_the_mouse_again(self, dialog, previewer):  # noqa: F811
+        dialog.list_view_button.click()
+
+        dialog._hovered(_tree_item(dialog, 0))
+        dialog._preview_timer.timeout.emit()
+        previewer.frame.emit(_frame())
+
+        assert dialog._preview.isVisible()
+        assert not dialog.pane.frame.isVisible()

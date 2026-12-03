@@ -30,6 +30,8 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QShortcut,
+    QSplitter,
+    QStackedWidget,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -40,6 +42,11 @@ from PyQt5.QtWidgets import (
 )
 
 from gridplayer.dialogs.favourites_covers import FavouriteCovers
+from gridplayer.dialogs.favourites_gallery import (
+    PANE_WIDTH,
+    FavouritesGallery,
+    PreviewPane,
+)
 from gridplayer.dialogs.input_dialog import QCustomTextInput
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.models.favourites import (
@@ -54,7 +61,7 @@ from gridplayer.models.favourites import (
     sorted_by,
     videos_in,
 )
-from gridplayer.params.static import FavouritesSort
+from gridplayer.params.static import FavouritesSort, FavouritesView
 from gridplayer.settings import Settings
 from gridplayer.utils.qt import count_txt, translate
 from gridplayer.utils.time_txt import ms_time_txt
@@ -719,7 +726,13 @@ class ManageFavouritesDialog(QDialog):
     said in a column, and covers are looked for, for the videos picked
     (those in the folders picked too, whatever their paths), or for all
     those the pattern takes without one. Found, a cover is kept, as one
-    found as a video opens is, and shown on the video opened paused."""
+    found as a video opens is, and shown on the video opened paused.
+
+    Shown as covers, by default, a row of them for each folder, the one
+    picked shown moving in a pane beside them; or as the list, a tree of
+    them all (View, kept for the next time). The tree is what is kept
+    either way: the covers are a view of it, and what is picked among them
+    is picked in it, for the buttons to work on."""
 
     # the videos to open here, and the lists of them for new windows
     open_requested = pyqtSignal(object, object)
@@ -728,7 +741,6 @@ class ManageFavouritesDialog(QDialog):
         super().__init__(**kwargs)
 
         self.setWindowTitle(translate("Favourites", "Manage Favourites"))
-        self.resize(860, 440)
 
         self.tree = HoverTree(self)
         self.tree.setColumnCount(6)
@@ -829,6 +841,41 @@ class ManageFavouritesDialog(QDialog):
 
         self.covers_progress = QLabel(self)
 
+        # the covers, a row for each folder, and the pane for the one picked
+        self.gallery = FavouritesGallery(self.tree, ITEM_FAVOURITE, self.covers, self)
+        self.gallery.picked.connect(self._gallery_picked)
+        self.gallery.opened.connect(lambda tree_item: self._open([tree_item]))
+        QShortcut(QKeySequence.Delete, self.gallery, self.remove_selected)
+
+        self.pane = PreviewPane(self)
+
+        self.covers_view = QSplitter(Qt.Horizontal, self)
+        self.covers_view.addWidget(self.gallery)
+        self.covers_view.addWidget(self.pane)
+        self.covers_view.setStretchFactor(0, 1)
+        self.covers_view.setStretchFactor(1, 0)
+        self.covers_view.setChildrenCollapsible(False)
+
+        self.views = QStackedWidget(self)
+        self.views.addWidget(self.covers_view)
+        self.views.addWidget(self.tree)
+
+        self.covers_view_button = QPushButton(translate("Favourites", "Covers"), self)
+        self.list_view_button = QPushButton(translate("Favourites", "List"), self)
+        for button, view in (
+            (self.covers_view_button, FavouritesView.COVERS),
+            (self.list_view_button, FavouritesView.LIST),
+        ):
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.clicked.connect(lambda _=False, view=view: self._view_picked(view))
+
+        view_label = QLabel(translate("Favourites", "View:"), self)
+
+        self.view = None
+        self._is_gallery_due = False
+        self._is_picking = False
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
         )
@@ -859,8 +906,15 @@ class ManageFavouritesDialog(QDialog):
         cover_actions.addWidget(self.stop_covers_button)
         cover_actions.addStretch(1)
 
+        views_bar = QHBoxLayout()
+        views_bar.addWidget(view_label)
+        views_bar.addWidget(self.covers_view_button)
+        views_bar.addWidget(self.list_view_button)
+        views_bar.addStretch(1)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(self.tree, 1)
+        layout.addLayout(views_bar)
+        layout.addWidget(self.views, 1)
         layout.addLayout(actions)
         layout.addLayout(cover_actions)
         layout.addWidget(buttons)
@@ -890,6 +944,7 @@ class ManageFavouritesDialog(QDialog):
             )
 
         self.tree.itemSelectionChanged.connect(self._update_buttons)
+        self.tree.itemSelectionChanged.connect(self._selection_changed)
         self.tree.itemChanged.connect(self._renamed)
 
         self.sort = FavouritesSort.OWN
@@ -914,6 +969,124 @@ class ManageFavouritesDialog(QDialog):
         self.sort_box.currentIndexChanged.connect(
             lambda _: self._sort_picked(self.sort_box.currentData())
         )
+
+        self.resize(1100, 640)
+        self.covers_view.setSizes([1100 - PANE_WIDTH, PANE_WIDTH])
+        self.show_view(Settings().get("favourites/view"))
+
+    # the view
+
+    def _view_picked(self, view: FavouritesView):
+        Settings().set("favourites/view", view)
+        self.show_view(view)
+
+    def show_view(self, view: FavouritesView):
+        """Shown as covers or as the list, what is picked kept."""
+
+        if view == self.view:
+            return
+
+        self.stop_preview()
+        self.view = view
+
+        is_covers = view == FavouritesView.COVERS
+        self.covers_view_button.setChecked(is_covers)
+        self.list_view_button.setChecked(not is_covers)
+        self.views.setCurrentWidget(self.covers_view if is_covers else self.tree)
+
+        if is_covers:
+            self.gallery.rebuild()
+            self._show_picked()
+            self.gallery.setFocus()
+        else:
+            self.pane.clear()
+            current = self.tree.currentItem()
+            if current is not None:
+                self.tree.scrollToItem(current)
+            self.tree.setFocus()
+
+    @property
+    def is_covers_view(self) -> bool:
+        return self.view == FavouritesView.COVERS
+
+    def _gallery_changed(self, *_):
+        """The covers made again from the tree, once it has settled."""
+
+        if self._is_gallery_due:
+            return
+
+        self._is_gallery_due = True
+        QTimer.singleShot(0, self._rebuild_gallery)
+
+    def _rebuild_gallery(self):
+        self._is_gallery_due = False
+
+        if self.is_covers_view:
+            self.gallery.rebuild()
+
+    def _gallery_picked(self, tree_item):
+        """A cover or a folder picked: picked in the tree, for the buttons."""
+
+        self._is_picking = True
+        self.tree.clearSelection()
+        if tree_item is not None:
+            self.tree.setCurrentItem(tree_item, 0, QItemSelectionModel.ClearAndSelect)
+        self._is_picking = False
+
+        self._show_picked()
+
+    def _selection_changed(self):
+        if not self.is_covers_view or self._is_picking:
+            return
+
+        self.gallery.show_selection()
+        self._show_picked()
+
+    def _picked_one(self):
+        selected = self.tree.selectedItems()
+        return selected[0] if len(selected) == 1 else None
+
+    def _show_picked(self):
+        """The pane showing the one picked: a video moving, and its cover;
+        a folder, what it holds."""
+
+        if not self.is_covers_view:
+            return
+
+        tree_item = self._picked_one()
+
+        if tree_item is None:
+            self.stop_preview()
+            self.pane.clear()
+            return
+
+        video = tree_item.data(0, ITEM_FAVOURITE)
+
+        if video is None:
+            self.stop_preview()
+            within = _all_within(tree_item)
+            count = sum(1 for i in within if i.data(0, ITEM_FAVOURITE) is not None)
+            self.pane.show_folder(tree_item.text(0).strip(), count)
+            return
+
+        if tree_item is self._preview_item:
+            return
+
+        self.stop_preview()
+        self.pane.show_video(video, self.covers.kept_picture(tree_item))
+
+        if not Path(video.path).is_file():
+            return
+
+        previewer = self._clip_previewer()
+        path = Path(video.path)
+
+        if not previewer.is_readable(path) or not previewer.play(
+            path, size=min(1280, self.pane.frame_width)
+        ):
+            return
+
+        self._preview_item = tree_item
 
     # the tree
 
@@ -1154,6 +1327,10 @@ class ManageFavouritesDialog(QDialog):
         if self._preview_item is None:
             return
 
+        if self.is_covers_view:
+            self.pane.show_frame(QPixmap.fromImage(image))
+            return
+
         self._preview.show_frame(QPixmap.fromImage(image), QCursor.pos())
 
     def stop_preview(self, *_):
@@ -1211,6 +1388,7 @@ class ManageFavouritesDialog(QDialog):
         )
 
         self._sort_all(self.tree.invisibleRootItem())
+        self._gallery_changed()
 
     def _number_own_order(self, parent_item):
         for index in range(parent_item.childCount()):
@@ -1240,6 +1418,7 @@ class ManageFavouritesDialog(QDialog):
 
     def _refresh(self):
         self._is_refresh_due = False
+        self._gallery_changed()
 
         if self.sort in {FavouritesSort.ADDED, FavouritesSort.ADDED_DESC}:
             self._sort_all(self.tree.invisibleRootItem())
@@ -1295,6 +1474,8 @@ class ManageFavouritesDialog(QDialog):
         if self._is_sorting or column != 0:
             return
 
+        self._gallery_changed()
+
         if self.sort not in {FavouritesSort.NAME, FavouritesSort.NAME_DESC}:
             return
 
@@ -1344,6 +1525,13 @@ class ManageFavouritesDialog(QDialog):
         self.covers.look_for(self.covers.missing_keys())
 
     def _covers_progressed(self):
+        if self.is_covers_view:
+            self.gallery.update_covers(self.covers.found_now)
+
+            picked = self._picked_one()
+            if picked is not None and picked.data(0, ITEM_FAVOURITE) is not None:
+                self.pane.set_cover(self.covers.kept_picture(picked))
+
         self.covers_progress.setText(self.covers.progress_txt())
         self.stop_covers_button.setVisible(self.covers.is_looking)
         self._update_cover_buttons()
@@ -1382,8 +1570,21 @@ class ManageFavouritesDialog(QDialog):
     def rename_selected(self):
         selected = self.tree.selectedItems()
 
-        if len(selected) == 1:
+        if len(selected) != 1:
+            return
+
+        if not self.is_covers_view:
             self.tree.editItem(selected[0], 0)
+            return
+
+        # no list to type into: asked for
+        name = selected[0].text(0)
+        new_name = QCustomTextInput.get_text(
+            self, translate("Favourites", "Rename"), name
+        ).strip()
+
+        if new_name and new_name != name:
+            selected[0].setText(0, new_name)
 
     def remove_selected(self):
         selected = self.tree.selectedItems()

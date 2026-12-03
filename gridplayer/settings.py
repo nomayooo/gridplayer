@@ -39,6 +39,7 @@ from gridplayer.params.static import (
     ColorScheme,
     DropAction,
     FavouritesSort,
+    FavouritesView,
     GridMode,
     HWCropBorderOffset,
     ListEndAction,
@@ -287,6 +288,8 @@ _default_settings = {
     "favourites": Favourites(),
     # how the menu and Manage Favourites show them, not how they are kept
     "favourites/sort": FavouritesSort.ADDED_DESC,
+    # how Manage Favourites shows them, as it was left
+    "favourites/view": FavouritesView.COVERS,
     # the folder a favourite was last saved into, for the next to be offered
     # it again; the top for none yet
     # playlists imported into the favourites opened too, as Open Playlist
