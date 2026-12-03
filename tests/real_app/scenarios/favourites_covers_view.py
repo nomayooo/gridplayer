@@ -1,4 +1,4 @@
-"""Manage Favourites as covers: a row for each folder, a video's cover kept
+"""Manage Favourites as covers: a grid for each folder, a video's cover kept
 shown in it, one without a cover by its name; one picked shown moving in
 the pane beside them, its cover under it, and picked for the buttons; the
 list a click away."""
@@ -73,13 +73,13 @@ def scenario(d):
         d.check("shown as covers", window.views.currentWidget() is window.covers_view)
         titles = window.gallery.titles()
         d.check(
-            "a row for each folder",
+            "a grid for each folder",
             titles == ["Favourites", "Clips", f"Clips{FOLDER_SEPARATOR}Phone"],
             titles,
         )
         d.shot("covers", window)
 
-        clips_row = window.gallery.rows[1]
+        clips_row = window.gallery.grids[1]
         clips_row.setCurrentRow(0)
         d.check("picked for the buttons", window.open_button.isEnabled())
         d.wait_until(lambda: window.pane.frame.isVisible(), "shown moving in the pane")

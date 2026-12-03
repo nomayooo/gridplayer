@@ -151,16 +151,21 @@ class FavouriteCovers(QObject):
     def is_kept_key(self, key: str) -> bool:
         return covers.is_kept(key)
 
-    def read_cover(self, key: str, box: QSize) -> QImage | None:
-        """The cover kept under a key, read no bigger than needed to fill
-        the box, as it is shaped; None for one that cannot be read."""
+    def read_cover(
+        self, key: str, box: QSize, is_filling: bool = False
+    ) -> QImage | None:
+        """The cover kept under a key, read no bigger than needed to fit in
+        the box, as it is shaped, or to fill it (is_filling); None for one
+        that cannot be read."""
 
         reader = QImageReader(str(covers.covers_dir() / key))
         reader.setDecideFormatFromContent(True)
 
         size = reader.size()
         if size.isValid() and size.width() > 0 and size.height() > 0:
-            fit = size.scaled(box, Qt.KeepAspectRatio)
+            fit = size.scaled(
+                box, Qt.KeepAspectRatioByExpanding if is_filling else Qt.KeepAspectRatio
+            )
             if fit.width() < size.width():
                 reader.setScaledSize(fit)
 

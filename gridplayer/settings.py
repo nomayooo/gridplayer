@@ -290,6 +290,9 @@ _default_settings = {
     "favourites/sort": FavouritesSort.ADDED_DESC,
     # how Manage Favourites shows them, as it was left
     "favourites/view": FavouritesView.COVERS,
+    # how many covers across and down a folder shows there
+    "favourites/grid_columns": 4,
+    "favourites/grid_rows": 5,
     # the folder a favourite was last saved into, for the next to be offered
     # it again; the top for none yet
     # playlists imported into the favourites opened too, as Open Playlist

@@ -45,6 +45,8 @@ INTERNAL_SETTINGS = {
     "favourites",
     "favourites/sort",
     "favourites/view",
+    "favourites/grid_columns",
+    "favourites/grid_rows",
     "favourites/open_after_import",
     "export/loop_fade_s",
     "export/loop_order",

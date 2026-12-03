@@ -111,7 +111,7 @@ def _tile_names(row):
 
 
 def _pick(dialog, row_index, tile_index=0):
-    row = dialog.gallery.rows[row_index]
+    row = dialog.gallery.grids[row_index]
     row.setCurrentRow(tile_index)
     return row.item(tile_index)
 
@@ -136,7 +136,7 @@ class TestTheRows:
         ]
 
     def test_each_folder_s_own_videos_in_it(self, dialog):
-        assert [_tile_names(row) for row in dialog.gallery.rows] == [
+        assert [_tile_names(row) for row in dialog.gallery.grids] == [
             ["Emma"],
             ["Zoe"],
             ["Deep"],
@@ -144,12 +144,12 @@ class TestTheRows:
         ]
 
     def test_a_cover_kept_shown(self, dialog):
-        emma = dialog.gallery.rows[0].item(0)
+        emma = dialog.gallery.grids[0].item(0)
 
         assert _tile_colour(emma) == QColor("blue").name()
 
     def test_one_without_one_shown_by_its_name(self, dialog):
-        zoe = dialog.gallery.rows[1].item(0)
+        zoe = dialog.gallery.grids[1].item(0)
 
         assert _tile_colour(zoe) == TILE_BACKGROUND.name()
 
@@ -185,7 +185,7 @@ class TestPicked:
         _pick(dialog, 1)
         _pick(dialog, 3)
 
-        assert not dialog.gallery.rows[1].selectedItems()
+        assert not dialog.gallery.grids[1].selectedItems()
         assert dialog.tree.selectedItems() == [_tree_item(dialog, 2, 0)]
 
     def test_shown_moving_in_the_pane(self, dialog, previewer, films):  # noqa: F811
@@ -242,7 +242,7 @@ class TestPicked:
     def test_opened_by_a_double_click(self, dialog, films):
         asked = []
         dialog.open_requested.connect(lambda here, apart: asked.append(here))
-        row = dialog.gallery.rows[1]
+        row = dialog.gallery.grids[1]
 
         row.itemDoubleClicked.emit(row.item(0))
 
@@ -254,7 +254,7 @@ class TestPicked:
 
         dialog.show_view(FavouritesView.COVERS)
 
-        assert dialog.gallery.rows[3].selectedItems()
+        assert dialog.gallery.grids[3].selectedItems()
         assert dialog.pane.title.text() == "Sea"
 
 
@@ -265,7 +265,7 @@ class TestChanged:
         dialog.remove_selected()
         _settle()
 
-        assert [_tile_names(row) for row in dialog.gallery.rows] == [
+        assert [_tile_names(row) for row in dialog.gallery.grids] == [
             ["Emma"],
             ["Zoe"],
             ["Deep"],
@@ -291,7 +291,7 @@ class TestChanged:
         _settle()
 
         assert _tree_item(dialog, 1, 0).text(0) == "Zoe 2"
-        assert _tile_names(dialog.gallery.rows[1]) == ["Zoe 2"]
+        assert _tile_names(dialog.gallery.grids[1]) == ["Zoe 2"]
 
     def test_moved_into_another_folder(self, dialog):
         _pick(dialog, 3)
@@ -299,8 +299,8 @@ class TestChanged:
         dialog.move_into(dialog._moved_ones(), _tree_item(dialog, 1))
         _settle()
 
-        assert _tile_names(dialog.gallery.rows[1]) == ["Zoe", "Sea"]
-        assert dialog.gallery.rows[1].selectedItems()
+        assert _tile_names(dialog.gallery.grids[1]) == ["Zoe", "Sea"]
+        assert dialog.gallery.grids[1].selectedItems()
 
     def test_a_cover_found_shown(self, dialog, rule):
         _pick(dialog, 1)
@@ -308,7 +308,7 @@ class TestChanged:
 
         dialog.covers.progressed.emit()
 
-        assert _tile_colour(dialog.gallery.rows[1].item(0)) == QColor("green").name()
+        assert _tile_colour(dialog.gallery.grids[1].item(0)) == QColor("green").name()
         assert dialog.pane._cover_picture is not None
 
 
@@ -336,3 +336,130 @@ class TestTheView:
 
         assert dialog._preview.isVisible()
         assert not dialog.pane.frame.isVisible()
+
+
+class TestFilled:
+    """A cover fills its tile, what is beyond it cut off, whatever its
+    shape."""
+
+    @pytest.mark.parametrize("size", [(141, 200), (400, 200), (100, 400)])
+    def test_to_its_edges(self, size):
+        from PyQt5.QtGui import QImage
+
+        from gridplayer.dialogs.favourites_gallery import tile_picture
+
+        image = QImage(*size, QImage.Format_RGB32)
+        image.fill(QColor("blue"))
+
+        picture = tile_picture(image, "x", TILE_SIZE).toImage()
+        w, h = picture.width() - 1, picture.height() - 1
+
+        assert {
+            picture.pixelColor(x, y).name() for x, y in ((0, 0), (w, 0), (0, h), (w, h))
+        } == {QColor("blue").name()}
+
+    def test_its_middle_kept(self):
+        from PyQt5.QtGui import QImage, QPainter
+
+        from gridplayer.dialogs.favourites_gallery import tile_picture
+
+        # wide: red at the sides, cut off; green in the middle, kept
+        image = QImage(600, 200, QImage.Format_RGB32)
+        image.fill(QColor("red"))
+        painter = QPainter(image)
+        painter.fillRect(200, 0, 200, 200, QColor("green"))
+        painter.end()
+
+        picture = tile_picture(image, "x", TILE_SIZE).toImage()
+
+        assert picture.pixelColor(0, 10).name() == QColor("green").name()
+        assert picture.pixelColor(picture.width() - 1, 10).name() == (
+            QColor("green").name()
+        )
+
+
+class TestTheGrid:
+    """So many covers across, as big as fills the width; so many rows of
+    them shown, a folder with more scrolled within."""
+
+    @pytest.fixture
+    def many(self, values, rule, films, previewer):  # noqa: F811
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name="Lots",
+                        items=[
+                            _video(f"Film {i}", path=films["zoe"]) for i in range(11)
+                        ],
+                    ),
+                    FavouriteFolder(
+                        name="Few", items=[_video("Sea", path=films["sea"])]
+                    ),
+                ]
+            )
+        )
+        made.show()
+        made.gallery.set_grid(4, 2)
+        yield made
+        made.reject()
+
+    def test_so_many_across(self, many):
+        gallery = many.gallery
+        grid = gallery.grids[0]
+        room = gallery.scroll.viewport().width()
+
+        assert 4 * grid.gridSize().width() <= room
+        assert 5 * grid.gridSize().width() > room - 40
+
+    def test_so_many_rows_shown_the_rest_scrolled(self, many):
+        _settle()
+        lots = many.gallery.grids[0]
+
+        assert lots.height() == 2 * lots.gridSize().height() + 2 * lots.frameWidth()
+        assert lots.verticalScrollBar().maximum() > 0
+
+    def test_no_more_rows_than_it_has(self, many):
+        few = many.gallery.grids[1]
+
+        assert few.height() == few.gridSize().height() + 2 * few.frameWidth()
+
+    def test_fewer_across_bigger(self, many):
+        before = many.gallery.tile_size
+
+        many.gallery.set_grid(2, 2)
+
+        assert many.gallery.tile_size.width() > before.width()
+
+    def test_shaped_as_a_cover(self, many):
+        from gridplayer.dialogs.favourites_gallery import COVER_SHAPE
+
+        tile = many.gallery.tile_size
+
+        assert tile.width() / tile.height() == pytest.approx(COVER_SHAPE, abs=0.01)
+
+    def test_set_and_kept(self, many, values):
+        many.columns_box.setValue(6)
+        many.rows_box.setValue(3)
+
+        assert values["favourites/grid_columns"] == 6
+        assert values["favourites/grid_rows"] == 3
+        assert (many.gallery.columns, many.gallery.grid_rows) == (6, 3)
+
+    def test_as_left(self, values, rule, films, previewer):  # noqa: F811
+        values["favourites/grid_columns"] = 7
+        values["favourites/grid_rows"] = 2
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+
+        assert (made.columns_box.value(), made.rows_box.value()) == (7, 2)
+        assert (made.gallery.columns, made.gallery.grid_rows) == (7, 2)
+
+    def test_only_with_the_covers(self, many):
+        many.show_view(FavouritesView.LIST)
+
+        assert not many.columns_box.isVisible()
+
+        many.show_view(FavouritesView.COVERS)
+
+        assert many.columns_box.isVisible()

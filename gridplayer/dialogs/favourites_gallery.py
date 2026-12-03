@@ -1,14 +1,16 @@
-"""Manage Favourites' cover view: the favourites as covers, a row of them
-for each folder, as a streaming service shows its shelves, and a pane
-beside them showing the one picked moving, its cover and what it is.
+"""Manage Favourites' cover view: the favourites as covers, a grid of them
+for each folder, so many across and so many down, as a streaming service
+shows its shelves, and a pane beside them showing the one picked moving,
+its cover and what it is.
 
 It is a view of the dialog's tree, which stays what is kept: built from it
 again as it changes, and what is picked here picked there, for the dialog's
 buttons to work on (dialogs.favourites)."""
 
+import math
 from pathlib import Path
 
-from PyQt5.QtCore import QEvent, QRect, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QRect, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -28,10 +30,19 @@ from PyQt5.QtWidgets import (
 
 from gridplayer.utils.qt import count_txt, translate
 
-# how big a cover is shown, shaped as one usually is
-TILE_SIZE = QSize(150, 212)
+# how a cover is shaped, as wide as tall, as a DVD's or a Blu-ray's front
+COVER_SHAPE = 1539 / 2184
+# how big a cover is shown before the gallery knows how wide it is
+TILE_SIZE = QSize(150, round(150 / COVER_SHAPE))
+# no smaller than this, however many there are across
+TILE_MIN_WIDTH = 60
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
+
+# how many covers across and down a folder shows, unless set otherwise;
+# more than that, its grid scrolls
+GRID_COLUMNS = 4
+GRID_ROWS = 5
 
 # what a video without a cover is shown as, a tile of its name
 TILE_BACKGROUND = QColor("#2b2b2b")
@@ -47,22 +58,29 @@ FOLDER_SEPARATOR = " \u203a "
 PANE_WIDTH = 360
 
 
-def tile_picture(image: QImage | None, name: str) -> QPixmap:
-    """A tile: the cover whole within it, as it is shaped, on a dark ground;
-    or, with none, its name."""
+def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QPixmap:
+    """A tile: the cover filling it, what is beyond it cut off evenly on
+    both sides, as it is shaped otherwise; or, with none, its name on a
+    dark ground."""
 
-    picture = QPixmap(TILE_SIZE)
+    picture = QPixmap(size)
     picture.fill(TILE_BACKGROUND)
 
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.SmoothPixmapTransform)
 
     if image is not None and not image.isNull():
-        scaled = image.scaled(TILE_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        scaled = image.scaled(
+            size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+        )
         painter.drawImage(
-            (TILE_SIZE.width() - scaled.width()) // 2,
-            (TILE_SIZE.height() - scaled.height()) // 2,
+            0,
+            0,
             scaled,
+            (scaled.width() - size.width()) // 2,
+            (scaled.height() - size.height()) // 2,
+            size.width(),
+            size.height(),
         )
     else:
         font = QFont(painter.font())
@@ -71,7 +89,7 @@ def tile_picture(image: QImage | None, name: str) -> QPixmap:
         painter.setFont(font)
         painter.setPen(TILE_TEXT)
         painter.drawText(
-            QRect(12, 12, TILE_SIZE.width() - 24, TILE_SIZE.height() - 24),
+            QRect(8, 8, size.width() - 16, size.height() - 16),
             Qt.AlignCenter | Qt.TextWordWrap,
             name,
         )
@@ -81,25 +99,25 @@ def tile_picture(image: QImage | None, name: str) -> QPixmap:
     return picture
 
 
-class CoverRow(QListWidget):
-    """A folder's videos, one cover beside the next, scrolled sideways; the
-    wheel left to the gallery, to go down the rows."""
+class CoverGrid(QListWidget):
+    """A folder's videos, so many covers across, as many rows of them as
+    there are, up to so many shown, scrolled down within for the rest; the
+    wheel left to the gallery once it has gone as far as it goes."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
 
         self.setViewMode(QListView.IconMode)
         self.setFlow(QListView.LeftToRight)
-        self.setWrapping(False)
+        self.setWrapping(True)
         self.setMovement(QListView.Static)
         self.setResizeMode(QListView.Adjust)
-        self.setIconSize(TILE_SIZE)
-        self.setGridSize(TILE_SIZE + TILE_SPACE)
         self.setUniformItemSizes(True)
         self.setTextElideMode(Qt.ElideRight)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setFrameShape(QFrame.NoFrame)
         self.viewport().setAutoFillBackground(False)
         # the one picked framed, its cover left as it is
@@ -110,13 +128,32 @@ class CoverRow(QListWidget):
             " background: transparent; color: palette(text); }"
         )
 
-        scrollbar = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
-        self.setFixedHeight(self.gridSize().height() + scrollbar + 4)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.lay_out(TILE_SIZE, GRID_COLUMNS, GRID_ROWS)
+
+    def lay_out(self, tile: QSize, columns: int, rows: int) -> None:
+        """Its covers so big, columns of them across, as many rows shown
+        as it has, up to rows."""
+
+        self.setIconSize(tile)
+        self.setGridSize(tile + TILE_SPACE)
+
+        needed = max(1, math.ceil(self.count() / max(1, columns)))
+        shown = min(rows, needed)
+
+        self.setFixedHeight(shown * self.gridSize().height() + 2 * self.frameWidth())
 
     def wheelEvent(self, event):
-        if event.angleDelta().x() == 0 and not event.modifiers() & Qt.ShiftModifier:
-            # down the rows, not along this one
+        bar = self.verticalScrollBar()
+        delta = event.angleDelta().y()
+
+        is_scrollable = bar.maximum() > 0 and (
+            (delta < 0 and bar.value() < bar.maximum())
+            or (delta > 0 and bar.value() > bar.minimum())
+        )
+
+        if delta and not is_scrollable:
+            # down the folders, this one gone as far as it goes
             event.ignore()
             return
 
@@ -124,8 +161,10 @@ class CoverRow(QListWidget):
 
 
 class FavouritesGallery(QWidget):
-    """A row for each folder, as the tree has them, the videos at the top
-    in one of their own; each titled, the folder picked by its title."""
+    """A grid for each folder, as the tree has them, the videos at the top
+    in one of their own; each titled, the folder picked by its title. So
+    many covers across as are set, as big as fills the width; so many rows
+    of them shown, a folder with more scrolled within."""
 
     # a video or a folder picked, None for nothing
     picked = pyqtSignal(object)
@@ -141,16 +180,26 @@ class FavouritesGallery(QWidget):
 
         # the tree item of each tile, and the rows and titles shown
         self._items: list = []
-        self._rows: list[CoverRow] = []
+        self._rows: list[CoverGrid] = []
         self._title_texts: list[str] = []
         self._titles: dict[int, QToolButton] = {}
         # the tile of each tree item, and the cover each was drawn with
-        self._tiles: dict[int, tuple[CoverRow, QListWidgetItem]] = {}
+        self._tiles: dict[int, tuple[CoverGrid, QListWidgetItem]] = {}
         self._drawn_with: dict[int, str | None] = {}
         # tiles drawn, by cover kept and name, not to draw them again
         self._pictures: dict[tuple, QPixmap] = {}
 
         self._is_showing = False
+
+        self.columns = GRID_COLUMNS
+        self.grid_rows = GRID_ROWS
+        self._tile = QSize(TILE_SIZE)
+
+        # laid out again once a resize has settled, not at each step of it
+        self._lay_out_timer = QTimer(self)
+        self._lay_out_timer.setSingleShot(True)
+        self._lay_out_timer.setInterval(80)
+        self._lay_out_timer.timeout.connect(self.lay_out)
 
         self._content = QWidget()
         self._layout = QVBoxLayout(self._content)
@@ -169,8 +218,57 @@ class FavouritesGallery(QWidget):
     # built from the tree
 
     @property
-    def rows(self) -> list[CoverRow]:
+    def grids(self) -> list[CoverGrid]:
         return list(self._rows)
+
+    @property
+    def tile_size(self) -> QSize:
+        return QSize(self._tile)
+
+    def set_grid(self, columns: int, rows: int) -> None:
+        """So many covers across, and so many rows of them shown."""
+
+        self.columns = max(1, columns)
+        self.grid_rows = max(1, rows)
+        self.lay_out()
+
+    def _fitting_tile(self) -> QSize:
+        """As big as fills the width with columns of them, room left for a
+        grid's own scrollbar."""
+
+        margins = self._layout.contentsMargins()
+        scrollbar = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        room = (
+            self.scroll.viewport().width()
+            - margins.left()
+            - margins.right()
+            - scrollbar
+            - 4
+        )
+
+        width = max(TILE_MIN_WIDTH, room // self.columns - TILE_SPACE.width())
+
+        return QSize(width, round(width / COVER_SHAPE))
+
+    def lay_out(self) -> None:
+        """Each grid so many across, its covers drawn again at their size
+        where it has changed."""
+
+        tile = self._fitting_tile()
+        is_resized = tile != self._tile
+        self._tile = tile
+
+        for grid in self._rows:
+            grid.lay_out(tile, self.columns, self.grid_rows)
+
+        if is_resized:
+            for video_item in self._items:
+                _grid, tile_item = self._tiles[id(video_item)]
+                self._draw(tile_item, video_item)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._lay_out_timer.start()
 
     def titles(self) -> list[str]:
         """The rows' titles, as shown."""
@@ -183,7 +281,7 @@ class FavouritesGallery(QWidget):
 
         scrolled = self.scroll.verticalScrollBar().value()
         along = {
-            self._row_key(row): row.horizontalScrollBar().value() for row in self._rows
+            self._row_key(row): row.verticalScrollBar().value() for row in self._rows
         }
 
         while self._layout.count():
@@ -211,15 +309,19 @@ class FavouritesGallery(QWidget):
 
         self._layout.addStretch(1)
 
+        self._tile = self._fitting_tile()
+        for grid in self._rows:
+            grid.lay_out(self._tile, self.columns, self.grid_rows)
+
         self.show_selection()
 
         self.scroll.verticalScrollBar().setValue(scrolled)
         for row in self._rows:
             value = along.get(self._row_key(row))
             if value is not None:
-                row.horizontalScrollBar().setValue(value)
+                row.verticalScrollBar().setValue(value)
 
-    def _row_key(self, row: CoverRow):
+    def _row_key(self, row: CoverGrid):
         return row.property("folder_key")
 
     def _split(self, parent_item) -> tuple[list, list]:
@@ -287,7 +389,7 @@ class FavouritesGallery(QWidget):
             self._titles[id(folder_item)] = title_button
 
         if videos:
-            row = CoverRow(box)
+            row = CoverGrid(box)
             row.setProperty("folder_key", "" if is_root else title)
 
             for video_item in videos:
@@ -304,13 +406,12 @@ class FavouritesGallery(QWidget):
 
         self._layout.addWidget(box)
 
-    def _add_tile(self, row: CoverRow, video_item) -> None:
+    def _add_tile(self, row: CoverGrid, video_item) -> None:
         name = video_item.text(0).strip()
 
         tile = QListWidgetItem(name)
         tile.setToolTip(name)
         tile.setData(TILE_INDEX, len(self._items))
-        tile.setSizeHint(row.gridSize())
 
         self._items.append(video_item)
         self._tiles[id(video_item)] = (row, tile)
@@ -324,12 +425,15 @@ class FavouritesGallery(QWidget):
         kept = key if key is not None and self._covers.is_kept_key(key) else None
         name = video_item.text(0).strip()
 
-        picture_key = (kept, name)
+        size = QSize(self._tile)
+        picture_key = (kept, name, size.width(), size.height())
         picture = self._pictures.get(picture_key)
 
         if picture is None:
-            image = self._covers.read_cover(kept, TILE_SIZE) if kept else None
-            picture = tile_picture(image, name)
+            image = (
+                self._covers.read_cover(kept, size, is_filling=True) if kept else None
+            )
+            picture = tile_picture(image, name, size)
             self._pictures[picture_key] = picture
 
         icon = QIcon(picture)
@@ -371,7 +475,7 @@ class FavouritesGallery(QWidget):
 
     # picked
 
-    def _row_picked(self, row: CoverRow) -> None:
+    def _row_picked(self, row: CoverGrid) -> None:
         if self._is_showing:
             return
 
@@ -427,7 +531,7 @@ class FavouritesGallery(QWidget):
         self._is_showing = False
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.FocusIn and isinstance(watched, CoverRow):
+        if event.type() == QEvent.FocusIn and isinstance(watched, CoverGrid):
             # the row taken to: its tile picked anew, for the pane to follow
             selected = watched.selectedItems()
             if selected and not self._is_showing:

@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QShortcut,
+    QSpinBox,
     QSplitter,
     QStackedWidget,
     QStyle,
@@ -43,6 +44,8 @@ from PyQt5.QtWidgets import (
 
 from gridplayer.dialogs.favourites_covers import FavouriteCovers
 from gridplayer.dialogs.favourites_gallery import (
+    GRID_COLUMNS,
+    GRID_ROWS,
     PANE_WIDTH,
     FavouritesGallery,
     PreviewPane,
@@ -728,8 +731,9 @@ class ManageFavouritesDialog(QDialog):
     those the pattern takes without one. Found, a cover is kept, as one
     found as a video opens is, and shown on the video opened paused.
 
-    Shown as covers, by default, a row of them for each folder, the one
-    picked shown moving in a pane beside them; or as the list, a tree of
+    Shown as covers, by default, a grid of them for each folder (so many
+    across and down, set there), the one picked shown moving in a pane
+    beside them; or as the list, a tree of
     them all (View, kept for the next time). The tree is what is kept
     either way: the covers are a view of it, and what is picked among them
     is picked in it, for the buttons to work on."""
@@ -872,6 +876,34 @@ class ManageFavouritesDialog(QDialog):
 
         view_label = QLabel(translate("Favourites", "View:"), self)
 
+        # how many covers across and down each folder shows
+        self.columns_box = QSpinBox(self)
+        self.columns_box.setRange(1, 12)
+        self.columns_box.setValue(
+            Settings().get("favourites/grid_columns") or GRID_COLUMNS
+        )
+        self.columns_box.setToolTip(
+            translate("Favourites", "How many covers across, as big as fills the width")
+        )
+        self.rows_box = QSpinBox(self)
+        self.rows_box.setRange(1, 20)
+        self.rows_box.setValue(Settings().get("favourites/grid_rows") or GRID_ROWS)
+        self.rows_box.setToolTip(
+            translate(
+                "Favourites",
+                "How many rows of covers each folder shows; one with more"
+                " scrolls within",
+            )
+        )
+        self.columns_label = QLabel(translate("Favourites", "Columns:"), self)
+        self.columns_label.setBuddy(self.columns_box)
+        self.rows_label = QLabel(translate("Favourites", "Rows:"), self)
+        self.rows_label.setBuddy(self.rows_box)
+
+        self.gallery.set_grid(self.columns_box.value(), self.rows_box.value())
+        self.columns_box.valueChanged.connect(self._grid_picked)
+        self.rows_box.valueChanged.connect(self._grid_picked)
+
         self.view = None
         self._is_gallery_due = False
         self._is_picking = False
@@ -910,6 +942,11 @@ class ManageFavouritesDialog(QDialog):
         views_bar.addWidget(view_label)
         views_bar.addWidget(self.covers_view_button)
         views_bar.addWidget(self.list_view_button)
+        views_bar.addSpacing(16)
+        views_bar.addWidget(self.columns_label)
+        views_bar.addWidget(self.columns_box)
+        views_bar.addWidget(self.rows_label)
+        views_bar.addWidget(self.rows_box)
         views_bar.addStretch(1)
 
         layout = QVBoxLayout(self)
@@ -990,6 +1027,13 @@ class ManageFavouritesDialog(QDialog):
         self.view = view
 
         is_covers = view == FavouritesView.COVERS
+        for widget in (
+            self.columns_label,
+            self.columns_box,
+            self.rows_label,
+            self.rows_box,
+        ):
+            widget.setVisible(is_covers)
         self.covers_view_button.setChecked(is_covers)
         self.list_view_button.setChecked(not is_covers)
         self.views.setCurrentWidget(self.covers_view if is_covers else self.tree)
@@ -1004,6 +1048,12 @@ class ManageFavouritesDialog(QDialog):
             if current is not None:
                 self.tree.scrollToItem(current)
             self.tree.setFocus()
+
+    def _grid_picked(self, *_):
+        columns, rows = self.columns_box.value(), self.rows_box.value()
+        Settings().set("favourites/grid_columns", columns)
+        Settings().set("favourites/grid_rows", rows)
+        self.gallery.set_grid(columns, rows)
 
     @property
     def is_covers_view(self) -> bool:
