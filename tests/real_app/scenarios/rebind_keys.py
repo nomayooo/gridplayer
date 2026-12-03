@@ -53,6 +53,11 @@ def scenario(d):
     d.wait_until(lambda: a.video_params.loop_start is not None, "loop begun by Alt+L")
     begun = a.video_params.loop_start
 
+    # paused, for it to stay at 2s: playing, it can be past 2s by the time
+    # it says where it is, on a slow machine, and play on to the end and
+    # round to the loop's start
+    d.run(a, "active", "set_pause", True)
+    d.wait_until(lambda: a.video_params.is_paused, "paused")
     d.run(a, "active", "seek", 2_000)
     d.wait_until(lambda: abs(a.time - 2_000) < 400, "at 2s")
     _press(d, Qt.Key_Comma)
