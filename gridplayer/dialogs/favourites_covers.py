@@ -69,41 +69,60 @@ class FavouriteCovers(QObject):
 
     @property
     def is_set(self) -> bool:
+        """Videos to have covers, and sites to look for them on."""
+
         return self.rule.is_set
+
+    @property
+    def has_sources(self) -> bool:
+        """Sites to look on: all the videos picked can be looked for, the
+        pattern or not."""
+
+        return bool(self.rule.usable_sources)
 
     # the column
 
-    def key_of(self, tree_item) -> str | None:
-        """What its cover is kept under; None for a folder, or for a video
+    def key_of(self, tree_item, is_any: bool = False) -> str | None:
+        """What its cover is kept under; None for a folder, or with no
+        site to look on. Any: whatever its path; else None for a video
         whose file does not match the pattern set."""
 
         video = tree_item.data(0, self._favourite_role)
 
-        if video is None or not self.is_set:
+        if video is None or not self.has_sources:
             return None
 
         path = Path(video.path)
 
-        if not covers.is_matching(path, self.rule.pattern):
+        if not is_any and not (
+            self.is_set and covers.is_matching(path, self.rule.pattern)
+        ):
             return None
 
         return covers.cover_key(self.rule, path.stem)
 
     def show(self, tree_item) -> None:
-        """Its cell said as it is now."""
+        """Its cell said as it is now: one outside the pattern said only
+        once it has a cover or has been looked for."""
 
-        key = self.key_of(tree_item)
+        key = self.key_of(tree_item, is_any=True)
         tree_item.setData(0, ITEM_COVER_KEY, key)
 
         column = self._column
 
-        if key is None:
+        is_kept = key is not None and covers.is_kept(key)
+        is_said = key is not None and (
+            is_kept
+            or key in self._looking
+            or key in self._not_found
+            or self.key_of(tree_item) is not None
+        )
+
+        if not is_said:
             tree_item.setText(column, "")
             tree_item.setIcon(column, QIcon())
             tree_item.setToolTip(column, "")
             return
-
-        is_kept = covers.is_kept(key)
 
         if key in self._looking:
             text = translate("Favourites", "Looking...")
@@ -150,9 +169,9 @@ class FavouriteCovers(QObject):
 
     # those to look for
 
-    def keys_of(self, tree_items) -> list[str]:
+    def keys_of(self, tree_items, is_any: bool = False) -> list[str]:
         """Those that can have a cover, of these and of those within the
-        folders among them, each once."""
+        folders among them, each once. Any: whatever their paths."""
 
         keys = []
 
@@ -162,7 +181,7 @@ class FavouriteCovers(QObject):
                     add(tree_item.child(index))
                 return
 
-            key = self.key_of(tree_item)
+            key = self.key_of(tree_item, is_any)
             if key is not None and key not in keys:
                 keys.append(key)
 
@@ -184,7 +203,7 @@ class FavouriteCovers(QObject):
         names = {}
 
         for tree_item in self._videos():
-            key = self.key_of(tree_item)
+            key = self.key_of(tree_item, is_any=True)
             if key in keys and key not in names:
                 names[key] = Path(tree_item.data(0, self._favourite_role).path).stem
 
@@ -313,6 +332,6 @@ class FavouriteCovers(QObject):
         for tree_item in self._videos():
             if (
                 tree_item.data(0, ITEM_COVER_KEY) in keys
-                or self.key_of(tree_item) in keys
+                or self.key_of(tree_item, is_any=True) in keys
             ):
                 self.show(tree_item)

@@ -12,6 +12,7 @@ is apart from the fetching, done off the GUI thread by CoverFetcher.
 
 import fnmatch
 import hashlib
+import json
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -113,7 +114,15 @@ def search_url_for(template: str, name: str) -> str:
 def cover_link_in(page: str | bytes, selector: str, page_url: str) -> str | None:
     """The link to the picture on a page: the first element the selector
     picks, by the first of its attributes that holds one, made whole
-    against the page's own address. None for none."""
+    against the page's own address. None for none.
+
+    A site that answers in JSON (an API) is read by field instead: the
+    selector is then the path to the field, see json_link_in."""
+
+    data = json_of(page)
+
+    if data is not None:
+        return json_link_in(data, selector, page_url)
 
     from cssselect import SelectorError
 
@@ -127,6 +136,63 @@ def cover_link_in(page: str | bytes, selector: str, page_url: str) -> str | None
         link = link_of(element, page_url)
         if link is not None:
             return link
+
+    return None
+
+
+def json_of(page: str | bytes):
+    """What a page in JSON holds; None for a page that is not JSON."""
+
+    text = page.decode("utf-8", "replace") if isinstance(page, bytes) else page
+    text = text.lstrip("\ufeff \t\r\n")
+
+    if not text.startswith(("{", "[")):
+        return None
+
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def json_paths(selector: str) -> list[str]:
+    """The paths a selector for JSON names, each tried in turn: commas
+    between them, dots between the fields of each, a number for a place
+    in a list (images.jacket_image.large2, items.0.cover)."""
+
+    return [path.strip() for path in selector.split(",") if path.strip()]
+
+
+def json_value_at(data, path: str):
+    """The value at a path, or None where it leads nowhere."""
+
+    for field in path.split("."):
+        field = field.strip()
+
+        if isinstance(data, dict):
+            data = data.get(field)
+        elif isinstance(data, list) and field.lstrip("-").isdigit():
+            index = int(field)
+            data = data[index] if -len(data) <= index < len(data) else None
+        else:
+            return None
+
+        if data is None:
+            return None
+
+    return data
+
+
+def json_link_in(data, selector: str, page_url: str) -> str | None:
+    """The first of the paths that leads to a link, made whole against
+    the page's address; a blank value passed over, as r18.dev's "large"
+    can be."""
+
+    for path in json_paths(selector):
+        value = json_value_at(data, path)
+
+        if isinstance(value, str) and value.strip():
+            return urljoin(page_url, value.strip())
 
     return None
 

@@ -12,6 +12,10 @@ from gridplayer.utils.covers import (
     CoverRule,
     CoverSource,
     elements_picked,
+    json_link_in,
+    json_of,
+    json_paths,
+    json_value_at,
     link_of,
     search_url_for,
 )
@@ -195,6 +199,11 @@ class _SiteSteps:
         if self._page is None:
             return self._skipped()
 
+        data = json_of(self._page)
+
+        if data is not None:
+            return self._check_json_link(data)
+
         from cssselect import SelectorError
 
         try:
@@ -237,6 +246,44 @@ class _SiteSteps:
             )
 
         return CheckResult(CheckStatus.PASSED, self._link)
+
+    def _check_json_link(self, data) -> CheckResult:
+        """A site that answered in JSON: the selector read as the paths to
+        the field that holds the link."""
+
+        paths = json_paths(self.source.selector)
+        self._link = json_link_in(data, self.source.selector, self._page_url)
+
+        if self._link is not None:
+            return CheckResult(CheckStatus.PASSED, self._link)
+
+        found = [path for path in paths if json_value_at(data, path) is not None]
+        fields = ", ".join(sorted(data)) if isinstance(data, dict) else ""
+
+        if found:
+            summary = translate(
+                "Covers Checkup", "The site answered in JSON; {PATHS} holds no link"
+            ).format(PATHS=", ".join(found))
+        else:
+            summary = translate(
+                "Covers Checkup", "The site answered in JSON, with no {PATHS}"
+            ).format(PATHS=" or ".join(paths) or "?")
+
+        hint = translate(
+            "Covers Checkup",
+            "For a site that answers in JSON, put the path to the field that"
+            " holds the cover's link in place of a CSS selector, its fields"
+            " joined by dots, a number for a place in a list, and commas"
+            " between paths to try in turn: images.jacket_image.large2,"
+            " images.jacket_image.large",
+        )
+
+        if fields:
+            hint += "\n" + translate(
+                "Covers Checkup", "The fields at its top: {FIELDS}"
+            ).format(FIELDS=fields)
+
+        return CheckResult(CheckStatus.FAILED, summary, hint)
 
     def check_picture(self) -> CheckResult:
         if self._link is None:

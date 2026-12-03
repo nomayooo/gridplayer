@@ -677,8 +677,9 @@ class ManageFavouritesDialog(QDialog):
 
     With covers set up (Settings, Covers), whether each video has one is
     said in a column, and covers are looked for, for the videos picked
-    (those in the folders picked too), or for all those without one.
-    Found, a cover is kept, as one found as a video opens is."""
+    (those in the folders picked too, whatever their paths), or for all
+    those the pattern takes without one. Found, a cover is kept, as one
+    found as a video opens is, and shown on the video opened paused."""
 
     # the videos to open here, and the lists of them for new windows
     open_requested = pyqtSignal(object, object)
@@ -824,13 +825,29 @@ class ManageFavouritesDialog(QDialog):
         layout.addLayout(cover_actions)
         layout.addWidget(buttons)
 
-        if not self.covers.is_set:
+        if not self.covers.has_sources:
             self.tree.setColumnHidden(COLUMN_COVER, True)
-            not_set = translate(
-                "Favourites", "Set up covers in Settings first, under Covers."
+            no_sites = translate(
+                "Favourites", "Add a site to look on in Settings first, under Covers."
             )
-            self.find_cover_button.setToolTip(not_set)
-            self.find_missing_button.setToolTip(not_set)
+            self.find_cover_button.setToolTip(no_sites)
+            self.find_missing_button.setToolTip(no_sites)
+        elif not self.covers.is_set:
+            self.find_missing_button.setToolTip(
+                translate(
+                    "Favourites",
+                    "Set which videos have covers in Settings first, under"
+                    " Covers. Find Covers for Selected looks for any video.",
+                )
+            )
+        else:
+            self.find_cover_button.setToolTip(
+                translate(
+                    "Favourites",
+                    "Looks for the covers of the videos selected, and of those"
+                    " in the folders selected, whatever their paths.",
+                )
+            )
 
         self.tree.itemSelectionChanged.connect(self._update_buttons)
         self.tree.itemChanged.connect(self._renamed)
@@ -1264,19 +1281,21 @@ class ManageFavouritesDialog(QDialog):
     # covers
 
     def _update_cover_buttons(self):
-        is_set = self.covers.is_set
-
         self.find_cover_button.setEnabled(
-            is_set and bool(self.covers.keys_of(self.tree.selectedItems()))
+            bool(self.covers.keys_of(self.tree.selectedItems(), is_any=True))
         )
-        self.find_missing_button.setEnabled(is_set and bool(self.covers.missing_keys()))
+        self.find_missing_button.setEnabled(
+            self.covers.is_set and bool(self.covers.missing_keys())
+        )
 
     def find_selected_covers(self):
         """Looked for anew for the videos picked, and those in the folders
-        picked: a cover kept replaced by the one found, still had where
-        none is."""
+        picked, whatever their paths: a cover kept replaced by the one
+        found, still had where none is."""
 
-        self.covers.look_for(self.covers.keys_of(self.tree.selectedItems()))
+        self.covers.look_for(
+            self.covers.keys_of(self.tree.selectedItems(), is_any=True)
+        )
 
     def find_missing_covers(self):
         self.covers.look_for(self.covers.missing_keys())

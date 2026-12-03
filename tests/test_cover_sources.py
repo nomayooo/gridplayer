@@ -235,3 +235,86 @@ class TestTheTable:
         table.remove_button.click()
 
         assert list(table.rows_data()) == [GOOD]
+
+
+R18 = CoverSource(
+    search_url="https://r18.dev/videos/vod/movies/detail/-/dvd_id={name}/json",
+    selector="images.jacket_image.large2, images.jacket_image.large",
+)
+
+# as r18.dev answers, cut down
+R18_ANSWER = (
+    b'{"content_id":"1dandy00800","dvd_id":null,"images":{"jacket_image":'
+    b'{"large":" ","large2":"https://pics.example/1dandy00800pl.jpg"}},'
+    b'"actresses":[],"gallery":[{"large":"/g/1.jpg"}]}'
+)
+
+
+class TestJson:
+    """A site that answers in JSON, its cover's link read by field."""
+
+    @pytest.fixture
+    def api(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "covers")
+        return _Client(
+            {
+                "https://r18.dev/videos/vod/movies/detail/-/dvd_id=DANDY-800/json": (
+                    R18_ANSWER
+                ),
+                "https://pics.example/1dandy00800pl.jpg": _png(),
+            }
+        )
+
+    def _link(self, selector, page=R18_ANSWER):
+        return covers.cover_link_in(page, selector, "https://r18.dev/x/json")
+
+    def test_a_field_by_its_path(self):
+        assert (
+            self._link("images.jacket_image.large2")
+            == "https://pics.example/1dandy00800pl.jpg"
+        )
+
+    def test_a_blank_one_passed_over_for_the_next(self):
+        assert (
+            self._link("images.jacket_image.large, images.jacket_image.large2")
+            == "https://pics.example/1dandy00800pl.jpg"
+        )
+
+    def test_a_place_in_a_list_made_whole(self):
+        assert self._link("gallery.0.large") == "https://r18.dev/g/1.jpg"
+
+    def test_none_where_the_path_leads_nowhere(self):
+        assert self._link("images.cover") is None
+        assert self._link("gallery.5.large") is None
+        assert self._link("content_id.x") is None
+
+    def test_an_html_page_still_by_css(self):
+        page = b'<div class="r"><img src="/c.png"></div>'
+
+        assert self._link("div.r img", page) == "https://r18.dev/c.png"
+
+    def test_found_and_fetched(self, api):
+        rule = CoverRule(pattern="x", sources=(R18,))
+
+        assert find_cover(rule, "DANDY-800", api) == _png()
+
+    def test_the_checkup_through(self, api):
+        from gridplayer.utils.covers_checkup import CoverCheckup
+
+        checkup = CoverCheckup(CoverRule("x", (R18,)), "DANDY-800", api)
+        results = [check.run() for check in checkup.checks]
+
+        assert [r.status.value for r in results] == ["passed"] * 4
+        assert results[2].summary == "https://pics.example/1dandy00800pl.jpg"
+
+    def test_the_checkup_says_which_fields_there_are(self, api):
+        from gridplayer.utils.covers_checkup import CoverCheckup
+
+        wrong = CoverSource(search_url=R18.search_url, selector="jacket_full_url")
+        checkup = CoverCheckup(CoverRule("x", (wrong,)), "DANDY-800", api)
+        link = [check.run() for check in checkup.checks][2]
+
+        assert link.status.value == "failed"
+        assert "JSON" in link.summary
+        assert "jacket_full_url" in link.summary
+        assert "content_id" in link.hint
