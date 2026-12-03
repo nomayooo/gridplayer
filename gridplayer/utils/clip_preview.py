@@ -18,7 +18,7 @@ from pathlib import Path
 from PyQt5.QtCore import QObject, pyqtSignal
 from PyQt5.QtGui import QImage
 
-from gridplayer.utils.clip_preview_reader import serve
+from gridplayer.utils.clip_preview_reader import CLIP_PREVIEW_PX, serve
 
 _log = logging.getLogger(__name__)
 
@@ -80,9 +80,12 @@ class ClipPreviewer(QObject):
     def is_readable(self, path: Path) -> bool:
         return path not in self._unreadable
 
-    def play(self, path: Path, places: list[float] | None = None) -> bool:
-        """The file shown, at the places given, else at random ones; False
-        where it cannot be."""
+    def play(
+        self, path: Path, places: list[float] | None = None, size: int | None = None
+    ) -> bool:
+        """The file shown, at the places given, else at random ones, its
+        frames at most `size` pixels on their longest side (else
+        clip_preview_reader.CLIP_PREVIEW_PX); False where it cannot be."""
 
         if path in self._unreadable:
             return False
@@ -101,6 +104,7 @@ class ClipPreviewer(QObject):
                     str(path),
                     random_places() if places is None else places,
                     SECONDS_EACH,
+                    CLIP_PREVIEW_PX if size is None else size,
                 )
             )
         except (OSError, ValueError) as e:

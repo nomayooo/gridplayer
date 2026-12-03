@@ -15,7 +15,7 @@ from pathlib import Path
 
 from gridplayer.utils.seek_preview_reader import _VideoFormatCb, preview_size
 
-# how big the frames are, at most
+# how big the frames are, at most, unless asked otherwise
 CLIP_PREVIEW_PX = 320
 
 # how many frames a second are sent, at most
@@ -28,8 +28,10 @@ OPEN_TIMEOUT_S = 4.0
 def serve(conn):
     """Run in the process ClipPreviewer keeps. Asked:
 
-    ("play", token, path, places, seconds): the file played, `seconds` at
-    each of the places (fractions of its length) in turn, round and round;
+    ("play", token, path, places, seconds[, size]): the file played,
+    `seconds` at each of the places (fractions of its length) in turn,
+    round and round, its frames at most `size` pixels on their longest
+    side;
     ("stop",): stopped; None: the process ends.
 
     Answers ("frame", token, width, height, frame bytes) as it plays, and
@@ -86,8 +88,8 @@ def _loop(conn, player):
                 player.stop()
                 playing = None
             else:
-                _, token, path, places, seconds = asked
-                player.play(path)
+                _, token, path, places, seconds, *size = asked
+                player.play(path, *size)
                 playing = _Playing(token, places, seconds)
             continue
 
@@ -154,6 +156,7 @@ class _ClipPlayer:
         self._buffer = None
         self._size = (0, 0)
         self._frame = None
+        self._most = CLIP_PREVIEW_PX
 
         self._format_cb = self._make_format_cb()
         self._cleanup_cb = vlc.CallbackDecorators.VideoCleanupCb(lambda opaque: None)
@@ -166,8 +169,11 @@ class _ClipPlayer:
         )
         self._player.video_set_format_callbacks(self._format_cb, self._cleanup_cb)
 
-    def play(self, path: str):
+    def play(self, path: str, most: int = CLIP_PREVIEW_PX):
         self.stop()
+
+        # read as the file's format is set, once it starts
+        self._most = max(2, int(most))
 
         media = self._instance.media_new_path(path)
         media.add_option(":no-audio")
@@ -214,9 +220,7 @@ class _ClipPlayer:
         def _cb(opaque, chroma, width, height, pitches, lines):
             ctypes.memmove(chroma, b"RV32", 4)
 
-            frame_width, frame_height = preview_size(
-                width[0], height[0], CLIP_PREVIEW_PX
-            )
+            frame_width, frame_height = preview_size(width[0], height[0], self._most)
             if not frame_width:
                 return 0
 

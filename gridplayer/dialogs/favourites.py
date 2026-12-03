@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from gridplayer.dialogs.favourites_covers import FavouriteCovers
@@ -570,9 +571,10 @@ PREVIEW_DELAY_MS = 500
 PREVIEW_OFFSET = QPoint(20, 20)
 
 
-class HoverPreview(QLabel):
-    """A box by the mouse showing a video moving: a frameless window of its
-    own, over everything, taking neither the keys nor the mouse."""
+class HoverPreview(QWidget):
+    """A box by the mouse showing a video moving, and its cover, if it has
+    one kept, to the right of it, as tall: a frameless window of its own,
+    over everything, taking neither the keys nor the mouse."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -580,19 +582,57 @@ class HoverPreview(QLabel):
         self.setWindowFlags(Qt.ToolTip | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setStyleSheet("background: black; border: 1px solid palette(mid);")
-        self.setAlignment(Qt.AlignCenter)
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setStyleSheet(
+            "HoverPreview { background: black; border: 1px solid palette(mid); }"
+        )
+
+        self.frame = QLabel(self)
+        self.frame.setAlignment(Qt.AlignCenter)
+        self.cover = QLabel(self)
+        self.cover.setAlignment(Qt.AlignCenter)
+        self.cover.hide()
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.frame)
+        layout.addWidget(self.cover)
+
+        self._cover_picture: QPixmap | None = None
+        # the height it was last scaled to, not to scale it each frame
+        self._cover_height: int | None = None
+
         self.hide()
 
     def clear_frame(self):
-        self.clear()
+        self.frame.clear()
+
+    def set_cover(self, picture: QPixmap | None) -> None:
+        """The cover shown beside the frames to come; None for none."""
+
+        self._cover_picture = None if picture is None or picture.isNull() else picture
+        self._cover_height = None
+        self.cover.clear()
+        self.cover.setVisible(self._cover_picture is not None)
 
     def show_frame(self, pixmap, cursor: QPoint):
-        self.setPixmap(pixmap)
+        self.frame.setPixmap(pixmap)
+        self.frame.setFixedSize(pixmap.size())
 
-        size = pixmap.size()
+        height = pixmap.height()
+        if self._cover_picture is not None and self._cover_height != height:
+            cover = self._cover_picture.scaledToHeight(height, Qt.SmoothTransformation)
+            self.cover.setPixmap(cover)
+            self.cover.setFixedSize(cover.size())
+            self._cover_height = height
+
+        size = self.frame.size()
+        if self._cover_picture is not None:
+            size.setWidth(size.width() + self.cover.width())
+
         if self.size() != size:
-            self.resize(size)
+            self.setFixedSize(size)
 
         if not self.isVisible():
             self.move(self._place_by(cursor, size))
@@ -1091,11 +1131,14 @@ class ManageFavouritesDialog(QDialog):
         path = Path(tree_item.data(0, ITEM_FAVOURITE).path)
         previewer = self._clip_previewer()
 
-        if not previewer.is_readable(path) or not previewer.play(path):
+        size = Settings().get("favourites/preview_size")
+
+        if not previewer.is_readable(path) or not previewer.play(path, size=size):
             self._preview_item = None
             return
 
         self._preview.clear_frame()
+        self._preview.set_cover(self.covers.kept_picture(tree_item))
 
     def _clip_previewer(self):
         if self._previewer is None:

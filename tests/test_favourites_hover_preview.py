@@ -33,6 +33,7 @@ class _FakePreviewer:
         self.closed = False
         self.warmed = 0
         self.unreadable = set()
+        self.sizes = []
 
         from PyQt5.QtCore import QObject, pyqtSignal
 
@@ -50,8 +51,9 @@ class _FakePreviewer:
     def is_readable(self, path):
         return path not in self.unreadable
 
-    def play(self, path, places=None):
+    def play(self, path, places=None, size=None):
         self.played.append(path)
+        self.sizes.append(size)
         return True
 
     def stop(self):
@@ -130,7 +132,19 @@ class TestShown:
         previewer.frame.emit(_frame())
 
         assert dialog._preview.isVisible()
-        assert dialog._preview.pixmap().size().width() == 320
+        assert dialog._preview.frame.pixmap().size().width() == 320
+
+    def test_as_big_as_set(self, dialog, previewer, monkeypatch):
+        from types import SimpleNamespace
+
+        values = {"favourites/preview_size": 720}
+        monkeypatch.setattr(
+            dialogs, "Settings", lambda: SimpleNamespace(get=values.get)
+        )
+
+        _rest_on(dialog, 0)
+
+        assert previewer.sizes == [720]
 
     def test_one_within_a_folder(self, dialog, previewer, films):
         _rest_on(dialog, 1, 0)
@@ -343,10 +357,12 @@ class _Player:
         self.played = []
         self.places = []
         self.stopped = 0
+        self.sizes = []
         self._frames = frames
 
-    def play(self, path):
+    def play(self, path, most=None):
         self.played.append(path)
+        self.sizes.append(most)
 
     def go_to(self, place):
         self.places.append(place)
@@ -368,6 +384,14 @@ class TestTheProcessLoop:
         assert player.played == ["/a.mp4"]
         assert player.places[0] == 0.2
         assert [answer[:2] for answer in conn.sent] == [("frame", 7)] * 3
+
+    def test_at_the_size_asked(self):
+        conn = _Conn([("play", 7, "/a.mp4", [0.5], 2.0, 640)])
+        player = _Player()
+
+        reader._loop(conn, player)
+
+        assert player.sizes == [640]
 
     def test_only_the_last_asked_played(self):
         conn = _Conn(
@@ -470,3 +494,70 @@ class TestTheRowUnderTheMouse:
         laid_out._hovered(_tree_item(laid_out, 2))
 
         assert self._row_colour(laid_out, 2) == picked
+
+
+class TestTheCover:
+    """A video's cover, kept, beside it to the right, as tall as it."""
+
+    @pytest.fixture
+    def with_covers(self, monkeypatch, tmp_path, films):
+        from gridplayer.utils import covers
+        from gridplayer.utils.covers import CoverRule, cover_key
+        from tests.test_covers import RULE, _png
+
+        folder = tmp_path / "covers"
+        folder.mkdir()
+        monkeypatch.setattr(covers, "covers_dir", lambda: folder)
+        rule = CoverRule(pattern=str(tmp_path), sources=RULE.sources)
+        monkeypatch.setattr(covers, "rule_from_settings", lambda: rule)
+
+        # film has one, tall as a cover is; other has none
+        (folder / cover_key(rule, "film")).write_bytes(_png(size=(90, 120)))
+
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    _video("Film", path=films[0]),
+                    FavouriteFolder(
+                        name="Folder", items=[_video("Other", path=films[1])]
+                    ),
+                ]
+            )
+        )
+        yield made
+        made.stop_preview()
+
+    def test_to_the_right_as_tall(self, with_covers, previewer):
+        _rest_on(with_covers, 0)
+        previewer.frame.emit(_frame(320, 180))
+        box = with_covers._preview
+
+        assert box.cover.isVisible()
+        assert box.cover.pixmap().height() == 180
+        assert box.cover.pixmap().width() == 135
+        assert box.cover.x() == box.frame.x() + 320
+        assert box.size().width() == 320 + 135
+
+    def test_none_for_one_without(self, with_covers, previewer):
+        _rest_on(with_covers, 1, 0)
+        previewer.frame.emit(_frame(320, 180))
+        box = with_covers._preview
+
+        assert not box.cover.isVisible()
+        assert box.size().width() == 320
+
+    def test_not_the_one_before_for_the_next(self, with_covers, previewer):
+        _rest_on(with_covers, 0)
+        previewer.frame.emit(_frame(320, 180))
+
+        _rest_on(with_covers, 1, 0)
+        previewer.frame.emit(_frame(320, 180))
+
+        assert not with_covers._preview.cover.isVisible()
+
+    def test_none_without_covers_set_up(self, dialog, previewer):
+        _rest_on(dialog, 0)
+        previewer.frame.emit(_frame())
+
+        assert not dialog._preview.cover.isVisible()
+        assert dialog._preview.size().width() == 320
