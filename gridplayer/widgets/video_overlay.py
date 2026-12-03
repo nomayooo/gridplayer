@@ -11,7 +11,7 @@ from PyQt5.QtCore import (
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt5.QtGui import QGuiApplication, QImage, QPainter, QPalette, QRegion
+from PyQt5.QtGui import QColor, QGuiApplication, QImage, QPainter, QPalette, QRegion
 from PyQt5.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -21,7 +21,11 @@ from PyQt5.QtWidgets import (
 )
 
 from gridplayer.params import env
-from gridplayer.params.static import OVERLAY_ACTIVITY_EVENT, BookmarkListPosition
+from gridplayer.params.static import (
+    OVERLAY_ACTIVITY_EVENT,
+    BookmarkListPosition,
+    CellCorner,
+)
 from gridplayer.utils.compositor_linux import should_make_overlay_opaque
 from gridplayer.utils.drop_zone import DropIndicator
 from gridplayer.utils.qt import MILLISECONDS, qt_connect, translate
@@ -60,6 +64,9 @@ from gridplayer.widgets.video_overlay_icons import draw_play, draw_stop
 # round the edge for them to stay where they are
 CONTROL_MARGIN = 10
 
+
+# how far in from the corner a cover shown small is, in pixels
+THUMBNAIL_MARGIN = 8
 
 # how long a note of a cover not found stays
 COVER_NOTE_MS = 3000
@@ -158,6 +165,11 @@ class OverlayBlock(QWidget):
         # shown while the cell would have the overlay hidden too; and what is
         # said of it meanwhile, as long
         self._cover: QImage | None = None
+        # the same, small in a corner, while the video is paused: the
+        # picture, the corner and its height as a share of the cell's
+        self._thumbnail: QImage | None = None
+        self._thumbnail_corner = CellCorner.TOP_RIGHT
+        self._thumbnail_share = 0.3
         self._is_cover_note_shown = False
         self._is_hidden_under_cover = False
         self._mode = OverlayMode.VIDEO
@@ -413,6 +425,55 @@ class OverlayBlock(QWidget):
         self._cover_changed()
         self.update()
 
+    @property
+    def has_cover_thumbnail(self) -> bool:
+        return self._thumbnail is not None
+
+    def set_cover_thumbnail(
+        self,
+        image: QImage | None,
+        corner: CellCorner = CellCorner.TOP_RIGHT,
+        size_percent: int = 30,
+    ):
+        """The cover small in a corner, its height this share of the cell's
+        (its width no more than that share of the cell's either), until
+        taken away with None: shown even while the cell has the overlay
+        hidden, as the whole cover is."""
+
+        self._thumbnail = None if image is None or image.isNull() else image
+        self._thumbnail_corner = corner
+        self._thumbnail_share = max(1, min(100, size_percent)) / 100
+
+        self._sync_held_open()
+        self._cover_changed()
+        self.update()
+
+    def cover_thumbnail_rect(self) -> QRect:
+        """Where the small cover goes; empty with none."""
+
+        if self._thumbnail is None:
+            return QRect()
+
+        cell = self.rect()
+        share = self._thumbnail_share
+        room = QSize(
+            max(1, int(cell.width() * share) - THUMBNAIL_MARGIN),
+            max(1, int(cell.height() * share) - THUMBNAIL_MARGIN),
+        )
+        size = self._thumbnail.size().scaled(room, Qt.KeepAspectRatio)
+
+        left = self._thumbnail_corner in {CellCorner.TOP_LEFT, CellCorner.BOTTOM_LEFT}
+        top = self._thumbnail_corner in {CellCorner.TOP_LEFT, CellCorner.TOP_RIGHT}
+
+        x = THUMBNAIL_MARGIN if left else cell.width() - size.width() - THUMBNAIL_MARGIN
+        y = (
+            THUMBNAIL_MARGIN
+            if top
+            else cell.height() - size.height() - THUMBNAIL_MARGIN
+        )
+
+        return QRect(QPoint(x, y), size)
+
     def show_cover_note(self, text: str, is_lasting: bool = False):
         """Something said of the cover, over the video, even while the cell
         has the overlay hidden: until another is said or it is taken away,
@@ -460,7 +521,11 @@ class OverlayBlock(QWidget):
 
     @property
     def _is_held_open(self) -> bool:
-        return self._cover is not None or self._is_cover_note_shown
+        return (
+            self._cover is not None
+            or self._thumbnail is not None
+            or self._is_cover_note_shown
+        )
 
     def _sync_held_open(self):
         """Shown, the controls hidden, while a cover or a note of it is up
@@ -504,6 +569,7 @@ class OverlayBlock(QWidget):
 
     def _paint_cover(self):
         if self._cover is None:
+            self._paint_cover_thumbnail()
             return
 
         painter = QPainter(self)
@@ -515,6 +581,20 @@ class OverlayBlock(QWidget):
         target.moveCenter(self.rect().center())
 
         painter.drawImage(target, self._cover)
+        painter.end()
+
+    def _paint_cover_thumbnail(self):
+        if self._thumbnail is None:
+            return
+
+        target = self.cover_thumbnail_rect()
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawImage(target, self._thumbnail)
+        # a thin edge, for a pale cover over a pale picture
+        painter.setPen(QColor(0, 0, 0, 140))
+        painter.drawRect(target.adjusted(0, 0, -1, -1))
         painter.end()
 
     def _paint_shadows(self, area: QRect):
@@ -1182,7 +1262,7 @@ class OverlayBlockFloating(OverlayBlock):
         if self.has_cover:
             return QRegion(self.rect())
 
-        mask = QRegion()
+        mask = QRegion(self.cover_thumbnail_rect())
 
         # As shown once the overlay is, whether it is now or not: a shape
         # worked out while it is hidden is the one it comes back with, and

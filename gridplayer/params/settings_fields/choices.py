@@ -17,6 +17,7 @@ from gridplayer.params.static import (
     AudioTrackMode,
     BookmarkListPosition,
     CacheMode,
+    CellCorner,
     ColorScheme,
     DropAction,
     GridMode,
@@ -62,6 +63,15 @@ def bookmark_list_positions() -> dict:
         BookmarkListPosition.TOP_RIGHT: translate("Bookmark List", "Top Right"),
         BookmarkListPosition.BOTTOM_LEFT: translate("Bookmark List", "Bottom Left"),
         BookmarkListPosition.BOTTOM_RIGHT: translate("Bookmark List", "Bottom Right"),
+    }
+
+
+def cell_corners() -> dict:
+    return {
+        CellCorner.TOP_LEFT: translate("SettingsDialog", "Top left"),
+        CellCorner.TOP_RIGHT: translate("SettingsDialog", "Top right"),
+        CellCorner.BOTTOM_LEFT: translate("SettingsDialog", "Bottom left"),
+        CellCorner.BOTTOM_RIGHT: translate("SettingsDialog", "Bottom right"),
     }
 
 

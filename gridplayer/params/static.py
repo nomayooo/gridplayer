@@ -406,6 +406,16 @@ class BookmarkListPosition(AutoName):
     BOTTOM_RIGHT = auto()
 
 
+class CellCorner(AutoName):
+    """A corner of a cell, for what is shown small in one (a cover while
+    paused)."""
+
+    TOP_LEFT = auto()
+    TOP_RIGHT = auto()
+    BOTTOM_LEFT = auto()
+    BOTTOM_RIGHT = auto()
+
+
 class SeekSyncMode(AutoName):
     DISABLED = auto()
     PERCENT = auto()

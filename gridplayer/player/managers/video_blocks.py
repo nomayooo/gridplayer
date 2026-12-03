@@ -674,6 +674,12 @@ class VideoBlocksManager(ManagerBase):
         for vb in self._ctx.video_blocks:
             vb.sponsorblock.apply_settings()
 
+    def apply_cover_thumbnail_settings(self):
+        """The paused videos' covers shown small as the settings now say."""
+
+        for vb in self._ctx.video_blocks:
+            vb.cover.apply_settings()
+
     def is_any_videos_initialized(self):
         return bool(self._ctx.video_blocks.initialized)
 

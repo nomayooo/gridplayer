@@ -308,6 +308,11 @@ PAGES = (
                 Slot("covers_test"),
             ),
             Section(
+                translate("SettingsDialog", "While paused"),
+                "covers/paused_thumbnail",
+                Indented("covers/thumbnail_corner", "covers/thumbnail_size"),
+            ),
+            Section(
                 "FlareSolverr",
                 "covers/flaresolverr_url",
                 Indented("covers/flaresolverr_path"),

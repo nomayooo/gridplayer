@@ -1476,6 +1476,8 @@ class VideoBlock(QWidget):
             VideoInitialState.PAUSED if is_paused else VideoInitialState.PLAYING
         )
 
+        self.cover.playback_changed()
+
     def loop_end_action(self):
         # A loop start without an end is still a segment: start → EOF. One
         # of several made goes on to the next, round to the first again.
