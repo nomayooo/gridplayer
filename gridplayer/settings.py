@@ -7,7 +7,11 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from PyQt5.QtCore import QSettings
 
-from gridplayer.models.cover_sources import CoverSource, CoverSources
+from gridplayer.models.cover_sources import (
+    CoverNameRemovals,
+    CoverSource,
+    CoverSources,
+)
 from gridplayer.models.favourites import Favourites
 from gridplayer.models.file_bookmarks import RememberedBookmarks
 from gridplayer.models.keymap_overrides import KeymapOverrides
@@ -112,6 +116,9 @@ _default_settings = {
     "covers/path_pattern": "",
     # the sites tried, in turn
     "covers/sources": CoverSources([]),
+    # text taken out of the file's name before it is searched for; the
+    # cover is kept under the name as it is, whatever is taken out
+    "covers/name_removals": CoverNameRemovals([]),
     # a video's cover shown small in a corner while it is paused, once the
     # whole cover has gone; its height a share of the cell's, in percent
     "covers/paused_thumbnail": True,

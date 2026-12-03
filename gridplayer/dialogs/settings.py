@@ -413,6 +413,7 @@ class SettingsDialog(PagedDialog):
         rule = CoverRule(
             pattern=self.value("covers/path_pattern"),
             sources=tuple(self.value("covers/sources")),
+            removals=tuple(self.value("covers/name_removals")),
         )
 
         client = CoverClient(

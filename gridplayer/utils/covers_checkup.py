@@ -17,6 +17,7 @@ from gridplayer.utils.covers import (
     json_paths,
     json_value_at,
     link_of,
+    search_name,
     search_url_for,
 )
 from gridplayer.utils.qt import translate
@@ -82,8 +83,11 @@ class CoverCheckup(Checkup):
                 ),
             )
 
+        # with what the settings take out of it, as the search has it
+        searched = search_name(self._name, self._rule.removals)
+
         for site in self._sites:
-            site.page_url = search_url_for(site.source.search_url, self._name)
+            site.page_url = search_url_for(site.source.search_url, searched)
 
         return CheckResult(
             CheckStatus.PASSED,

@@ -14,6 +14,7 @@ import fnmatch
 import hashlib
 import json
 import logging
+import re
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +53,8 @@ class CoverRule:
 
     pattern: str
     sources: tuple[CoverSource, ...] = ()
+    # taken out of the name before it is searched for (see search_name)
+    removals: tuple[str, ...] = ()
 
     @property
     def usable_sources(self) -> tuple[CoverSource, ...]:
@@ -70,6 +73,7 @@ def rule_from_settings() -> CoverRule:
     return CoverRule(
         pattern=settings.get("covers/path_pattern"),
         sources=tuple(settings.get("covers/sources")),
+        removals=tuple(settings.get("covers/name_removals")),
     )
 
 
@@ -91,6 +95,32 @@ def is_matching(path: Path, pattern: str) -> bool:
         return fnmatch.fnmatchcase(text, pattern)
 
     return pattern in text
+
+
+# left at the ends of a name once text is taken out of it: hello.1080p
+# without 1080p is hello., searched for as hello
+NAME_EDGES = " \t.-_"
+
+
+def search_name(name: str, removals) -> str:
+    """The name searched for: each of the removals taken out of it wherever
+    it is, whatever the case, as it is written (not a pattern), the longest
+    first, so that .1080p goes whole even with 1080p there too; then the
+    spaces left doubled made one, and the dots, dashes, underscores and
+    spaces left at its ends taken off. The name as it is where none is in
+    it, or where nothing would be left."""
+
+    searched = name
+
+    for removal in sorted({r for r in removals if r.strip()}, key=len, reverse=True):
+        searched = re.sub(re.escape(removal), "", searched, flags=re.IGNORECASE)
+
+    if searched == name:
+        return name
+
+    searched = re.sub(r"\s{2,}", " ", searched).strip(NAME_EDGES)
+
+    return searched or name
 
 
 def search_url_for(template: str, name: str) -> str:
@@ -343,6 +373,10 @@ def _searched_cover(rule: CoverRule, name: str, client=None) -> bytes | None:
 
     if client is None:
         client = CoverClient.from_settings()
+
+    # kept under the name as it is still (cover_key), for a cover kept to
+    # stay the file's whatever is taken out of the name
+    name = search_name(name, rule.removals)
 
     for source in rule.usable_sources:
         found = _searched_on(source, name, client)

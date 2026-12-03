@@ -130,6 +130,12 @@ class CoverSourcesField(SettingField):
     """The table of the sites covers are looked for on, in turn."""
 
 
+@dataclass(frozen=True, kw_only=True)
+class CoverNameRemovalsField(SettingField):
+    """The list of what is taken out of a file's name before its cover is
+    searched for."""
+
+
 # The layout. A layout is a tuple of items: a setting's key, a field, or one
 # of these. Written the way gridplayer.params.menu writes a menu, so that
 # reading it is reading the page.
