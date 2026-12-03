@@ -5,6 +5,7 @@ from gridplayer.params.settings_fields import choices
 from gridplayer.params.settings_fields.kinds import (
     CheckboxField,
     ComboField,
+    CoverNameRemovalsField,
     CoverSourcesField,
     FloatSpinField,
     KeymapField,
@@ -213,6 +214,7 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         ),
     ),
     CoverSourcesField(settings_key="covers/sources"),
+    CoverNameRemovalsField(settings_key="covers/name_removals"),
     CheckboxField(
         settings_key="covers/paused_thumbnail",
         label=translate("SettingsDialog", "Show the cover small while paused"),

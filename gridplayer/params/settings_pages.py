@@ -308,6 +308,10 @@ PAGES = (
                 Slot("covers_test"),
             ),
             Section(
+                translate("SettingsDialog", "Taken out of the file name searched for"),
+                "covers/name_removals",
+            ),
+            Section(
                 translate("SettingsDialog", "While paused"),
                 "covers/paused_thumbnail",
                 Indented("covers/thumbnail_corner", "covers/thumbnail_size"),
