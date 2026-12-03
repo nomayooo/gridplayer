@@ -148,6 +148,20 @@ class FavouriteCovers(QObject):
         else:
             tree_item.setToolTip(column, "")
 
+    def kept_picture(self, tree_item) -> QPixmap | None:
+        """Its cover kept, whole; None for one with none."""
+
+        key = self.key_of(tree_item, is_any=True)
+
+        if key is None or not covers.is_kept(key):
+            return None
+
+        picture = QPixmap()
+        if not picture.loadFromData(covers.kept_cover(key) or b""):
+            return None
+
+        return picture
+
     def show_all(self) -> None:
         for tree_item in self._videos():
             self.show(tree_item)
