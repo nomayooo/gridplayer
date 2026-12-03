@@ -2,6 +2,7 @@
 page that comes back, kept once found; and the cell showing it, opened
 paused from Favourites or a playlist, until it is first played."""
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from gridplayer.params.static import VideoInitialState
 from gridplayer.player.managers.add_videos import favourite_as_video
 from gridplayer.utils import covers
 from gridplayer.utils.covers import (
+    CoverFetcher,
     CoverRule,
     cover_key,
     cover_link_in,
@@ -184,6 +186,88 @@ class TestFindingOne:
     def test_none_for_none_on_the_page(self, site, tmp_path):
         assert find_cover(RULE, "nobody", client=site) is None
         assert not (tmp_path / "covers").exists()
+
+
+class TestKeptWhileOthersAreSearched:
+    """A cover kept comes at once, even with both lookups taken by searches
+    that take their time: as when a playlist is opened again, its other
+    videos never having had one found."""
+
+    @pytest.fixture
+    def busy(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "covers")
+
+        searched = []
+        gate = threading.Event()
+
+        def look_for(rule, name, client=None, is_again=False):
+            searched.append((name, is_again))
+            gate.wait(5)
+            return None, False
+
+        monkeypatch.setattr(covers, "look_for_cover", look_for)
+
+        fetcher = CoverFetcher()
+        came = []
+        fetcher.found.connect(lambda key, image: came.append(("found", key, image)))
+        fetcher.searched.connect(lambda key, is_new: came.append(("searched", key)))
+
+        # both lookups taken
+        for name in ("zoe", "mia"):
+            fetcher.cover(RULE, name)
+
+        yield fetcher, searched, came
+
+        gate.set()
+        fetcher.stop()
+
+    def _keep(self, tmp_path, name, data):
+        folder = tmp_path / "covers"
+        folder.mkdir(exist_ok=True)
+        (folder / cover_key(RULE, name)).write_bytes(data)
+
+    def test_come_at_once(self, busy, tmp_path):
+        fetcher, searched, came = busy
+        self._keep(tmp_path, "emma", _png())
+
+        key = fetcher.cover(RULE, "emma")
+
+        assert [(what, k) for what, k, *_ in came] == [
+            ("found", key),
+            ("searched", key),
+        ]
+        assert not came[0][2].isNull()
+        assert not fetcher.is_asked(key)
+        assert ("emma", False) not in searched
+
+    def test_again_at_once(self, busy, tmp_path):
+        fetcher, _, came = busy
+        self._keep(tmp_path, "emma", _png())
+        fetcher.cover(RULE, "emma")
+        came.clear()
+
+        key = fetcher.cover(RULE, "emma")
+
+        assert [what for what, *_ in came] == ["found"]
+        assert came[0][1] == key
+
+    def test_searched_when_asked_to(self, busy, tmp_path):
+        fetcher, _, came = busy
+        self._keep(tmp_path, "emma", _png())
+
+        key = fetcher.cover(RULE, "emma", is_again=True)
+
+        assert came == []
+        assert fetcher.is_asked(key)
+
+    def test_searched_if_not_a_picture(self, busy, tmp_path):
+        fetcher, _, came = busy
+        self._keep(tmp_path, "emma", b"not a picture")
+
+        key = fetcher.cover(RULE, "emma")
+
+        assert came == []
+        assert fetcher.is_asked(key)
 
 
 class _Fetcher(QObject):

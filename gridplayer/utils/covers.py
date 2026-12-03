@@ -646,6 +646,15 @@ class CoverFetcher(QObject):
         if key in self._asked:
             return key
 
+        # one kept comes at once, not waiting behind searches that may take
+        # minutes; one that is not a picture is searched for
+        if not is_again and key not in self._found:
+            image = _kept_image(key)
+
+            if image is not None:
+                self._on_came(key, image, False)
+                return key
+
         if key in self._found and not is_again:
             self.found.emit(key, self._found[key])
         else:
@@ -691,6 +700,17 @@ class CoverFetcher(QObject):
 
         self.found.emit(key, image)
         self.searched.emit(key, is_new)
+
+
+def _kept_image(key: str) -> QImage | None:
+    data = kept_cover(key)
+
+    if data is None:
+        return None
+
+    image = QImage.fromData(data)
+
+    return None if image.isNull() else image
 
 
 _fetcher: CoverFetcher | None = None
