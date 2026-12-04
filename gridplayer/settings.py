@@ -305,6 +305,10 @@ _default_settings = {
     # how big a video is shown moving in Manage Favourites, its longest side
     # in pixels; its cover beside it as tall
     "favourites/preview_size": 480,
+    # how big each cover is shown in Manage Favourites' cover view, in
+    # pixels, the whole of it fitted in
+    "favourites/cover_width": 321,
+    "favourites/cover_height": 214,
     # Export Loops, as it was last asked: see utils.loop_export
     "export/loop_fade_s": 0.5,
     "export/loop_order": LoopOrder.TIMELINE,

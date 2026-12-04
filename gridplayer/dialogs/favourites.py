@@ -10,6 +10,7 @@ from PyQt5.QtCore import (
     QItemSelectionModel,
     QLocale,
     QPoint,
+    QSize,
     Qt,
     QTimer,
     pyqtSignal,
@@ -892,6 +893,12 @@ class ManageFavouritesDialog(QDialog):
         self.columns_label = QLabel(translate("Favourites", "Columns:"), self)
         self.columns_label.setBuddy(self.columns_box)
 
+        self.gallery.set_cover_size(
+            QSize(
+                Settings().get("favourites/cover_width") or TILE_SIZE.width(),
+                Settings().get("favourites/cover_height") or TILE_SIZE.height(),
+            )
+        )
         self.gallery.set_columns(self.columns_box.value())
         self.columns_box.valueChanged.connect(self._columns_picked)
 
@@ -1013,7 +1020,8 @@ class ManageFavouritesDialog(QDialog):
         if width <= 0 or height <= 0:
             gallery_width = self.gallery.width_for(self.columns_box.value())
             width = gallery_width + PANE_WIDTH + self.covers_view.handleWidth() + 24
-            height = 2 * (TILE_SIZE.height() + TILE_SPACE.height()) + 260
+            tile = self.gallery.tile_size
+            height = 2 * (tile.height() + TILE_SPACE.height()) + 260
             width, height = max(width, 1100), max(height, 640)
 
         screen = self.screen() or QApplication.primaryScreen()

@@ -248,6 +248,8 @@ PAGES = (
             Section(
                 translate("SettingsDialog", "Manage Favourites"),
                 "favourites/preview_size",
+                "favourites/cover_width",
+                "favourites/cover_height",
             ),
             Section(
                 translate("SettingsDialog", "Memory"),

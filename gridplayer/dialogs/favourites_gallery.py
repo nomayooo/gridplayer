@@ -30,8 +30,8 @@ from PyQt5.QtWidgets import (
 
 from gridplayer.utils.qt import count_txt, translate
 
-# how big a cover is shown, the whole of it fitted in; fewer across where
-# the width has no room for so many this big
+# how big a cover is shown unless set otherwise, the whole of it fitted
+# in; fewer across where the width has no room for so many this big
 TILE_SIZE = QSize(321, 214)
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
@@ -120,15 +120,20 @@ class CoverGrid(QListWidget):
         self.lay_out(TILE_SIZE, GRID_COLUMNS)
 
     def lay_out(self, tile: QSize, columns: int) -> None:
-        """Its covers so big, columns of them across, as tall as all its
-        rows of them."""
+        """Its covers so big, columns of them across, no more: as wide as
+        those and as tall as all its rows of them."""
 
         self.setIconSize(tile)
         self.setGridSize(tile + TILE_SPACE)
 
-        rows = max(1, math.ceil(self.count() / max(1, columns)))
+        columns = max(1, columns)
+        rows = max(1, math.ceil(self.count() / columns))
+        frame = 2 * self.frameWidth()
 
-        self.setFixedHeight(rows * self.gridSize().height() + 2 * self.frameWidth())
+        # it wraps where its width ends; a little over, the way it lays
+        # them out, for the last of them to be in the row
+        self.setFixedWidth(columns * self.gridSize().width() + frame + 4)
+        self.setFixedHeight(rows * self.gridSize().height() + frame)
 
     def wheelEvent(self, event):
         # the gallery scrolled, not this
@@ -169,6 +174,7 @@ class FavouritesGallery(QWidget):
 
         self.columns = GRID_COLUMNS
         self._tile = QSize(TILE_SIZE)
+        self._cover_size = QSize(TILE_SIZE)
 
         # laid out again once a resize has settled, not at each step of it
         self._lay_out_timer = QTimer(self)
@@ -206,10 +212,16 @@ class FavouritesGallery(QWidget):
         self.columns = max(1, columns)
         self.lay_out()
 
+    def set_cover_size(self, size: QSize) -> None:
+        """Each cover shown so big."""
+
+        self._cover_size = QSize(max(1, size.width()), max(1, size.height()))
+        self.lay_out()
+
     def _fitting_tile(self) -> QSize:
         """As big as a cover is shown."""
 
-        return QSize(TILE_SIZE)
+        return QSize(self._cover_size)
 
     def _room(self) -> int:
         """How wide the grids can be, room kept for the gallery's
@@ -227,7 +239,7 @@ class FavouritesGallery(QWidget):
         """As many covers across as are set, or as fit
         where the width has no room for so many."""
 
-        fitting = self._room() // (TILE_SIZE.width() + TILE_SPACE.width())
+        fitting = self._room() // (self._cover_size.width() + TILE_SPACE.width())
 
         return max(1, min(self.columns, fitting))
 
@@ -237,7 +249,7 @@ class FavouritesGallery(QWidget):
         return (
             self.scroll.width()
             - self._room()
-            + columns * (TILE_SIZE.width() + TILE_SPACE.width())
+            + columns * (self._cover_size.width() + TILE_SPACE.width())
         )
 
     def lay_out(self) -> None:
@@ -400,7 +412,7 @@ class FavouritesGallery(QWidget):
             )
             row.installEventFilter(self)
 
-            box_layout.addWidget(row)
+            box_layout.addWidget(row, 0, Qt.AlignLeft)
             self._rows.append(row)
 
         self._layout.addWidget(box)

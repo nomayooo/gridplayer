@@ -492,6 +492,38 @@ class TestTheGrid:
         assert 4 * grid.gridSize().width() <= room
         assert 5 * grid.gridSize().width() > room - 40
 
+    def test_no_more_across_than_set(self, many):
+        many.columns_box.setValue(2)
+        _settle()
+        lots = many.gallery.grids[0]
+
+        tops = {lots.visualItemRect(lots.item(i)).top() for i in range(lots.count())}
+        lefts = {lots.visualItemRect(lots.item(i)).left() for i in range(lots.count())}
+
+        # eleven, two across: six rows
+        assert len(lefts) == 2
+        assert len(tops) == 6
+        assert lots.height() == 6 * lots.gridSize().height() + 2 * lots.frameWidth()
+
+    def test_as_many_across_as_set(self, many):
+        _settle()
+        lots = many.gallery.grids[0]
+
+        lefts = {lots.visualItemRect(lots.item(i)).left() for i in range(lots.count())}
+
+        assert len(lefts) == 4
+
+    def test_as_big_as_set(self, values, rule, films, previewer):  # noqa: F811
+        values["favourites/cover_width"] = 200
+        values["favourites/cover_height"] = 300
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+
+        assert made.gallery.tile_size == QSize(200, 300)
+        grid = made.gallery.grids[0]
+        assert grid.iconSize() == QSize(200, 300)
+        assert grid.item(0).icon().availableSizes() == [QSize(200, 300)]
+
     def test_321_by_214(self, many):
         assert many.gallery.tile_size == QSize(321, 214)
 
