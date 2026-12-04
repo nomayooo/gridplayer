@@ -172,6 +172,61 @@ class TestTheRows:
 
         assert made.gallery.titles() == ["Party"]
 
+    def test_none_for_a_folder_of_only_folders(
+        self,
+        values,
+        rule,
+        films,
+        previewer,  # noqa: F811
+    ):
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name="Films",
+                        items=[
+                            FavouriteFolder(
+                                name="Pool", items=[_video("Deep", path=films["deep"])]
+                            ),
+                            FavouriteFolder(name="Empty", items=[]),
+                        ],
+                    )
+                ]
+            )
+        )
+
+        sep = FOLDER_SEPARATOR
+        # Films holds only folders: no heading; an empty one keeps its own
+        assert made.gallery.titles() == [f"Films{sep}Pool", f"Films{sep}Empty"]
+
+    def test_picking_such_a_folder_in_the_list_is_no_trouble(
+        self,
+        values,
+        rule,
+        films,
+        previewer,  # noqa: F811
+    ):
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name="Films",
+                        items=[
+                            FavouriteFolder(
+                                name="Pool", items=[_video("Deep", path=films["deep"])]
+                            )
+                        ],
+                    )
+                ]
+            )
+        )
+        films_item = made.tree.topLevelItem(0)
+
+        made.tree.setCurrentItem(films_item)
+        films_item.setSelected(True)
+
+        assert made.gallery.title_of(films_item) is None
+
 
 class TestPicked:
     def test_picked_in_the_tree(self, dialog):

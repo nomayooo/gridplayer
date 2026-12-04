@@ -331,7 +331,10 @@ class FavouritesGallery(QWidget):
             names = [*path, folder.text(0).strip()]
             videos, subfolders = self._split(folder)
 
-            self._add_row(FOLDER_SEPARATOR.join(names), folder, videos)
+            # one holding only folders has no heading of its own, its
+            # folders' titles naming it
+            if videos or not subfolders:
+                self._add_row(FOLDER_SEPARATOR.join(names), folder, videos)
             self._add_folders(subfolders, names)
 
     def _add_row(self, title: str, folder_item, videos: list) -> None:
