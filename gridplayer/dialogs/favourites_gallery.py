@@ -32,10 +32,12 @@ from gridplayer.utils.qt import count_txt, translate
 
 # how a cover is shaped, as wide as tall, as a DVD's or a Blu-ray's front
 COVER_SHAPE = 1539 / 2184
+# no smaller than this: fewer across where the width has no room for
+# them all at this size
+TILE_MIN_HEIGHT = 250
+TILE_MIN_WIDTH = math.ceil(TILE_MIN_HEIGHT * COVER_SHAPE)
 # how big a cover is shown before the gallery knows how wide it is
-TILE_SIZE = QSize(150, round(150 / COVER_SHAPE))
-# no smaller than this, however many there are across
-TILE_MIN_WIDTH = 60
+TILE_SIZE = QSize(TILE_MIN_WIDTH, round(TILE_MIN_WIDTH / COVER_SHAPE))
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
 
@@ -147,8 +149,9 @@ class CoverGrid(QListWidget):
 class FavouritesGallery(QWidget):
     """A grid for each folder, as the tree has them, the videos at the top
     in one of their own; each titled, the folder picked by its title. So
-    many covers across as are set, as big as fills the width; so many rows
-    of them shown, a folder with more scrolled within."""
+    many covers across as are set, as big as fills the width, fewer where
+    they would be smaller than their least; every row of them shown, the
+    gallery scrolled through them."""
 
     # a video or a folder picked, None for nothing
     picked = pyqtSignal(object)
@@ -215,17 +218,42 @@ class FavouritesGallery(QWidget):
         self.lay_out()
 
     def _fitting_tile(self) -> QSize:
-        """As big as fills the width with columns of them, room kept for
-        the gallery's scrollbar, whether it is shown yet or not."""
+        """As big as fills the width with as many across as there are."""
+
+        room = self._room()
+        width = max(TILE_MIN_WIDTH, room // self.across - TILE_SPACE.width())
+
+        return QSize(width, round(width / COVER_SHAPE))
+
+    def _room(self) -> int:
+        """How wide the grids can be, room kept for the gallery's
+        scrollbar, whether it is shown yet or not."""
 
         margins = self._layout.contentsMargins()
         room = self.scroll.width() - 2 * self.scroll.frameWidth()
         room -= self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
         room -= margins.left() + margins.right() + 4
 
-        width = max(TILE_MIN_WIDTH, room // self.columns - TILE_SPACE.width())
+        return room
 
-        return QSize(width, round(width / COVER_SHAPE))
+    @property
+    def across(self) -> int:
+        """As many covers across as are set, or as fit at their smallest
+        where the width has no room for so many."""
+
+        fitting = self._room() // (TILE_MIN_WIDTH + TILE_SPACE.width())
+
+        return max(1, min(self.columns, fitting))
+
+    def width_for(self, columns: int) -> int:
+        """How wide the gallery needs to be for columns of covers at their
+        smallest."""
+
+        return (
+            self.scroll.width()
+            - self._room()
+            + columns * (TILE_MIN_WIDTH + TILE_SPACE.width())
+        )
 
     def lay_out(self) -> None:
         """Each grid so many across, its covers drawn again at their size
@@ -236,7 +264,7 @@ class FavouritesGallery(QWidget):
         self._tile = tile
 
         for grid in self._rows:
-            grid.lay_out(tile, self.columns)
+            grid.lay_out(tile, self.across)
 
         if is_resized:
             for video_item in self._items:
@@ -288,7 +316,7 @@ class FavouritesGallery(QWidget):
 
         self._tile = self._fitting_tile()
         for grid in self._rows:
-            grid.lay_out(self._tile, self.columns)
+            grid.lay_out(self._tile, self.across)
 
         self.show_selection()
 

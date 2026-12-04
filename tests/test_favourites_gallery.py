@@ -13,6 +13,7 @@ from gridplayer.dialogs.favourites import ManageFavouritesDialog
 from gridplayer.dialogs.favourites_gallery import (
     FOLDER_SEPARATOR,
     TILE_BACKGROUND,
+    TILE_MIN_WIDTH,
     TILE_SIZE,
 )
 from gridplayer.models.favourites import FavouriteFolder, Favourites
@@ -400,7 +401,11 @@ class TestTheGrid:
             )
         )
         made.show()
+        made.resize(1400, 900)
+        made.covers_view.setSizes([1400 - 360, 360])
         made.gallery.set_columns(4)
+        _settle()
+        made.gallery.lay_out()
         yield made
         made.reject()
 
@@ -409,14 +414,43 @@ class TestTheGrid:
         grid = gallery.grids[0]
         room = gallery.scroll.viewport().width()
 
+        assert gallery.across == 4
         assert 4 * grid.gridSize().width() <= room
         assert 5 * grid.gridSize().width() > room - 40
+
+    def test_no_smaller_than_250_tall(self, many):
+        many.gallery.set_columns(12)
+
+        tile = many.gallery.tile_size
+
+        assert tile.height() >= 250
+        assert tile.width() >= TILE_MIN_WIDTH
+
+    def test_fewer_across_where_narrow(self, many):
+        many.gallery.set_columns(12)
+
+        assert 1 <= many.gallery.across < 12
+        grid = many.gallery.grids[0]
+        assert many.gallery.across * grid.gridSize().width() <= (
+            many.gallery.scroll.viewport().width()
+        )
+
+    def test_opens_big_enough_for_the_columns(self, values, rule, films, previewer):  # noqa: F811
+        from PyQt5.QtWidgets import QApplication
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+        area = QApplication.primaryScreen().availableGeometry()
+
+        wanted = made.gallery.width_for(4)
+        assert made.width() >= min(wanted, area.width() * 95 // 100)
+        assert made.width() <= max(1100, area.width())
 
     def test_every_row_shown_none_scrolled_within(self, many):
         _settle()
         lots = many.gallery.grids[0]
 
         # eleven, four across: three rows
+        assert many.gallery.across == 4
         assert lots.height() == 3 * lots.gridSize().height() + 2 * lots.frameWidth()
         assert lots.verticalScrollBar().maximum() == 0
         assert lots.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOff

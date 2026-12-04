@@ -46,6 +46,8 @@ from gridplayer.dialogs.favourites_covers import FavouriteCovers
 from gridplayer.dialogs.favourites_gallery import (
     GRID_COLUMNS,
     PANE_WIDTH,
+    TILE_SIZE,
+    TILE_SPACE,
     FavouritesGallery,
     PreviewPane,
 )
@@ -991,11 +993,29 @@ class ManageFavouritesDialog(QDialog):
             lambda _: self._sort_picked(self.sort_box.currentData())
         )
 
-        self.resize(1100, 640)
-        self.covers_view.setSizes([1100 - PANE_WIDTH, PANE_WIDTH])
+        self._open_big_enough()
         self.show_view(Settings().get("favourites/view"))
 
     # the view
+
+    def _open_big_enough(self):
+        """As big as shows the covers so many across at their smallest, and
+        two rows of them, as far as the screen has room."""
+
+        gallery_width = self.gallery.width_for(self.columns_box.value())
+        width = gallery_width + PANE_WIDTH + self.covers_view.handleWidth() + 24
+        height = 2 * (TILE_SIZE.height() + TILE_SPACE.height()) + 260
+
+        width, height = max(width, 1100), max(height, 640)
+
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            width = min(width, area.width() * 95 // 100)
+            height = min(height, area.height() * 95 // 100)
+
+        self.resize(width, height)
+        self.covers_view.setSizes([width - PANE_WIDTH, PANE_WIDTH])
 
     def _view_picked(self, view: FavouritesView):
         Settings().set("favourites/view", view)
