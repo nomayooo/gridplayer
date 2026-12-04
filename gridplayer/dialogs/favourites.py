@@ -1002,14 +1002,19 @@ class ManageFavouritesDialog(QDialog):
     # the view
 
     def _open_big_enough(self):
-        """As big as shows the covers so many across, and
-        two rows of them, as far as the screen has room."""
+        """As big as it was left, its pane too; or, the first time, as big
+        as shows the covers so many across and two rows of them; as far
+        as the screen has room."""
 
-        gallery_width = self.gallery.width_for(self.columns_box.value())
-        width = gallery_width + PANE_WIDTH + self.covers_view.handleWidth() + 24
-        height = 2 * (TILE_SIZE.height() + TILE_SPACE.height()) + 260
+        width = Settings().get("favourites/window_width") or 0
+        height = Settings().get("favourites/window_height") or 0
+        pane = Settings().get("favourites/pane_width") or PANE_WIDTH
 
-        width, height = max(width, 1100), max(height, 640)
+        if width <= 0 or height <= 0:
+            gallery_width = self.gallery.width_for(self.columns_box.value())
+            width = gallery_width + PANE_WIDTH + self.covers_view.handleWidth() + 24
+            height = 2 * (TILE_SIZE.height() + TILE_SPACE.height()) + 260
+            width, height = max(width, 1100), max(height, 640)
 
         screen = self.screen() or QApplication.primaryScreen()
         if screen is not None:
@@ -1017,8 +1022,20 @@ class ManageFavouritesDialog(QDialog):
             width = min(width, area.width() * 95 // 100)
             height = min(height, area.height() * 95 // 100)
 
+        pane = min(pane, width * 3 // 4)
+
         self.resize(width, height)
-        self.covers_view.setSizes([width - PANE_WIDTH, PANE_WIDTH])
+        self.covers_view.setSizes([width - pane, pane])
+
+    def _keep_size(self):
+        """How big it was left, and its pane, for the next time."""
+
+        Settings().set("favourites/window_width", self.width())
+        Settings().set("favourites/window_height", self.height())
+
+        pane = self.covers_view.sizes()[1]
+        if pane > 0:
+            Settings().set("favourites/pane_width", pane)
 
     def _view_picked(self, view: FavouritesView):
         Settings().set("favourites/view", view)
@@ -1407,6 +1424,9 @@ class ManageFavouritesDialog(QDialog):
         return super().eventFilter(watched, event)
 
     def done(self, result):
+        if self.isVisible():
+            self._keep_size()
+
         self.stop_preview()
         self.covers.close()
 

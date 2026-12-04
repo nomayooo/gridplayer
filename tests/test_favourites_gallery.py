@@ -518,6 +518,71 @@ class TestTheGrid:
         assert made.width() >= min(wanted, area.width() * 95 // 100)
         assert made.width() <= max(1100, area.width())
 
+    @pytest.fixture
+    def big_screen(self, monkeypatch):
+        """A screen as big as most, the test one being smaller than the
+        dialog can be."""
+
+        from PyQt5.QtCore import QRect
+
+        screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 1920, 1080))
+        monkeypatch.setattr(ManageFavouritesDialog, "screen", lambda _self: screen)
+
+    def test_size_kept_on_closing(self, values, rule, films, previewer, big_screen):  # noqa: F811
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+        made.show()
+        made.resize(1000, 700)
+        made.covers_view.setSizes([750, 250])
+        _settle()
+
+        made.reject()
+
+        assert values["favourites/window_width"] == 1000
+        assert values["favourites/window_height"] == 700
+        assert values["favourites/pane_width"] == made.covers_view.sizes()[1]
+        assert abs(values["favourites/pane_width"] - 250) <= 10
+
+    def test_kept_on_ok_too(self, values, rule, films, previewer, big_screen):  # noqa: F811
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+        made.show()
+        made.resize(1010, 710)
+        _settle()
+
+        made.accept()
+
+        assert values["favourites/window_width"] == 1010
+
+    def test_reopened_as_left(self, values, rule, films, previewer, big_screen):  # noqa: F811
+        values["favourites/window_width"] = 1000
+        values["favourites/window_height"] = 700
+        values["favourites/pane_width"] = 250
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+        made.show()
+        _settle()
+
+        assert (made.width(), made.height()) == (1000, 700)
+        assert abs(made.covers_view.sizes()[1] - 250) <= 10
+        made.reject()
+
+    def test_no_bigger_than_the_screen(
+        self,
+        values,
+        rule,
+        films,
+        previewer,  # noqa: F811
+        big_screen,
+    ):
+        values["favourites/window_width"] = 9000
+        values["favourites/window_height"] = 9000
+        values["favourites/pane_width"] = 8000
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+
+        assert made.width() <= 1920
+        assert made.height() <= 1080
+        assert made.covers_view.sizes()[0] > 0
+
     def test_every_row_shown_none_scrolled_within(self, many):
         _settle()
         lots = many.gallery.grids[0]

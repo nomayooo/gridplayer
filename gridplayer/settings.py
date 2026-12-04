@@ -292,6 +292,11 @@ _default_settings = {
     "favourites/view": FavouritesView.COVERS,
     # how many covers across a folder shows there
     "favourites/grid_columns": 4,
+    # how big Manage Favourites was left, and its pane; 0 for as big as
+    # shows the covers
+    "favourites/window_width": 0,
+    "favourites/window_height": 0,
+    "favourites/pane_width": 0,
     # the folder a favourite was last saved into, for the next to be offered
     # it again; the top for none yet
     # playlists imported into the favourites opened too, as Open Playlist
