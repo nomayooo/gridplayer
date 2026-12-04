@@ -5,7 +5,7 @@ picked in the tree too, for the buttons; and the list a click away."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QCoreApplication, Qt
+from PyQt5.QtCore import QCoreApplication, QSize, Qt
 from PyQt5.QtGui import QColor
 
 from gridplayer.dialogs import favourites as dialogs
@@ -13,7 +13,6 @@ from gridplayer.dialogs.favourites import ManageFavouritesDialog
 from gridplayer.dialogs.favourites_gallery import (
     FOLDER_SEPARATOR,
     TILE_BACKGROUND,
-    TILE_MIN_WIDTH,
     TILE_SIZE,
 )
 from gridplayer.models.favourites import FavouriteFolder, Favourites
@@ -339,49 +338,69 @@ class TestTheView:
         assert not dialog.pane.frame.isVisible()
 
 
-class TestFilled:
-    """A cover fills its tile, what is beyond it cut off, whatever its
-    shape."""
+class TestFitted:
+    """The whole of a cover fitted in its tile, in the middle, whatever
+    its shape; nothing cut off."""
 
-    @pytest.mark.parametrize("size", [(141, 200), (400, 200), (100, 400)])
-    def test_to_its_edges(self, size):
+    @staticmethod
+    def _striped(width, height):
+        """Red, green in the middle third, red."""
+
+        from PyQt5.QtGui import QImage, QPainter
+
+        image = QImage(width, height, QImage.Format_RGB32)
+        image.fill(QColor("red"))
+        painter = QPainter(image)
+        painter.fillRect(width // 3, 0, width // 3, height, QColor("green"))
+        painter.end()
+        return image
+
+    def test_a_wide_one_whole_across(self):
+        from gridplayer.dialogs.favourites_gallery import tile_picture
+
+        picture = tile_picture(self._striped(600, 200), "x", TILE_SIZE).toImage()
+        w, middle = picture.width() - 1, picture.height() // 2
+
+        # its edges kept, red both sides; dark above and below it
+        assert picture.pixelColor(1, middle).name() == QColor("red").name()
+        assert picture.pixelColor(w - 1, middle).name() == QColor("red").name()
+        assert picture.pixelColor(w // 2, middle).name() == QColor("green").name()
+        assert picture.pixelColor(1, 1).name() == TILE_BACKGROUND.name()
+
+    def test_a_tall_one_whole_down(self):
         from PyQt5.QtGui import QImage
 
         from gridplayer.dialogs.favourites_gallery import tile_picture
 
-        image = QImage(*size, QImage.Format_RGB32)
+        image = QImage(141, 200, QImage.Format_RGB32)
         image.fill(QColor("blue"))
 
         picture = tile_picture(image, "x", TILE_SIZE).toImage()
         w, h = picture.width() - 1, picture.height() - 1
 
-        assert {
-            picture.pixelColor(x, y).name() for x, y in ((0, 0), (w, 0), (0, h), (w, h))
-        } == {QColor("blue").name()}
+        # top to bottom in the middle; dark at the sides
+        assert picture.pixelColor(w // 2, 1).name() == QColor("blue").name()
+        assert picture.pixelColor(w // 2, h - 1).name() == QColor("blue").name()
+        assert picture.pixelColor(1, h // 2).name() == TILE_BACKGROUND.name()
+        assert picture.pixelColor(w - 1, h // 2).name() == TILE_BACKGROUND.name()
 
-    def test_its_middle_kept(self):
-        from PyQt5.QtGui import QImage, QPainter
+    def test_one_shaped_as_the_tile_fills_it(self):
+        from PyQt5.QtGui import QImage
 
         from gridplayer.dialogs.favourites_gallery import tile_picture
 
-        # wide: red at the sides, cut off; green in the middle, kept
-        image = QImage(600, 200, QImage.Format_RGB32)
-        image.fill(QColor("red"))
-        painter = QPainter(image)
-        painter.fillRect(200, 0, 200, 200, QColor("green"))
-        painter.end()
+        image = QImage(TILE_SIZE * 3, QImage.Format_RGB32)
+        image.fill(QColor("blue"))
 
         picture = tile_picture(image, "x", TILE_SIZE).toImage()
 
-        assert picture.pixelColor(0, 10).name() == QColor("green").name()
-        assert picture.pixelColor(picture.width() - 1, 10).name() == (
-            QColor("green").name()
-        )
+        assert picture.pixelColor(0, 0).name() == QColor("blue").name()
 
 
 class TestTheGrid:
-    """So many covers across, as big as fills the width; every row of a
-    folder shown, only the gallery scrolled."""
+    """So many covers across, each 321 by 214, fewer where the width has
+    no room for them; every row of a folder shown, only the gallery
+    scrolled."""
 
     @pytest.fixture
     def many(self, values, rule, films, previewer):  # noqa: F811
@@ -401,8 +420,8 @@ class TestTheGrid:
             )
         )
         made.show()
-        made.resize(1400, 900)
-        made.covers_view.setSizes([1400 - 360, 360])
+        made.resize(1900, 900)
+        made.covers_view.setSizes([1900 - 360, 360])
         made.gallery.set_columns(4)
         _settle()
         made.gallery.lay_out()
@@ -418,13 +437,12 @@ class TestTheGrid:
         assert 4 * grid.gridSize().width() <= room
         assert 5 * grid.gridSize().width() > room - 40
 
-    def test_no_smaller_than_250_tall(self, many):
-        many.gallery.set_columns(12)
+    def test_321_by_214(self, many):
+        assert many.gallery.tile_size == QSize(321, 214)
 
-        tile = many.gallery.tile_size
+        many.gallery.set_columns(1)
 
-        assert tile.height() >= 250
-        assert tile.width() >= TILE_MIN_WIDTH
+        assert many.gallery.tile_size == QSize(321, 214)
 
     def test_fewer_across_where_narrow(self, many):
         many.gallery.set_columns(12)
@@ -468,20 +486,6 @@ class TestTheGrid:
         few = many.gallery.grids[1]
 
         assert few.height() == few.gridSize().height() + 2 * few.frameWidth()
-
-    def test_fewer_across_bigger(self, many):
-        before = many.gallery.tile_size
-
-        many.gallery.set_columns(2)
-
-        assert many.gallery.tile_size.width() > before.width()
-
-    def test_shaped_as_a_cover(self, many):
-        from gridplayer.dialogs.favourites_gallery import COVER_SHAPE
-
-        tile = many.gallery.tile_size
-
-        assert tile.width() / tile.height() == pytest.approx(COVER_SHAPE, abs=0.01)
 
     def test_set_and_kept(self, many, values):
         many.columns_box.setValue(6)

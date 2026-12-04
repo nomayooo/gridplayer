@@ -884,7 +884,10 @@ class ManageFavouritesDialog(QDialog):
             Settings().get("favourites/grid_columns") or GRID_COLUMNS
         )
         self.columns_box.setToolTip(
-            translate("Favourites", "How many covers across, as big as fills the width")
+            translate(
+                "Favourites",
+                "How many covers across; fewer where the window is too narrow",
+            )
         )
         self.columns_label = QLabel(translate("Favourites", "Columns:"), self)
         self.columns_label.setBuddy(self.columns_box)
@@ -999,7 +1002,7 @@ class ManageFavouritesDialog(QDialog):
     # the view
 
     def _open_big_enough(self):
-        """As big as shows the covers so many across at their smallest, and
+        """As big as shows the covers so many across, and
         two rows of them, as far as the screen has room."""
 
         gallery_width = self.gallery.width_for(self.columns_box.value())

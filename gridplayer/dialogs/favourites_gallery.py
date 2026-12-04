@@ -30,14 +30,9 @@ from PyQt5.QtWidgets import (
 
 from gridplayer.utils.qt import count_txt, translate
 
-# how a cover is shaped, as wide as tall, as a DVD's or a Blu-ray's front
-COVER_SHAPE = 1539 / 2184
-# no smaller than this: fewer across where the width has no room for
-# them all at this size
-TILE_MIN_HEIGHT = 250
-TILE_MIN_WIDTH = math.ceil(TILE_MIN_HEIGHT * COVER_SHAPE)
-# how big a cover is shown before the gallery knows how wide it is
-TILE_SIZE = QSize(TILE_MIN_WIDTH, round(TILE_MIN_WIDTH / COVER_SHAPE))
+# how big a cover is shown, the whole of it fitted in; fewer across where
+# the width has no room for so many this big
+TILE_SIZE = QSize(321, 214)
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
 
@@ -59,9 +54,9 @@ PANE_WIDTH = 360
 
 
 def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QPixmap:
-    """A tile: the cover filling it, what is beyond it cut off evenly on
-    both sides, as it is shaped otherwise; or, with none, its name on a
-    dark ground."""
+    """A tile: the whole cover fitted in it, in the middle, on a dark
+    ground where it is shaped otherwise; or, with none, its name on that
+    ground."""
 
     picture = QPixmap(size)
     picture.fill(TILE_BACKGROUND)
@@ -70,17 +65,11 @@ def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QP
     painter.setRenderHint(QPainter.SmoothPixmapTransform)
 
     if image is not None and not image.isNull():
-        scaled = image.scaled(
-            size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
-        )
+        scaled = image.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         painter.drawImage(
-            0,
-            0,
+            (size.width() - scaled.width()) // 2,
+            (size.height() - scaled.height()) // 2,
             scaled,
-            (scaled.width() - size.width()) // 2,
-            (scaled.height() - size.height()) // 2,
-            size.width(),
-            size.height(),
         )
     else:
         font = QFont(painter.font())
@@ -149,8 +138,8 @@ class CoverGrid(QListWidget):
 class FavouritesGallery(QWidget):
     """A grid for each folder, as the tree has them, the videos at the top
     in one of their own; each titled, the folder picked by its title. So
-    many covers across as are set, as big as fills the width, fewer where
-    they would be smaller than their least; every row of them shown, the
+    many covers across as are set, each as big as is set, fewer where the
+    width has no room for so many; every row of them shown, the
     gallery scrolled through them."""
 
     # a video or a folder picked, None for nothing
@@ -218,12 +207,9 @@ class FavouritesGallery(QWidget):
         self.lay_out()
 
     def _fitting_tile(self) -> QSize:
-        """As big as fills the width with as many across as there are."""
+        """As big as a cover is shown."""
 
-        room = self._room()
-        width = max(TILE_MIN_WIDTH, room // self.across - TILE_SPACE.width())
-
-        return QSize(width, round(width / COVER_SHAPE))
+        return QSize(TILE_SIZE)
 
     def _room(self) -> int:
         """How wide the grids can be, room kept for the gallery's
@@ -238,21 +224,20 @@ class FavouritesGallery(QWidget):
 
     @property
     def across(self) -> int:
-        """As many covers across as are set, or as fit at their smallest
+        """As many covers across as are set, or as fit
         where the width has no room for so many."""
 
-        fitting = self._room() // (TILE_MIN_WIDTH + TILE_SPACE.width())
+        fitting = self._room() // (TILE_SIZE.width() + TILE_SPACE.width())
 
         return max(1, min(self.columns, fitting))
 
     def width_for(self, columns: int) -> int:
-        """How wide the gallery needs to be for columns of covers at their
-        smallest."""
+        """How wide the gallery needs to be for columns of covers."""
 
         return (
             self.scroll.width()
             - self._room()
-            + columns * (TILE_MIN_WIDTH + TILE_SPACE.width())
+            + columns * (TILE_SIZE.width() + TILE_SPACE.width())
         )
 
     def lay_out(self) -> None:
@@ -441,9 +426,7 @@ class FavouritesGallery(QWidget):
         picture = self._pictures.get(picture_key)
 
         if picture is None:
-            image = (
-                self._covers.read_cover(kept, size, is_filling=True) if kept else None
-            )
+            image = self._covers.read_cover(kept, size) if kept else None
             picture = tile_picture(image, name, size)
             self._pictures[picture_key] = picture
 
