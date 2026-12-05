@@ -10,9 +10,19 @@ buttons to work on (dialogs.favourites)."""
 import math
 
 from PyQt5.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PyQt5.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -183,9 +193,13 @@ def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QP
 
 # a folder's tile: its back and tab, its front, and the edge round the
 # covers shown in it
-FOLDER_BACK = QColor("#7d93a6")
-FOLDER_FRONT = QColor("#a9bccb")
+FOLDER_BACK = QColor("#e8a93a")
+FOLDER_FRONT = QColor("#fbd165")
+FOLDER_FRONT_TOP = QColor("#ffe48f")
 FOLDER_EDGE = QColor("#f4f6f8")
+# nowhere kept to go back or forward to
+_NOWHERE = object()
+
 # how many of the covers within it a folder's tile shows
 FOLDER_PEEKS = 4
 # each of them turned a little, as photos dropped in
@@ -215,7 +229,12 @@ def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
 
     # the front, a little lower
     front = QRectF(0, tab_height * 2.2, width, height - tab_height * 2.2)
-    painter.setBrush(FOLDER_FRONT)
+    # lit from above, as a Windows folder is
+    shade = QLinearGradient(front.topLeft(), front.bottomLeft())
+    shade.setColorAt(0, FOLDER_FRONT_TOP)
+    shade.setColorAt(0.35, FOLDER_FRONT)
+    shade.setColorAt(1, FOLDER_FRONT)
+    painter.setBrush(shade)
     painter.drawRoundedRect(front, 6, 6)
 
     # the covers within it, two by two
@@ -352,6 +371,10 @@ class FavouritesGallery(QWidget):
         # scrolled to, to come back to
         self._folder = None
         self._top_scrolled = 0
+        # where it was before, and where it went back from, as a browser
+        # keeps them (None for the top)
+        self._back: list = []
+        self._forward: list = []
         self.back_button = None
 
         # the tree item of each tile, and the rows and titles shown
@@ -588,11 +611,63 @@ class FavouritesGallery(QWidget):
 
     def enter(self, folder_item) -> None:
         """Gone into a folder, its videos and its folders shown; None, out
-        to the top."""
+        to the top. Where it was before kept, to go back to, as a browser
+        keeps the pages before; those gone back from forgotten."""
 
         if folder_item is self._tree.invisibleRootItem():
             folder_item = None
 
+        if folder_item is self._folder:
+            return
+
+        self._back.append(self._folder)
+        self._forward.clear()
+        self._show_folder(folder_item)
+
+    def go_back(self) -> None:
+        """Back to where it was before, as a browser goes back; up a folder
+        with nowhere kept to go back to."""
+
+        place = self._kept_place(self._back)
+
+        if place is _NOWHERE:
+            self._up_without_history()
+            return
+
+        self._forward.append(self._folder)
+        self._show_folder(place)
+
+    def go_forward(self) -> None:
+        """Forward again to where it was gone back from."""
+
+        place = self._kept_place(self._forward)
+
+        if place is _NOWHERE:
+            return
+
+        self._back.append(self._folder)
+        self._show_folder(place)
+
+    @property
+    def can_go_back(self) -> bool:
+        return self._folder is not None or bool(self._back)
+
+    @property
+    def can_go_forward(self) -> bool:
+        return bool(self._forward)
+
+    def _kept_place(self, places: list):
+        """The last of them still in the tree, those gone forgotten;
+        _NOWHERE where there is none."""
+
+        while places:
+            place = places.pop()
+            if place is None or self._is_in_tree(place):
+                if place is not self._folder:
+                    return place
+        return _NOWHERE
+
+    def _show_folder(self, folder_item) -> None:
         if self._folder is None and folder_item is not None:
             # where the top was scrolled to, to come back to
             self._top_scrolled = self.scroll.verticalScrollBar().value()
@@ -611,11 +686,19 @@ class FavouritesGallery(QWidget):
         if self._folder is None:
             return
 
-        parent = self._folder.parent()
-        if parent is not None and parent.parent() is None:
-            parent = None
+        self.enter(self._parent_shown(self._folder))
 
-        self.enter(parent)
+    def _up_without_history(self) -> None:
+        if self._folder is not None:
+            self._forward.append(self._folder)
+            self._show_folder(self._parent_shown(self._folder))
+
+    @staticmethod
+    def _parent_shown(folder_item):
+        parent = folder_item.parent()
+        if parent is not None and parent.parent() is None:
+            return None
+        return parent
 
     def _add_row(
         self,
@@ -649,7 +732,7 @@ class FavouritesGallery(QWidget):
             back.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             back.setAutoRaise(True)
             back.setToolTip(translate("Favourites", "Out of this folder"))
-            back.clicked.connect(self.go_up)
+            back.clicked.connect(self.go_back)
             header.addWidget(back)
             self.back_button = back
 
@@ -1038,8 +1121,43 @@ class FavouritesGallery(QWidget):
             rect.height() // 2 + 8,
         )
 
+    def showEvent(self, event):
+        # the mouse's back and forward buttons, wherever over it they are
+        # pressed: the grids take every press for themselves
+        QApplication.instance().installEventFilter(self)
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        QApplication.instance().removeEventFilter(self)
+        super().hideEvent(event)
+
+    def _went_by_mouse(self, watched, event) -> bool:
+        """Back or forward, with the mouse's own buttons pressed over it."""
+
+        if event.type() != QEvent.MouseButtonPress:
+            return False
+
+        if event.button() not in {Qt.BackButton, Qt.ForwardButton}:
+            return False
+
+        if not isinstance(watched, QWidget) or not self.isVisible():
+            return False
+
+        if watched is not self and not self.isAncestorOf(watched):
+            return False
+
+        if event.button() == Qt.BackButton:
+            self.go_back()
+        else:
+            self.go_forward()
+
+        return True
+
     def eventFilter(self, watched, event):
-        grid = watched.parent()
+        if self._went_by_mouse(watched, event):
+            return True
+
+        grid = watched.parent() if isinstance(watched, QWidget) else None
 
         if isinstance(grid, CoverGrid) and watched is grid.viewport():
             if event.type() == QEvent.MouseMove:

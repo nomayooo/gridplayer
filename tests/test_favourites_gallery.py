@@ -5,9 +5,9 @@ tree too, for the buttons; and the list a click away."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QCoreApplication, QSize, Qt
-from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QLabel
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt
+from PyQt5.QtGui import QColor, QMouseEvent
+from PyQt5.QtWidgets import QApplication, QLabel
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import ManageFavouritesDialog
@@ -234,6 +234,18 @@ class TestFolders:
             FOLDER_FRONT.name()
         )
 
+    def test_yellow_as_on_windows(self):
+        from gridplayer.dialogs.favourites_gallery import FOLDER_BACK, FOLDER_FRONT
+
+        for colour in (FOLDER_BACK, FOLDER_FRONT):
+            # warm: much more red and green than blue
+            assert colour.red() > 200
+            assert colour.green() > 150
+            assert colour.blue() < 120
+
+        # the back darker than the front
+        assert FOLDER_BACK.lightness() < FOLDER_FRONT.lightness()
+
     def test_the_covers_in_it_on_it(self, made, rule):
         _keep(rule, "deep", "green")
         made.covers.progressed.emit()
@@ -284,15 +296,114 @@ class TestFolders:
 
     def test_back_out(self, made):
         pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
         made.gallery.enter(pool.child(1))
 
         made.gallery.back_button.click()
         assert made.gallery.folder is pool
 
-        # Films has a row of its own at the top
         made.gallery.back_button.click()
         assert made.gallery.folder is None
         assert made.gallery.titles() == ["Films"]
+
+    def test_back_where_it_came_from(self, made):
+        night = made.tree.topLevelItem(0).child(0).child(1)
+        made.gallery.enter(night)
+
+        made.gallery.go_back()
+        assert made.gallery.folder is None
+
+    def test_back_up_with_nothing_before(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool.child(1))
+        made.gallery._back.clear()
+
+        made.gallery.go_back()
+        assert made.gallery.folder is pool
+
+        # Films has a row of its own at the top
+        made.gallery.go_back()
+        assert made.gallery.folder is None
+
+    def test_forward_again(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        night = pool.child(1)
+        made.gallery.enter(pool)
+        made.gallery.enter(night)
+
+        made.gallery.go_back()
+        made.gallery.go_back()
+        assert made.gallery.folder is None
+        assert made.gallery.can_go_forward
+
+        made.gallery.go_forward()
+        assert made.gallery.folder is pool
+        made.gallery.go_forward()
+        assert made.gallery.folder is night
+        assert not made.gallery.can_go_forward
+
+        # nothing further
+        made.gallery.go_forward()
+        assert made.gallery.folder is night
+
+    def test_forward_forgotten_once_gone_elsewhere(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        made.gallery.go_back()
+
+        made.gallery.enter(pool.child(1))
+
+        assert not made.gallery.can_go_forward
+
+    def test_a_folder_gone_skipped(self, made):
+        films = made.tree.topLevelItem(0)
+        pool = films.child(0)
+        made.gallery.enter(pool)
+        made.gallery.go_back()
+        films.removeChild(pool)
+
+        made.gallery.go_forward()
+
+        assert made.gallery.folder is None
+
+    @pytest.mark.parametrize(
+        ("button", "after"), [(Qt.BackButton, None), (Qt.ForwardButton, "pool")]
+    )
+    def test_the_mouse_buttons(self, made, button, after):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        if button == Qt.ForwardButton:
+            made.gallery.go_back()
+        _settle()
+
+        grid = made.gallery.grids[0]
+        press = QMouseEvent(
+            QEvent.MouseButtonPress,
+            QPoint(5, 5),
+            button,
+            button,
+            Qt.NoModifier,
+        )
+        QApplication.sendEvent(grid.viewport(), press)
+
+        assert made.gallery.folder is (pool if after else None)
+
+    def test_the_mouse_buttons_only_while_shown(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        made.gallery.hide()
+
+        grid = made.gallery.grids[0]
+        press = QMouseEvent(
+            QEvent.MouseButtonPress,
+            QPoint(5, 5),
+            Qt.BackButton,
+            Qt.BackButton,
+            Qt.NoModifier,
+        )
+        QApplication.sendEvent(grid.viewport(), press)
+
+        assert made.gallery.folder is pool
 
     def test_back_where_the_top_was_scrolled_to(self, made, monkeypatch):
         bar = made.gallery.scroll.verticalScrollBar()
