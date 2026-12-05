@@ -10,11 +10,14 @@ def scenario(d):
     from gridplayer.dialogs.favourites import ManageFavouritesDialog
     from gridplayer.models.cover_sources import CoverSource, CoverSources
     from gridplayer.models.favourites import Favourites, FavouriteVideo
+    from gridplayer.params.static import FavouritesView
     from gridplayer.settings import Settings
     from gridplayer.utils import covers
 
     clip = d.media.clips[0]
     Settings().set("favourites", Favourites([FavouriteVideo(name="Clip", path=clip)]))
+    # the list's preview, by the mouse; the covers' is in their pane
+    Settings().set("favourites/view", FavouritesView.LIST)
 
     # a cover kept for it, as one found before; tall, as a cover is
     Settings().set(

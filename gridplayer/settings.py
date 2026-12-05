@@ -39,6 +39,7 @@ from gridplayer.params.static import (
     ColorScheme,
     DropAction,
     FavouritesSort,
+    FavouritesView,
     GridMode,
     HWCropBorderOffset,
     ListEndAction,
@@ -287,6 +288,13 @@ _default_settings = {
     "favourites": Favourites(),
     # how the menu and Manage Favourites show them, not how they are kept
     "favourites/sort": FavouritesSort.ADDED_DESC,
+    # how Manage Favourites shows them, as it was left
+    "favourites/view": FavouritesView.COVERS,
+    # how big Manage Favourites was left, and its pane; 0 for as big as
+    # shows the covers
+    "favourites/window_width": 0,
+    "favourites/window_height": 0,
+    "favourites/pane_width": 0,
     # the folder a favourite was last saved into, for the next to be offered
     # it again; the top for none yet
     # playlists imported into the favourites opened too, as Open Playlist
@@ -295,6 +303,10 @@ _default_settings = {
     # how big a video is shown moving in Manage Favourites, its longest side
     # in pixels; its cover beside it as tall
     "favourites/preview_size": 480,
+    # how big each cover is shown in Manage Favourites' cover view, in
+    # pixels, the whole of it fitted in; set there
+    "favourites/cover_width": 321,
+    "favourites/cover_height": 214,
     # Export Loops, as it was last asked: see utils.loop_export
     "export/loop_fade_s": 0.5,
     "export/loop_order": LoopOrder.TIMELINE,

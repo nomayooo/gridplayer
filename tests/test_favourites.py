@@ -28,7 +28,7 @@ from gridplayer.models.favourites import (
     latest_added,
     videos_in,
 )
-from gridplayer.params.static import FavouritesSort
+from gridplayer.params.static import FavouritesSort, FavouritesView
 from gridplayer.player.managers import favourites as manager_module
 from gridplayer.player.managers.add_videos import AddVideosManager, favourite_as_video
 from gridplayer.player.managers.favourites import FavouritesManager
@@ -49,7 +49,11 @@ def undated(monkeypatch):
     for module in (manager_module, dialogs):
         monkeypatch.setattr(module, "added_now", lambda: None)
 
-    values = {"favourites/sort": FavouritesSort.OWN}
+    # shown as the list, unless a test asks for the covers
+    values = {
+        "favourites/sort": FavouritesSort.OWN,
+        "favourites/view": FavouritesView.LIST,
+    }
     monkeypatch.setattr(
         dialogs,
         "Settings",

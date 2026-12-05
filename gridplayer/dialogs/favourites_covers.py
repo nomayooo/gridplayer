@@ -5,7 +5,7 @@ covers looked for, for the videos picked or for all those without one
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QIcon, QImageReader, QPixmap
+from PyQt5.QtGui import QIcon, QImage, QImageReader, QPixmap
 
 from gridplayer.utils import covers
 from gridplayer.utils.qt import count_txt, translate
@@ -148,6 +148,31 @@ class FavouriteCovers(QObject):
         else:
             tree_item.setToolTip(column, "")
 
+    def is_kept_key(self, key: str) -> bool:
+        return covers.is_kept(key)
+
+    def read_cover(
+        self, key: str, box: QSize, is_filling: bool = False
+    ) -> QImage | None:
+        """The cover kept under a key, read no bigger than needed to fit in
+        the box, as it is shaped, or to fill it (is_filling); None for one
+        that cannot be read."""
+
+        reader = QImageReader(str(covers.covers_dir() / key))
+        reader.setDecideFormatFromContent(True)
+
+        size = reader.size()
+        if size.isValid() and size.width() > 0 and size.height() > 0:
+            fit = size.scaled(
+                box, Qt.KeepAspectRatioByExpanding if is_filling else Qt.KeepAspectRatio
+            )
+            if fit.width() < size.width():
+                reader.setScaledSize(fit)
+
+        image = reader.read()
+
+        return None if image.isNull() else image
+
     def kept_picture(self, tree_item) -> QPixmap | None:
         """Its cover kept, whole; None for one with none."""
 
@@ -222,6 +247,12 @@ class FavouriteCovers(QObject):
                 names[key] = Path(tree_item.data(0, self._favourite_role).path).stem
 
         return names
+
+    @property
+    def found_now(self) -> set[str]:
+        """Those found in this round."""
+
+        return set(self._found_now)
 
     @property
     def is_looking(self) -> bool:
