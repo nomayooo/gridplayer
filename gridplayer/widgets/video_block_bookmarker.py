@@ -64,6 +64,10 @@ class Bookmarker(VideoBlockPart):
         # Remove Last Bookmark to take back the last of them still there
         self._added: dict[str, list[int]] = {}
 
+        # the time of the one last skipped to, by the file: for Remove
+        # Bookmark Skipped To to take it away
+        self._skipped_to: dict[str, int] = {}
+
     def replace(self, bookmarks):
         """Put these in place of the file's bookmarks, in order and one to a
         place; every cell they are shared with marks them too."""
@@ -212,6 +216,21 @@ class Bookmarker(VideoBlockPart):
             translate("Bookmarks", "No bookmark added to take back")
         )
 
+    @only_initialized
+    @only_seekable
+    def remove_skipped_to(self):
+        """Take away the bookmark last skipped to, by Next or Previous, the
+        list or a marker, if it is still there; once only."""
+
+        time_ms = self._skipped_to.pop(file_key(self._block.video_params.uri), None)
+        times = [bookmark.time_ms for bookmark in self._block.bookmarks]
+
+        if time_ms in times:
+            self.remove(times.index(time_ms))
+            return
+
+        self._block.info_change.emit(translate("Bookmarks", "No bookmark skipped to"))
+
     def remove_at_time(self, time_ms: int):
         """The one at this time gone, without asking: a row's delete button
         in the bookmarks' list over the video."""
@@ -279,7 +298,10 @@ class Bookmarker(VideoBlockPart):
         return True
 
     def _seek(self, index: int):
-        self._block.seek(self._block.bookmarks[index].time_ms)
+        time_ms = self._block.bookmarks[index].time_ms
+
+        self._block.seek(time_ms)
+        self._skipped_to[file_key(self._block.video_params.uri)] = time_ms
 
         self._block.info_change.emit(self.name(index))
 

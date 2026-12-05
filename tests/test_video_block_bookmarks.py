@@ -1314,6 +1314,67 @@ class TestTakingTheLastBack:
         assert block.notices[-1] == "No bookmark added to take back"
 
 
+class TestTakingAwayTheOneSkippedTo:
+    """Remove Bookmark Skipped To: the one last gone to, by Next or
+    Previous or from the list, wherever the video has played on to since;
+    once, and none gone to, none taken."""
+
+    def test_the_one_next_went_to(self, block):
+        block.seek(15000)
+        block.bookmarker.next()
+        block.seek(33000)
+
+        block.bookmarker.remove_skipped_to()
+
+        assert 30000 not in _times(block)
+        assert len(_times(block)) == len(BOOKMARKS) - 1
+        assert block.notices[-1] == "Bookmark removed"
+
+    def test_the_one_previous_went_to(self, block):
+        block.seek(35000)
+        block.bookmarker.previous()
+
+        block.bookmarker.remove_skipped_to()
+
+        assert 30000 not in _times(block)
+
+    def test_the_one_gone_to_from_the_list(self, block):
+        block.bookmarker.seek(0)
+
+        block.bookmarker.remove_skipped_to()
+
+        assert BOOKMARKS[0].time_ms not in _times(block)
+
+    def test_only_the_last_and_only_once(self, block):
+        block.bookmarker.seek(0)
+        block.bookmarker.seek(1)
+        before = _times(block)
+
+        block.bookmarker.remove_skipped_to()
+        block.bookmarker.remove_skipped_to()
+
+        assert _times(block) == [t for t in before if t != BOOKMARKS[1].time_ms]
+        assert block.notices[-1] == "No bookmark skipped to"
+
+    def test_none_skipped_to_none_taken(self, block):
+        before = _times(block)
+
+        block.bookmarker.remove_skipped_to()
+
+        assert _times(block) == before
+        assert block.notices[-1] == "No bookmark skipped to"
+
+    def test_one_removed_meanwhile_leaves_the_rest(self, block):
+        block.bookmarker.seek(0)
+        block.bookmarker.remove_at_time(BOOKMARKS[0].time_ms)
+        before = _times(block)
+
+        block.bookmarker.remove_skipped_to()
+
+        assert _times(block) == before
+        assert block.notices[-1] == "No bookmark skipped to"
+
+
 class TestDeletedFromTheList:
     def test_the_one_at_its_time_gone_without_asking(self, block, mocker):
         asked = mocker.patch("gridplayer.dialogs.messagebox.QCustomMessageBox.question")

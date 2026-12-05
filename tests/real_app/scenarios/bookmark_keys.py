@@ -1,6 +1,6 @@
 """Bookmarks on their own keys, as the viewer presses them: M marks where the
-video is, Alt+. and Alt+, go to the next and the one before, round again;
-and Bookmarks in the video's menu itself, not in Playback."""
+video is, Alt+. and Alt+, go to the next and the one before, round again,
+Ctrl+Shift+M takes away the one last gone to; and Bookmarks in the video's menu itself, not in Playback."""
 
 
 def _press(d, key, modifiers=None):
@@ -51,6 +51,11 @@ def scenario(d):
 
     _press(d, Qt.Key_Comma, Qt.AltModifier)
     d.wait_until(lambda: abs(a.time - times[2]) < 400, "Alt+, round to the last")
+
+    _at(d, a, 17_000, "played on to 17s")
+    _press(d, Qt.Key_M, Qt.ControlModifier | Qt.ShiftModifier)
+    left = [b.time_ms for b in a.bookmarks]
+    d.check("Ctrl+Shift+M takes the one skipped to", left == times[:2], left)
 
     # offscreen, the clipboard has nothing at all until something is put on
     # it, which Add - Clipboard asks of it as the Add menu is made

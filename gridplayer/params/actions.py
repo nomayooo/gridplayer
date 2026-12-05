@@ -319,6 +319,13 @@ ACTIONS = MappingProxyType(
             "func": ("active", "bookmarker.remove_last_added"),
             "show_if": "is_active_has_bookmarks",
         },
+        "Remove Bookmark Skipped To": {
+            "title": translate("Actions", "Remove Bookmark Skipped To"),
+            "icon": "bookmark-remove",
+            "key": "Ctrl+Shift+M",
+            "func": ("active", "bookmarker.remove_skipped_to"),
+            "show_if": "is_active_has_bookmarks",
+        },
         "Previous Bookmark": {
             "title": translate("Actions", "Previous Bookmark"),
             "key": "Alt+,",
