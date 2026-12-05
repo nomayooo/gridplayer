@@ -103,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Open the right-click menu at once, however many favourites there are, instead of after a delay that grew with them ([#74](https://github.com/nomayooo/gridplayer/pull/74))
 - Show videos with non-square pixels (e.g. DVB channels) in their real shape ([a1cc5e0](https://github.com/vzhd1701/gridplayer/commit/a1cc5e0202e9759ee148a2f7c950588bee7a91b4)), ([60366a5](https://github.com/vzhd1701/gridplayer/commit/60366a5e6c515286e02b75bee5d5c2ff448d41f2)), ([28a63fa](https://github.com/vzhd1701/gridplayer/commit/28a63fab8af8eb6a49a60439f1a05dd372cb1899))
 - Avoid crash on mute with VLC PipeWire audio output ([b371603](https://github.com/vzhd1701/gridplayer/commit/b371603a335847972e465965bf122302c15d579f))
 - Let previous/next file work while the video is still loading ([7bceaff](https://github.com/vzhd1701/gridplayer/commit/7bceaff9a1acacd927377cc2ac088dabe4c17b2e))
