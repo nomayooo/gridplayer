@@ -1,13 +1,14 @@
 """Manage Favourites' covers: a column saying which videos have one, and
 covers looked for, for the videos picked or for all those without one
-(utils.covers)."""
+(utils.covers). A video with none has a frame of it taken, as its cover,
+if the settings say so (utils.frame_covers)."""
 
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QIcon, QImage, QImageReader, QPixmap
 
-from gridplayer.utils import covers
+from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.qt import count_txt, translate
 
 # what a video's cover is kept under, None for one that has none (its file
@@ -46,6 +47,8 @@ class FavouriteCovers(QObject):
 
     # the count of those looked for, or of those left, has changed
     progressed = pyqtSignal()
+    # frames have come, by their keys
+    framed = pyqtSignal(set)
 
     def __init__(self, tree, column: int, favourite_role: int, parent=None):
         super().__init__(parent)
@@ -55,6 +58,7 @@ class FavouriteCovers(QObject):
         self._favourite_role = favourite_role
 
         self.rule = covers.rule_from_settings()
+        self.is_framing = frame_covers.is_on()
 
         # those this window looks for, and how each went
         self._looked_for: list[str] = []
@@ -66,6 +70,10 @@ class FavouriteCovers(QObject):
         self._own: set[str] = set()
 
         self._fetcher = None
+
+        # the frames being taken for this window
+        self._framing: set[str] = set()
+        self._frame_fetcher = None
 
     @property
     def is_set(self) -> bool:
@@ -101,9 +109,36 @@ class FavouriteCovers(QObject):
 
         return covers.cover_key(self.rule, path.stem)
 
+    def frame_key_of(self, tree_item) -> str | None:
+        """What a frame of it is kept under; None for a folder, or with
+        frames not wanted."""
+
+        video = tree_item.data(0, self._favourite_role)
+
+        if video is None or not self.is_framing:
+            return None
+
+        return frame_covers.frame_key(Path(video.path))
+
+    def shown_key(self, tree_item) -> str | None:
+        """What the picture shown for it is kept under: its own cover, else
+        a frame of it; None for one with neither."""
+
+        key = self.key_of(tree_item, is_any=True)
+
+        if key is not None and covers.is_kept(key):
+            return key
+
+        frame = self.frame_key_of(tree_item)
+
+        if frame is not None and covers.is_kept(frame):
+            return frame
+
+        return None
+
     def show(self, tree_item) -> None:
         """Its cell said as it is now: one outside the pattern said only
-        once it has a cover or has been looked for."""
+        once it has a cover or a frame, or has been looked for."""
 
         key = self.key_of(tree_item, is_any=True)
         tree_item.setData(0, ITEM_COVER_KEY, key)
@@ -111,11 +146,16 @@ class FavouriteCovers(QObject):
         column = self._column
 
         is_kept = key is not None and covers.is_kept(key)
-        is_said = key is not None and (
-            is_kept
-            or key in self._looking
-            or key in self._not_found
-            or self.key_of(tree_item) is not None
+        frame = None if is_kept else self.frame_key_of(tree_item)
+        is_framed = frame is not None and covers.is_kept(frame)
+        is_said = is_framed or (
+            key is not None
+            and (
+                is_kept
+                or key in self._looking
+                or key in self._not_found
+                or self.key_of(tree_item) is not None
+            )
         )
 
         if not is_said:
@@ -128,19 +168,25 @@ class FavouriteCovers(QObject):
             text = translate("Favourites", "Looking...")
         elif key in self._not_found and is_kept:
             text = translate("Favourites", "None found, kept the one before")
+        elif key in self._not_found and is_framed:
+            text = translate("Favourites", "None found, random frame")
         elif key in self._not_found:
             text = translate("Favourites", "None found")
         elif is_kept:
             text = translate("Favourites", "Found")
+        elif is_framed:
+            text = translate("Favourites", "Random frame")
         else:
             text = translate("Favourites", "No cover")
 
-        tree_item.setText(column, text)
-        tree_item.setIcon(column, _cover_icon(key) if is_kept else QIcon())
+        shown = key if is_kept else frame if is_framed else None
 
-        if is_kept:
+        tree_item.setText(column, text)
+        tree_item.setIcon(column, _cover_icon(shown) if shown else QIcon())
+
+        if shown:
             # a rich tooltip, the picture read off its file
-            path = (covers.covers_dir() / key).as_posix()
+            path = (covers.covers_dir() / shown).as_posix()
             tree_item.setToolTip(
                 column,
                 f'<img src="{path}" height="{TOOLTIP_COVER_HEIGHT}">',
@@ -174,11 +220,12 @@ class FavouriteCovers(QObject):
         return None if image.isNull() else image
 
     def kept_picture(self, tree_item) -> QPixmap | None:
-        """Its cover kept, whole; None for one with none."""
+        """Its cover kept, or the frame kept of it, whole; None for one
+        with neither."""
 
-        key = self.key_of(tree_item, is_any=True)
+        key = self.shown_key(tree_item)
 
-        if key is None or not covers.is_kept(key):
+        if key is None:
             return None
 
         picture = QPixmap()
@@ -205,6 +252,85 @@ class FavouriteCovers(QObject):
         walk(self._tree.invisibleRootItem())
 
         return found
+
+    # frames
+
+    def make_frames(self, tree_items=None, is_again: bool = False) -> None:
+        """A frame taken of each of these, and of those within the folders
+        among them (of all, with none given), that has no cover of its own:
+        of those with no frame kept either, unless again, when each is
+        taken anew, from another point."""
+
+        if not self.is_framing:
+            return
+
+        videos = self._videos() if tree_items is None else self._within(tree_items)
+        fetcher = self._connected_frame_fetcher()
+        asked = set()
+
+        for tree_item in videos:
+            frame = self.frame_key_of(tree_item)
+            key = self.key_of(tree_item, is_any=True)
+
+            if frame is None or frame in asked:
+                continue
+            if key is not None and covers.is_kept(key):
+                continue
+            if not is_again and covers.is_kept(frame):
+                continue
+
+            asked.add(frame)
+            self._framing.add(frame)
+            path = Path(tree_item.data(0, self._favourite_role).path)
+            fetcher.frame(path, is_again=is_again)
+
+    def can_make_frames(self, tree_items) -> bool:
+        """Any among these, or in the folders among them, that a frame can
+        be taken of: frames wanted, and no cover of its own."""
+
+        if not self.is_framing:
+            return False
+
+        for tree_item in self._within(tree_items):
+            key = self.key_of(tree_item, is_any=True)
+            if key is None or not covers.is_kept(key):
+                return True
+
+        return False
+
+    def _within(self, tree_items) -> list:
+        found = []
+
+        def add(tree_item):
+            if tree_item.data(0, self._favourite_role) is None:
+                for index in range(tree_item.childCount()):
+                    add(tree_item.child(index))
+            elif tree_item not in found:
+                found.append(tree_item)
+
+        for tree_item in tree_items:
+            add(tree_item)
+
+        return found
+
+    def _connected_frame_fetcher(self):
+        if self._frame_fetcher is None:
+            self._frame_fetcher = frame_covers.fetcher()
+            self._frame_fetcher.found.connect(self._on_frame)
+
+        return self._frame_fetcher
+
+    def _on_frame(self, key: str, _image) -> None:
+        if key not in self._framing:
+            return
+
+        self._framing.discard(key)
+
+        for tree_item in self._videos():
+            if self.frame_key_of(tree_item) == key:
+                self.show(tree_item)
+
+        self.framed.emit({key})
 
     # those to look for
 
@@ -357,6 +483,11 @@ class FavouriteCovers(QObject):
         if self._fetcher is not None:
             self._fetcher.searched.disconnect(self._on_searched)
             self._fetcher = None
+
+        if self._frame_fetcher is not None:
+            self._frame_fetcher.found.disconnect(self._on_frame)
+            self._frame_fetcher = None
+            self._framing = set()
 
     def _connected_fetcher(self):
         if self._fetcher is None:

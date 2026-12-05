@@ -213,6 +213,17 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
             " whole path has to match.",
         ),
     ),
+    CheckboxField(
+        settings_key="covers/random_frame",
+        label=translate("SettingsDialog", "Use a random frame when there is no cover"),
+        tooltip=translate(
+            "SettingsDialog",
+            "A video with no cover of its own is shown with a frame taken from"
+            " a random point between 10% and 90% of the way in, kept so that it"
+            " is the same each time. A cover found later is shown instead. Needs"
+            " ffmpeg, fetched on Windows the first time it is needed.",
+        ),
+    ),
     CoverSourcesField(settings_key="covers/sources"),
     CoverNameRemovalsField(settings_key="covers/name_removals"),
     CheckboxField(

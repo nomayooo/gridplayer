@@ -323,8 +323,10 @@ def keep_cover(key: str, data: bytes) -> None:
     folder = covers_dir()
 
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / key).write_bytes(data)
+        path = folder / key
+        # a frame cover's key has its folder in it (utils.frame_covers)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     except OSError as e:
         _log.warning(f"Cover not kept: {e}")
 

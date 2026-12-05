@@ -1302,6 +1302,12 @@ ACTIONS = MappingProxyType(
             "func": ("active", "screenshot.take"),
             "show_if": "is_active_has_video",
         },
+        "New Random Frame": {
+            "title": translate("Actions", "New Random Cover Frame"),
+            "icon": "screenshot",
+            "func": ("active", "cover.new_frame"),
+            "show_if": "is_active_frame_cover",
+        },
         "Seek Others (Percent)": {
             "title": translate("Actions", "Sync By Percent"),
             "icon": "seek-sync-percent",

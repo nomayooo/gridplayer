@@ -120,6 +120,9 @@ _default_settings = {
     # text taken out of the file's name before it is searched for; the
     # cover is kept under the name as it is, whatever is taken out
     "covers/name_removals": CoverNameRemovals([]),
+    # a video with no cover given one taken from a random point of it
+    # (see utils.frame_covers)
+    "covers/random_frame": True,
     # a video's cover shown small in a corner while it is paused, once the
     # whole cover has gone; its height a share of the cell's, in percent
     "covers/paused_thumbnail": True,

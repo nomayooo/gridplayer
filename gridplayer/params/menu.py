@@ -227,6 +227,7 @@ SECTIONS = MappingProxyType(
                     "Deinterlace Mode - Phosphor",
                     "Deinterlace Mode - Film NTSC (IVTC)",
                 ),
+                "New Random Frame",
                 "---",
                 "Take Screenshot",
             ),

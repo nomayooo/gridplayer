@@ -305,6 +305,7 @@ PAGES = (
             Section(
                 translate("SettingsDialog", "Videos"),
                 "covers/path_pattern",
+                "covers/random_frame",
             ),
             Section(
                 translate("SettingsDialog", "Sites, tried from the top"),

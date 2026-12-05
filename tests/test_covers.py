@@ -23,6 +23,7 @@ from gridplayer.utils.covers import (
     is_matching,
     search_url_for,
 )
+from gridplayer.widgets import video_block_cover
 from tests.test_video_block_bookmarks import make_block  # noqa: F401 (fixture)
 
 RULE = CoverRule(
@@ -425,7 +426,9 @@ class TestSaidMeanwhile:
         assert looking.overlay.cover_note is None
         assert looking.cover.is_shown
 
-    def test_not_found_said_for_a_while(self, looking, fetcher):
+    def test_not_found_said_for_a_while(self, looking, fetcher, monkeypatch):
+        # with frames wanted, a frame is taken instead (test_frame_covers)
+        monkeypatch.setattr(video_block_cover.CoverControl, "is_frame_wanted", False)
         looking.overlay.hide()
 
         fetcher.answer(None)
