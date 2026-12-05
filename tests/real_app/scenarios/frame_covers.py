@@ -1,9 +1,9 @@
 """Frame covers: a video with no cover of its own, opened paused from Manage
-Favourites, shows a frame taken from a random point of it, by ffmpeg,
-between 10% and 90% of the way in, until it is first played; the frame
-kept, and shown again, not taken again, when it is opened once more; small
-in a corner when paused after; and another taken in its place by New
-Random Cover Frame."""
+Favourites, has no frame taken by itself; New Random Cover Frame takes one,
+from a random point of it, by ffmpeg, between 10% and 90% of the way in,
+shown until it is first played; asked again, another in its place; small
+in a corner when paused after; and the one kept shown at once, not taken
+again, when it is opened once more."""
 
 SETTINGS = {
     # none looked for on a site: every video is one with no cover
@@ -25,6 +25,10 @@ def scenario(d):
         [FavouriteVideo(name="Feature", path=feature)], [], is_paused=True
     )
     a = d.wait_for_cell("feature.mkv")
+    d.wait_until(lambda: a.is_playable, "loaded")
+    d.check("none taken by itself", not a.cover.is_shown and not kept.is_file())
+
+    d.act(a, "New Random Frame")
     d.wait_until(lambda: a.cover.is_shown, "a frame shown as its cover", timeout=30)
     d.check("no longer said", a.overlay.cover_note is None, a.overlay.cover_note)
     d.check("kept", kept.is_file(), str(kept))
@@ -34,7 +38,6 @@ def scenario(d):
     picture = covers.kept_cover(key)
     d.check("a picture", picture is not None and len(picture) > 1000)
 
-    d.wait_until(lambda: a.is_playable, "loaded")
     d.check("paused", a.video_params.is_paused)
 
     # another, from another point, in its place

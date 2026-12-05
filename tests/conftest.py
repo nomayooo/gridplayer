@@ -328,6 +328,7 @@ class FakeFrameFetcher(QObject):
     def __init__(self):
         super().__init__()
         self.asked = []
+        self.cancelled = []
 
     def frame(self, path, is_again=False):
         from gridplayer.utils.frame_covers import frame_key
@@ -339,6 +340,14 @@ class FakeFrameFetcher(QObject):
         from gridplayer.utils.frame_covers import frame_key
 
         return any(frame_key(path) == key for path, _ in self.asked)
+
+    def cancel(self, key):
+        from gridplayer.utils.frame_covers import frame_key
+
+        waiting = [asked for asked in self.asked if frame_key(asked[0]) == key]
+        self.asked = [asked for asked in self.asked if asked not in waiting]
+        self.cancelled.append(key)
+        return bool(waiting)
 
     def answer(self, path, image):
         from gridplayer.utils.frame_covers import frame_key

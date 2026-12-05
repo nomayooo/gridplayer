@@ -220,7 +220,9 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
             "SettingsDialog",
             "A video with no cover of its own is shown with a frame taken from"
             " a random point between 10% and 90% of the way in, kept so that it"
-            " is the same each time. A cover found later is shown instead. Needs"
+            " is the same each time. Frames are taken, as covers are looked for,"
+            " by Find Covers in Manage Favourites, or for one video by New"
+            " Random Cover Frame. A cover found later is shown instead. Needs"
             " ffmpeg, fetched on Windows the first time it is needed.",
         ),
     ),

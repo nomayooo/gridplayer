@@ -23,6 +23,14 @@ from tests.test_favourites import (
 BIRTHDAY = Path("/mnt/a/Birthday")
 
 
+@pytest.fixture(autouse=True)
+def no_frames(monkeypatch):
+    """Covers alone: frames taken by Find Covers too, with them wanted, in
+    test_frame_covers."""
+
+    monkeypatch.setattr(frame_covers, "is_on", lambda: False)
+
+
 def _favourites():
     """emma, kept; a folder of zoe and of a file elsewhere; and emma again,
     in another folder."""
@@ -123,8 +131,6 @@ class TestTheColumn:
 
     def test_hidden_with_covers_not_set_up(self, monkeypatch, fetcher):
         monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
-        # with frames wanted, shown for them (test_frame_covers)
-        monkeypatch.setattr(frame_covers, "is_on", lambda: False)
         dialog = ManageFavouritesDialog(_favourites())
 
         assert dialog.tree.isColumnHidden(COLUMN_COVER)

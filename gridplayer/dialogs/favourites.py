@@ -1003,29 +1003,7 @@ class ManageFavouritesDialog(QDialog):
         layout.addLayout(cover_actions)
         layout.addWidget(buttons)
 
-        if not self.covers.has_sources:
-            self.tree.setColumnHidden(COLUMN_COVER, not self.covers.is_framing)
-            no_sites = translate(
-                "Favourites", "Add a site to look on in Settings first, under Covers."
-            )
-            self.find_cover_button.setToolTip(no_sites)
-            self.find_missing_button.setToolTip(no_sites)
-        elif not self.covers.is_set:
-            self.find_missing_button.setToolTip(
-                translate(
-                    "Favourites",
-                    "Set which videos have covers in Settings first, under"
-                    " Covers. Find Covers for Selected looks for any video.",
-                )
-            )
-        else:
-            self.find_cover_button.setToolTip(
-                translate(
-                    "Favourites",
-                    "Looks for the covers of the videos selected, and of those"
-                    " in the folders selected, whatever their paths.",
-                )
-            )
+        self._set_cover_tooltips()
 
         self.tree.itemSelectionChanged.connect(self._update_buttons)
         self.tree.itemSelectionChanged.connect(self._selection_changed)
@@ -1039,7 +1017,6 @@ class ManageFavouritesDialog(QDialog):
         self._fill(self.tree.invisibleRootItem(), favourites.root)
         self.tree.expandAll()
         self.covers.show_all()
-        self.covers.make_frames()
         self._update_buttons()
 
         # one moved, made or removed: the folders dated again, and placed
@@ -1641,26 +1618,97 @@ class ManageFavouritesDialog(QDialog):
 
     def _update_cover_buttons(self):
         self.find_cover_button.setEnabled(
-            bool(self.covers.keys_of(self.tree.selectedItems(), is_any=True))
+            self.covers.can_find(self.tree.selectedItems())
         )
-        self.find_missing_button.setEnabled(
-            self.covers.is_set and bool(self.covers.missing_keys())
-        )
+        self.find_missing_button.setEnabled(self.covers.can_find())
         self.new_frame_button.setEnabled(
             self.covers.can_make_frames(self.tree.selectedItems())
         )
 
+    def _set_cover_tooltips(self):
+        covers = self.covers
+        then_frames = (
+            " "
+            + translate(
+                "Favourites",
+                "Then takes a frame from a random point of each left without"
+                " a cover, unless it has one kept.",
+            )
+            if covers.is_framing
+            else ""
+        )
+
+        if not covers.has_sources:
+            self.tree.setColumnHidden(COLUMN_COVER, not covers.is_framing)
+
+            if covers.is_framing:
+                self.find_cover_button.setToolTip(
+                    translate(
+                        "Favourites",
+                        "Takes a frame from a random point of each video"
+                        " selected, and of those in the folders selected, that"
+                        " has neither a cover nor a frame kept. Add a site in"
+                        " Settings, under Covers, to look for covers first.",
+                    )
+                )
+                self.find_missing_button.setToolTip(
+                    translate(
+                        "Favourites",
+                        "Takes a frame from a random point of each video that"
+                        " has neither a cover nor a frame kept. Add a site in"
+                        " Settings, under Covers, to look for covers first.",
+                    )
+                )
+                return
+
+            no_sites = translate(
+                "Favourites", "Add a site to look on in Settings first, under Covers."
+            )
+            self.find_cover_button.setToolTip(no_sites)
+            self.find_missing_button.setToolTip(no_sites)
+            return
+
+        self.find_cover_button.setToolTip(
+            translate(
+                "Favourites",
+                "Looks for the covers of the videos selected, and of those"
+                " in the folders selected, whatever their paths.",
+            )
+            + then_frames
+        )
+
+        if not covers.is_set:
+            self.find_missing_button.setToolTip(
+                translate(
+                    "Favourites",
+                    "Set which videos have covers in Settings first, under"
+                    " Covers. Find Covers for Selected looks for any video.",
+                )
+                + then_frames
+            )
+        elif covers.is_framing:
+            self.find_missing_button.setToolTip(
+                translate(
+                    "Favourites",
+                    "Looks for the covers missing of the videos whose paths"
+                    " match the pattern set in Settings.",
+                )
+                + then_frames
+            )
+
     def find_selected_covers(self):
         """Looked for anew for the videos picked, and those in the folders
         picked, whatever their paths: a cover kept replaced by the one
-        found, still had where none is."""
+        found, still had where none is; then, if frames are wanted, a
+        frame taken of each left with neither a cover nor a frame."""
 
-        self.covers.look_for(
-            self.covers.keys_of(self.tree.selectedItems(), is_any=True)
-        )
+        self.covers.find(self.tree.selectedItems())
 
     def find_missing_covers(self):
-        self.covers.look_for(self.covers.missing_keys())
+        """Those the pattern takes without a cover looked for; then, if
+        frames are wanted, a frame taken of each video left with neither."""
+
+        self.covers.find()
 
     def new_selected_frames(self):
         """Another frame taken for each video picked, and those in the
