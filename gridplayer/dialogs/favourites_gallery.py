@@ -8,8 +8,18 @@ again as it changes, and what is picked here picked there, for the dialog's
 buttons to work on (dialogs.favourites)."""
 
 import math
+from typing import NamedTuple
 
-from PyQt5.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
 from PyQt5.QtGui import (
     QColor,
     QFont,
@@ -197,8 +207,15 @@ FOLDER_BACK = QColor("#e8a93a")
 FOLDER_FRONT = QColor("#fbd165")
 FOLDER_FRONT_TOP = QColor("#ffe48f")
 FOLDER_EDGE = QColor("#f4f6f8")
-# nowhere kept to go back or forward to
-_NOWHERE = object()
+
+
+class _Place(NamedTuple):
+    """Where it was, to go back or forward to: the folder (None for the
+    top) and how far down it was scrolled."""
+
+    folder: object
+    scrolled: int
+
 
 # how many of the covers within it a folder's tile shows
 FOLDER_PEEKS = 4
@@ -545,6 +562,15 @@ class FavouritesGallery(QWidget):
 
         self._layout.addStretch(1)
 
+        # shown now, not once the events waiting are seen to, for the
+        # scroll bar to reach as far as they do at once
+        for index in range(self._layout.count()):
+            widget = self._layout.itemAt(index).widget()
+            if widget is not None and not widget.testAttribute(
+                Qt.WA_WState_ExplicitShowHide
+            ):
+                widget.show()
+
         self._tile = self._fitting_tile()
         for grid in self._rows:
             grid.lay_out(self._tile, self.across)
@@ -620,7 +646,7 @@ class FavouritesGallery(QWidget):
         if folder_item is self._folder:
             return
 
-        self._back.append(self._folder)
+        self._back.append(self._here())
         self._forward.clear()
         self._show_folder(folder_item)
 
@@ -630,23 +656,23 @@ class FavouritesGallery(QWidget):
 
         place = self._kept_place(self._back)
 
-        if place is _NOWHERE:
+        if place is None:
             self._up_without_history()
             return
 
-        self._forward.append(self._folder)
-        self._show_folder(place)
+        self._forward.append(self._here())
+        self._show_folder(place.folder, place.scrolled)
 
     def go_forward(self) -> None:
         """Forward again to where it was gone back from."""
 
         place = self._kept_place(self._forward)
 
-        if place is _NOWHERE:
+        if place is None:
             return
 
-        self._back.append(self._folder)
-        self._show_folder(place)
+        self._back.append(self._here())
+        self._show_folder(place.folder, place.scrolled)
 
     @property
     def can_go_back(self) -> bool:
@@ -656,28 +682,46 @@ class FavouritesGallery(QWidget):
     def can_go_forward(self) -> bool:
         return bool(self._forward)
 
-    def _kept_place(self, places: list):
-        """The last of them still in the tree, those gone forgotten;
-        _NOWHERE where there is none."""
+    def _here(self) -> "_Place":
+        return _Place(self._folder, self.scroll.verticalScrollBar().value())
+
+    def _kept_place(self, places: list) -> "_Place | None":
+        """The last of them still in the tree, those gone forgotten."""
 
         while places:
             place = places.pop()
-            if place is None or self._is_in_tree(place):
-                if place is not self._folder:
+            if place.folder is None or self._is_in_tree(place.folder):
+                if place.folder is not self._folder:
                     return place
-        return _NOWHERE
+        return None
 
-    def _show_folder(self, folder_item) -> None:
+    def _show_folder(self, folder_item, scrolled: int | None = None) -> None:
+        """Shown, scrolled to where it was, as a browser goes back to where
+        a page was scrolled to; a folder new to it from its start."""
+
         if self._folder is None and folder_item is not None:
             # where the top was scrolled to, to come back to
             self._top_scrolled = self.scroll.verticalScrollBar().value()
 
+        if scrolled is None:
+            scrolled = self._top_scrolled if folder_item is None else 0
+
         self._folder = folder_item
         self.rebuild()
-        self.scroll.verticalScrollBar().setValue(
-            self._top_scrolled if folder_item is None else 0
-        )
+        self._scroll_to(scrolled)
         self.entered.emit(folder_item)
+
+    def _scroll_to(self, value: int) -> None:
+        """Scrolled there once the rows just made are laid out: until then
+        the scroll bar reaches only as far as the rows before did."""
+
+        self._content.layout().activate()
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(value)
+
+        if bar.value() != value:
+            QTimer.singleShot(0, lambda: bar.setValue(value))
 
     def go_up(self) -> None:
         """Out to the folder it is in; out to the top from a folder in one
@@ -690,7 +734,7 @@ class FavouritesGallery(QWidget):
 
     def _up_without_history(self) -> None:
         if self._folder is not None:
-            self._forward.append(self._folder)
+            self._forward.append(self._here())
             self._show_folder(self._parent_shown(self._folder))
 
     @staticmethod

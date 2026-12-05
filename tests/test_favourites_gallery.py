@@ -417,6 +417,67 @@ class TestFolders:
         made.gallery.go_up()
         assert set_to[-1] == 37
 
+    def test_back_and_forward_where_each_was_scrolled_to(self, made, monkeypatch):
+        bar = made.gallery.scroll.verticalScrollBar()
+        at = {"value": 0}
+        monkeypatch.setattr(bar, "value", lambda: at["value"])
+        monkeypatch.setattr(bar, "setValue", lambda value: at.update(value=value))
+        pool = made.tree.topLevelItem(0).child(0)
+
+        at["value"] = 37
+        made.gallery.enter(pool)
+        assert at["value"] == 0
+        at["value"] = 120
+        made.gallery.enter(pool.child(1))
+        assert at["value"] == 0
+        at["value"] = 55
+
+        made.gallery.go_back()
+        assert made.gallery.folder is pool
+        assert at["value"] == 120
+
+        made.gallery.go_back()
+        assert at["value"] == 37
+
+        made.gallery.go_forward()
+        assert at["value"] == 120
+        made.gallery.go_forward()
+        assert at["value"] == 55
+
+    def test_scrolled_back_further_than_the_rows_before_reached(self, values, films):
+        many = [_video(f"More {n}", path=films["sea"]) for n in range(40)]
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name="Films",
+                        items=[
+                            FavouriteFolder(
+                                name="Pool", items=[_video("Deep", path=films["deep"])]
+                            ),
+                            *many,
+                        ],
+                    )
+                ]
+            )
+        )
+        made.show()
+        _settle()
+        bar = made.gallery.scroll.verticalScrollBar()
+        far = bar.maximum()
+        assert far > 0
+        bar.setValue(far)
+
+        # a short folder: the bar reaches less far there
+        made.gallery.enter(made.tree.topLevelItem(0).child(0))
+        _settle()
+        assert bar.maximum() < far
+
+        made.gallery.go_back()
+
+        assert bar.value() == far
+        made.reject()
+
     def test_no_back_at_the_top(self, made):
         assert made.gallery.back_button is None
 
