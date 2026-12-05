@@ -45,6 +45,7 @@ from PyQt5.QtWidgets import (
 
 from gridplayer.dialogs.favourites_covers import FavouriteCovers
 from gridplayer.dialogs.favourites_gallery import (
+    COVER_SIZE_BY,
     GRID_COLUMNS,
     PANE_WIDTH,
     TILE_SIZE,
@@ -733,8 +734,8 @@ class ManageFavouritesDialog(QDialog):
     those the pattern takes without one. Found, a cover is kept, as one
     found as a video opens is, and shown on the video opened paused.
 
-    Shown as covers, by default, a grid of them for each folder (so many
-    across, set there), the one picked shown moving in a pane
+    Shown as covers, by default, a grid of them for each folder (as big as
+    set there, as many across as fit), the one picked shown moving in a pane
     beside them; or as the list, a tree of
     them all (View, kept for the next time). The tree is what is kept
     either way: the covers are a view of it, and what is picked among them
@@ -878,29 +879,36 @@ class ManageFavouritesDialog(QDialog):
 
         view_label = QLabel(translate("Favourites", "View:"), self)
 
-        # how many covers across each folder shows
-        self.columns_box = QSpinBox(self)
-        self.columns_box.setRange(1, 12)
-        self.columns_box.setValue(
-            Settings().get("favourites/grid_columns") or GRID_COLUMNS
+        # how big each cover is shown, as many across as there is room for
+        self.cover_width_box = QSpinBox(self)
+        self.cover_width_box.setRange(80, 1200)
+        self.cover_width_box.setValue(
+            Settings().get("favourites/cover_width") or TILE_SIZE.width()
         )
-        self.columns_box.setToolTip(
-            translate(
-                "Favourites",
-                "How many covers across; fewer where the window is too narrow",
-            )
+        self.cover_width_box.setToolTip(
+            translate("Favourites", "How wide each cover is shown, in pixels")
         )
-        self.columns_label = QLabel(translate("Favourites", "Columns:"), self)
-        self.columns_label.setBuddy(self.columns_box)
+        self.cover_height_box = QSpinBox(self)
+        self.cover_height_box.setRange(60, 1200)
+        self.cover_height_box.setValue(
+            Settings().get("favourites/cover_height") or TILE_SIZE.height()
+        )
+        self.cover_height_box.setToolTip(
+            translate("Favourites", "How tall each cover is shown, in pixels")
+        )
+        self.cover_size_label = QLabel(translate("Favourites", "Cover size:"), self)
+        self.cover_size_label.setBuddy(self.cover_width_box)
+        self.cover_by_label = QLabel(COVER_SIZE_BY, self)
 
-        self.gallery.set_cover_size(
-            QSize(
-                Settings().get("favourites/cover_width") or TILE_SIZE.width(),
-                Settings().get("favourites/cover_height") or TILE_SIZE.height(),
-            )
-        )
-        self.gallery.set_columns(self.columns_box.value())
-        self.columns_box.valueChanged.connect(self._columns_picked)
+        self.gallery.set_cover_size(self._picked_cover_size())
+
+        # drawn again once the boxes have stopped turning, not at each step
+        self._cover_size_timer = QTimer(self)
+        self._cover_size_timer.setSingleShot(True)
+        self._cover_size_timer.setInterval(250)
+        self._cover_size_timer.timeout.connect(self._cover_size_picked)
+        self.cover_width_box.valueChanged.connect(self._cover_size_timer.start)
+        self.cover_height_box.valueChanged.connect(self._cover_size_timer.start)
 
         self.view = None
         self._is_gallery_due = False
@@ -941,8 +949,10 @@ class ManageFavouritesDialog(QDialog):
         views_bar.addWidget(self.covers_view_button)
         views_bar.addWidget(self.list_view_button)
         views_bar.addSpacing(16)
-        views_bar.addWidget(self.columns_label)
-        views_bar.addWidget(self.columns_box)
+        views_bar.addWidget(self.cover_size_label)
+        views_bar.addWidget(self.cover_width_box)
+        views_bar.addWidget(self.cover_by_label)
+        views_bar.addWidget(self.cover_height_box)
         views_bar.addStretch(1)
 
         layout = QVBoxLayout(self)
@@ -1010,7 +1020,7 @@ class ManageFavouritesDialog(QDialog):
 
     def _open_big_enough(self):
         """As big as it was left, its pane too; or, the first time, as big
-        as shows the covers so many across and two rows of them; as far
+        as shows four covers across and two rows of them; as far
         as the screen has room."""
 
         width = Settings().get("favourites/window_width") or 0
@@ -1018,7 +1028,7 @@ class ManageFavouritesDialog(QDialog):
         pane = Settings().get("favourites/pane_width") or PANE_WIDTH
 
         if width <= 0 or height <= 0:
-            gallery_width = self.gallery.width_for(self.columns_box.value())
+            gallery_width = self.gallery.width_for(GRID_COLUMNS)
             width = gallery_width + PANE_WIDTH + self.covers_view.handleWidth() + 24
             tile = self.gallery.tile_size
             height = 2 * (tile.height() + TILE_SPACE.height()) + 260
@@ -1059,7 +1069,12 @@ class ManageFavouritesDialog(QDialog):
         self.view = view
 
         is_covers = view == FavouritesView.COVERS
-        for widget in (self.columns_label, self.columns_box):
+        for widget in (
+            self.cover_size_label,
+            self.cover_width_box,
+            self.cover_by_label,
+            self.cover_height_box,
+        ):
             widget.setVisible(is_covers)
         self.covers_view_button.setChecked(is_covers)
         self.list_view_button.setChecked(not is_covers)
@@ -1076,9 +1091,14 @@ class ManageFavouritesDialog(QDialog):
                 self.tree.scrollToItem(current)
             self.tree.setFocus()
 
-    def _columns_picked(self, columns: int):
-        Settings().set("favourites/grid_columns", columns)
-        self.gallery.set_columns(columns)
+    def _picked_cover_size(self) -> QSize:
+        return QSize(self.cover_width_box.value(), self.cover_height_box.value())
+
+    def _cover_size_picked(self):
+        size = self._picked_cover_size()
+        Settings().set("favourites/cover_width", size.width())
+        Settings().set("favourites/cover_height", size.height())
+        self.gallery.set_cover_size(size)
 
     @property
     def is_covers_view(self) -> bool:

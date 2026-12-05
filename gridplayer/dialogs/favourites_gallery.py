@@ -36,7 +36,8 @@ TILE_SIZE = QSize(321, 214)
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
 
-# how many covers across a folder shows, unless set otherwise
+# how many covers across Manage Favourites opens with room for, the first
+# time
 GRID_COLUMNS = 4
 
 # what a video without a cover is shown as, a tile of its name
@@ -51,6 +52,9 @@ FOLDER_SEPARATOR = " \u203a "
 
 # how wide the pane is, to begin with
 PANE_WIDTH = 360
+
+# between a cover's width and height, where they are set
+COVER_SIZE_BY = "\u00d7"
 
 
 def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QPixmap:
@@ -172,7 +176,6 @@ class FavouritesGallery(QWidget):
 
         self._is_showing = False
 
-        self.columns = GRID_COLUMNS
         self._tile = QSize(TILE_SIZE)
         self._cover_size = QSize(TILE_SIZE)
 
@@ -206,12 +209,6 @@ class FavouritesGallery(QWidget):
     def tile_size(self) -> QSize:
         return QSize(self._tile)
 
-    def set_columns(self, columns: int) -> None:
-        """So many covers across."""
-
-        self.columns = max(1, columns)
-        self.lay_out()
-
     def set_cover_size(self, size: QSize) -> None:
         """Each cover shown so big."""
 
@@ -236,12 +233,11 @@ class FavouritesGallery(QWidget):
 
     @property
     def across(self) -> int:
-        """As many covers across as are set, or as fit
-        where the width has no room for so many."""
+        """As many covers across as the width has room for."""
 
         fitting = self._room() // (self._cover_size.width() + TILE_SPACE.width())
 
-        return max(1, min(self.columns, fitting))
+        return max(1, fitting)
 
     def width_for(self, columns: int) -> int:
         """How wide the gallery needs to be for columns of covers."""

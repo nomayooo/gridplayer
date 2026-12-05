@@ -309,31 +309,6 @@ GENERAL_FIELDS: tuple[SettingField, ...] = (
         ),
     ),
     SpinField(
-        settings_key="favourites/cover_width",
-        label=translate("SettingsDialog", "Cover width"),
-        minimum=80,
-        maximum=1200,
-        suffix=translate("SettingsDialog", "(px)"),
-        tooltip=translate(
-            "SettingsDialog",
-            "How wide each cover is shown in Manage Favourites; the whole"
-            " cover is fitted in, and fewer go across where the window is"
-            " too narrow.",
-        ),
-    ),
-    SpinField(
-        settings_key="favourites/cover_height",
-        label=translate("SettingsDialog", "Cover height"),
-        minimum=60,
-        maximum=1200,
-        suffix=translate("SettingsDialog", "(px)"),
-        tooltip=translate(
-            "SettingsDialog",
-            "How tall each cover is shown in Manage Favourites; the whole"
-            " cover is fitted in.",
-        ),
-    ),
-    SpinField(
         settings_key="player/loop_mark_width",
         label=translate("SettingsDialog", "A-B loop marker width"),
         minimum=1,

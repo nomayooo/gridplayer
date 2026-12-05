@@ -290,8 +290,6 @@ _default_settings = {
     "favourites/sort": FavouritesSort.ADDED_DESC,
     # how Manage Favourites shows them, as it was left
     "favourites/view": FavouritesView.COVERS,
-    # how many covers across a folder shows there
-    "favourites/grid_columns": 4,
     # how big Manage Favourites was left, and its pane; 0 for as big as
     # shows the covers
     "favourites/window_width": 0,
@@ -306,7 +304,7 @@ _default_settings = {
     # in pixels; its cover beside it as tall
     "favourites/preview_size": 480,
     # how big each cover is shown in Manage Favourites' cover view, in
-    # pixels, the whole of it fitted in
+    # pixels, the whole of it fitted in; set there
     "favourites/cover_width": 321,
     "favourites/cover_height": 214,
     # Export Loops, as it was last asked: see utils.loop_export

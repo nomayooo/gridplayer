@@ -453,9 +453,18 @@ class TestFitted:
 
 
 class TestTheGrid:
-    """So many covers across, each 321 by 214, fewer where the width has
-    no room for them; every row of a folder shown, only the gallery
-    scrolled."""
+    """Each cover as big as set at the top, 321 by 214 to begin with, as
+    many across as the width has room for; every row of a folder shown,
+    only the gallery scrolled."""
+
+    @staticmethod
+    def _size_picked(dialog, width, height):
+        from PyQt5.QtTest import QTest
+
+        dialog.cover_width_box.setValue(width)
+        dialog.cover_height_box.setValue(height)
+        QTest.qWait(dialog._cover_size_timer.interval() + 100)
+        _settle()
 
     @pytest.fixture
     def many(self, values, rule, films, previewer):  # noqa: F811
@@ -477,7 +486,6 @@ class TestTheGrid:
         made.show()
         made.resize(1900, 900)
         made.covers_view.setSizes([1900 - 360, 360])
-        made.gallery.set_columns(4)
         _settle()
         made.gallery.lay_out()
         yield made
@@ -492,10 +500,11 @@ class TestTheGrid:
         assert 4 * grid.gridSize().width() <= room
         assert 5 * grid.gridSize().width() > room - 40
 
-    def test_no_more_across_than_set(self, many):
-        many.columns_box.setValue(2)
-        _settle()
+    def test_bigger_fewer_across(self, many):
+        self._size_picked(many, 600, 400)
         lots = many.gallery.grids[0]
+
+        assert many.gallery.tile_size == QSize(600, 400)
 
         tops = {lots.visualItemRect(lots.item(i)).top() for i in range(lots.count())}
         lefts = {lots.visualItemRect(lots.item(i)).left() for i in range(lots.count())}
@@ -505,7 +514,7 @@ class TestTheGrid:
         assert len(tops) == 6
         assert lots.height() == 6 * lots.gridSize().height() + 2 * lots.frameWidth()
 
-    def test_as_many_across_as_set(self, many):
+    def test_as_many_across_as_fit(self, many):
         _settle()
         lots = many.gallery.grids[0]
 
@@ -527,20 +536,18 @@ class TestTheGrid:
     def test_321_by_214(self, many):
         assert many.gallery.tile_size == QSize(321, 214)
 
-        many.gallery.set_columns(1)
-
-        assert many.gallery.tile_size == QSize(321, 214)
-
     def test_fewer_across_where_narrow(self, many):
-        many.gallery.set_columns(12)
+        many.covers_view.setSizes([800, 1100])
+        _settle()
+        many.gallery.lay_out()
 
-        assert 1 <= many.gallery.across < 12
+        assert 1 <= many.gallery.across < 4
         grid = many.gallery.grids[0]
         assert many.gallery.across * grid.gridSize().width() <= (
             many.gallery.scroll.viewport().width()
         )
 
-    def test_opens_big_enough_for_the_columns(self, values, rule, films, previewer):  # noqa: F811
+    def test_opens_big_enough_for_four_across(self, values, rule, films, previewer):  # noqa: F811
         from PyQt5.QtWidgets import QApplication
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
@@ -640,24 +647,43 @@ class TestTheGrid:
         assert few.height() == few.gridSize().height() + 2 * few.frameWidth()
 
     def test_set_and_kept(self, many, values):
-        many.columns_box.setValue(6)
+        self._size_picked(many, 250, 150)
 
-        assert values["favourites/grid_columns"] == 6
-        assert many.gallery.columns == 6
+        assert (
+            values["favourites/cover_width"],
+            values["favourites/cover_height"],
+        ) == (
+            250,
+            150,
+        )
+        assert many.gallery.tile_size == QSize(250, 150)
+        assert many.gallery.grids[0].item(0).icon().availableSizes() == [
+            QSize(250, 150)
+        ]
+
+    def test_drawn_again_only_once_stopped(self, many):
+        many.cover_width_box.setValue(300)
+
+        assert many.gallery.tile_size == QSize(321, 214)
+        assert many._cover_size_timer.isActive()
 
     def test_as_left(self, values, rule, films, previewer):  # noqa: F811
-        values["favourites/grid_columns"] = 7
+        values["favourites/cover_width"] = 250
+        values["favourites/cover_height"] = 150
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
 
-        assert made.columns_box.value() == 7
-        assert made.gallery.columns == 7
+        assert made.cover_width_box.value() == 250
+        assert made.cover_height_box.value() == 150
+        assert made.gallery.tile_size == QSize(250, 150)
 
     def test_only_with_the_covers(self, many):
         many.show_view(FavouritesView.LIST)
 
-        assert not many.columns_box.isVisible()
+        assert not many.cover_width_box.isVisible()
+        assert not many.cover_height_box.isVisible()
 
         many.show_view(FavouritesView.COVERS)
 
-        assert many.columns_box.isVisible()
+        assert many.cover_width_box.isVisible()
+        assert many.cover_height_box.isVisible()
