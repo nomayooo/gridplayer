@@ -3,10 +3,12 @@ import sys
 import time
 import traceback
 from contextlib import suppress
+from pathlib import Path
 from threading import Thread
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
+from PyQt5.QtCore import QObject, pyqtSignal
 from PyQt5.QtWidgets import QApplication
 from requests.cookies import RequestsCookieJar
 
@@ -315,6 +317,46 @@ def local_login(_no_real_cookies, monkeypatch):
     )
 
     return values
+
+
+class FakeFrameFetcher(QObject):
+    """Frame covers asked for, none taken: no ffmpeg run by a test that
+    does not mean to. Answered when told to (answer)."""
+
+    found = pyqtSignal(str, object)
+
+    def __init__(self):
+        super().__init__()
+        self.asked = []
+
+    def frame(self, path, is_again=False):
+        from gridplayer.utils.frame_covers import frame_key
+
+        self.asked.append((Path(path), is_again))
+        return frame_key(path)
+
+    def is_asked(self, key):
+        from gridplayer.utils.frame_covers import frame_key
+
+        return any(frame_key(path) == key for path, _ in self.asked)
+
+    def answer(self, path, image):
+        from gridplayer.utils.frame_covers import frame_key
+
+        self.asked = [asked for asked in self.asked if asked[0] != Path(path)]
+        self.found.emit(frame_key(path), image)
+
+
+@pytest.fixture(autouse=True)
+def frame_fetcher(monkeypatch):
+    """Away from ffmpeg: frame covers asked of a stand-in."""
+
+    from gridplayer.utils import frame_covers
+
+    fake = FakeFrameFetcher()
+    monkeypatch.setattr(frame_covers, "fetcher", lambda: fake)
+
+    return fake
 
 
 @pytest.fixture(autouse=True)

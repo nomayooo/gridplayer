@@ -1,7 +1,11 @@
 """A video block's cover: a picture over the video, opened paused from
 Favourites or a playlist, until it is first played (see utils.covers);
 and after, small in a corner of the cell while it is paused, as the
-settings say."""
+settings say.
+
+A video with no cover of its own has a frame of it instead, taken at a
+random point and kept (see utils.frame_covers), if the settings say so:
+one whose cover is looked for and not found, and one not looked for."""
 
 from pathlib import Path
 
@@ -9,7 +13,7 @@ from PyQt5.QtGui import QImage
 
 from gridplayer.params.static import VideoInitialState
 from gridplayer.settings import Settings
-from gridplayer.utils import covers
+from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.qt import translate
 from gridplayer.widgets.video_block_guards import VideoBlockPart
 
@@ -22,6 +26,13 @@ class CoverControl(VideoBlockPart):
         self._key: str | None = None
         self._is_listening = False
 
+        # the frame waited for, by its key, whether it is to be the cover
+        # over the video, and whether it is one asked for anew
+        self._frame_key: str | None = None
+        self._is_frame_cover = False
+        self._is_new_frame = False
+        self._is_listening_frames = False
+
         # the cover shown small while paused, read once a video, by its key
         self._thumbnail_key: str | None = None
         self._thumbnail: QImage | None = None
@@ -30,12 +41,29 @@ class CoverControl(VideoBlockPart):
     def is_shown(self) -> bool:
         return self._block.overlay.has_cover
 
+    @property
+    def has_own_cover(self) -> bool:
+        """A cover of its own kept, found on a site, shown in place of a
+        frame."""
+
+        uri = self._uri()
+
+        return uri is not None and covers.is_kept(
+            covers.cover_key(covers.rule_from_settings(), uri.stem)
+        )
+
+    @property
+    def is_frame_wanted(self) -> bool:
+        return bool(Settings().get("covers/random_frame"))
+
     def video_set(self):
         """The video put in the cell: its cover looked up, if it is to have
         one, and shown as it comes; said to be looked for meanwhile, unless
-        it was kept, and said not to be found, if it is not."""
+        it was kept, and said not to be found, if it is not. With none to
+        look for, or none found, a frame of it instead."""
 
         self._forget_thumbnail()
+        self._forget_frame()
 
         params = self._block.video_params
 
@@ -43,9 +71,9 @@ class CoverControl(VideoBlockPart):
             self._let_go()
             return
 
-        uri = params.uri
+        uri = self._uri()
 
-        if not isinstance(uri, Path):
+        if uri is None:
             self._let_go()
             return
 
@@ -55,9 +83,13 @@ class CoverControl(VideoBlockPart):
 
         # one outside the pattern shown a cover all the same if one was
         # found for it (Manage Favourites' Find Covers for Selected), but
-        # not looked for
+        # not looked for: a frame of it, if it is to have one
         if not is_kept and not (rule.is_set and covers.is_matching(uri, rule.pattern)):
             self._let_go()
+
+            if self.is_frame_wanted:
+                self._ask_frame(uri, is_cover=True)
+
             return
 
         fetcher = covers.fetcher()
@@ -83,7 +115,25 @@ class CoverControl(VideoBlockPart):
         if params is not None:
             params.is_cover_wanted = None
 
+        self._is_frame_cover = False
         self._let_go()
+
+    def new_frame(self):
+        """Another frame taken, from another random point, and kept in place
+        of the one before: shown where that one was."""
+
+        uri = self._uri()
+
+        if uri is None:
+            return
+
+        self._block.overlay.show_cover_note(
+            translate("Covers", "Taking a new frame..."), is_lasting=True
+        )
+
+        self._ask_frame(
+            uri, is_cover=self._is_frame_cover and self.is_shown, is_again=True
+        )
 
     @property
     def is_thumbnail_shown(self) -> bool:
@@ -124,13 +174,31 @@ class CoverControl(VideoBlockPart):
         self._forget_thumbnail()
         self.playback_changed()
 
-    def _thumbnail_image(self) -> QImage | None:
-        uri = self._block.video_params.uri
+    def _uri(self) -> Path | None:
+        params = self._block.video_params
 
-        if not isinstance(uri, Path):
+        if params is None or not isinstance(params.uri, Path):
+            return None
+
+        return params.uri
+
+    def _thumbnail_image(self) -> QImage | None:
+        """Its own cover, kept; else the frame kept of it, if frames are
+        wanted. None taken for it here: one is had once it has been shown
+        as the cover, or in Manage Favourites."""
+
+        uri = self._uri()
+
+        if uri is None:
             return None
 
         key = covers.cover_key(covers.rule_from_settings(), uri.stem)
+
+        if not covers.is_kept(key) and self.is_frame_wanted:
+            frame_key = frame_covers.frame_key(uri)
+
+            if covers.is_kept(frame_key):
+                key = frame_key
 
         if key != self._thumbnail_key:
             data = covers.kept_cover(key)
@@ -150,10 +218,15 @@ class CoverControl(VideoBlockPart):
     def cleanup(self):
         self._let_go()
         self._forget_thumbnail()
+        self._forget_frame()
 
         if self._is_listening:
             covers.fetcher().found.disconnect(self._on_found)
             self._is_listening = False
+
+        if self._is_listening_frames:
+            frame_covers.fetcher().found.disconnect(self._on_frame)
+            self._is_listening_frames = False
 
     def _on_found(self, key: str, image):
         if key != self._key:
@@ -165,11 +238,71 @@ class CoverControl(VideoBlockPart):
             return
 
         if image is None:
+            uri = self._uri()
+
+            if self.is_frame_wanted and uri is not None:
+                self._key = None
+                self._ask_frame(uri, is_cover=True)
+                return
+
             self._block.overlay.show_cover_note(translate("Covers", "No cover found"))
             return
 
         self._block.overlay.clear_cover_note()
         self._block.overlay.set_cover(image)
+
+    def _ask_frame(self, uri: Path, is_cover: bool, is_again: bool = False):
+        fetcher = frame_covers.fetcher()
+
+        if not self._is_listening_frames:
+            fetcher.found.connect(self._on_frame)
+            self._is_listening_frames = True
+
+        self._frame_key = frame_covers.frame_key(uri)
+        self._is_frame_cover = is_cover
+        self._is_new_frame = is_again
+
+        if is_cover and not is_again and not covers.is_kept(self._frame_key):
+            self._block.overlay.show_cover_note(
+                translate("Covers", "Taking a frame for the cover..."),
+                is_lasting=True,
+            )
+
+        fetcher.frame(uri, is_again=is_again)
+
+    def _on_frame(self, key: str, image):
+        if key != self._frame_key:
+            return
+
+        is_new = self._is_new_frame
+        self._is_new_frame = False
+
+        params = self._block.video_params
+        is_cover = (
+            self._is_frame_cover and params is not None and bool(params.is_cover_wanted)
+        )
+
+        overlay = self._block.overlay
+
+        if image is None:
+            if is_cover or is_new:
+                overlay.show_cover_note(translate("Covers", "No frame could be taken"))
+            return
+
+        if is_cover:
+            overlay.clear_cover_note()
+            overlay.set_cover(image)
+        elif is_new:
+            overlay.show_cover_note(translate("Covers", "New frame kept"))
+
+        # read again, the one before it replaced
+        self._forget_thumbnail()
+        self.playback_changed()
+
+    def _forget_frame(self):
+        self._frame_key = None
+        self._is_frame_cover = False
+        self._is_new_frame = False
 
     def _let_go(self):
         self._key = None

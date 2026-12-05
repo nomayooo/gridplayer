@@ -909,15 +909,13 @@ class FavouritesGallery(QWidget):
         return found
 
     def _peeks_of(self, folder_item) -> tuple:
-        """The covers kept of the videos its tile shows, None for those
-        without one."""
+        """The covers kept of the videos its tile shows, or the frames kept
+        of them, None for those with neither."""
 
-        kept = []
-        for video_item in self._within(folder_item):
-            key = self._covers.key_of(video_item, is_any=True)
-            is_kept = key is not None and self._covers.is_kept_key(key)
-            kept.append(key if is_kept else None)
-        return tuple(kept)
+        return tuple(
+            self._covers.shown_key(video_item)
+            for video_item in self._within(folder_item)
+        )
 
     def _draw_folder(self, tile: QListWidgetItem, folder_item) -> None:
         peeks = self._peeks_of(folder_item)
@@ -951,8 +949,7 @@ class FavouritesGallery(QWidget):
             self.opened.emit(tree_item)
 
     def _draw(self, tile: QListWidgetItem, video_item) -> None:
-        key = self._covers.key_of(video_item, is_any=True)
-        kept = key if key is not None and self._covers.is_kept_key(key) else None
+        kept = self._covers.shown_key(video_item)
         name = video_item.text(0).strip()
 
         size = QSize(self._tile)
@@ -987,20 +984,21 @@ class FavouritesGallery(QWidget):
                 key: picture
                 for key, picture in self._pictures.items()
                 if key[0] not in found
+                and not (key[0] == "folder" and found.intersection(key[1]))
             }
 
         is_any_looking = False
 
         for folder_item in self._shown_folders():
-            if self._peeks_of(folder_item) != self._folder_drawn_with.get(
-                id(folder_item)
+            peeks = self._peeks_of(folder_item)
+            if peeks != self._folder_drawn_with.get(id(folder_item)) or (
+                found and found.intersection(peeks)
             ):
                 self._draw_folder(self._folder_tiles[id(folder_item)][1], folder_item)
 
         for video_item in self._videos():
             _row, tile = self._tiles[id(video_item)]
-            key = self._covers.key_of(video_item, is_any=True)
-            kept = key if key is not None and self._covers.is_kept_key(key) else None
+            kept = self._covers.shown_key(video_item)
             is_looking = self._covers.is_looking_for(video_item)
             is_any_looking = is_any_looking or is_looking
 

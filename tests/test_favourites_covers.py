@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import QApplication
 
 from gridplayer.dialogs.favourites import COLUMN_COVER, ManageFavouritesDialog
 from gridplayer.models.favourites import FavouriteFolder, Favourites
-from gridplayer.utils import covers
+from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.covers import CoverFetcher, CoverRule, cover_key, look_for_cover
 from tests.test_covers import RULE, _Client, _png
 from tests.test_favourites import (
@@ -123,6 +123,8 @@ class TestTheColumn:
 
     def test_hidden_with_covers_not_set_up(self, monkeypatch, fetcher):
         monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
+        # with frames wanted, shown for them (test_frame_covers)
+        monkeypatch.setattr(frame_covers, "is_on", lambda: False)
         dialog = ManageFavouritesDialog(_favourites())
 
         assert dialog.tree.isColumnHidden(COLUMN_COVER)

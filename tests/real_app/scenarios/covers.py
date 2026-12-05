@@ -8,6 +8,8 @@ not to be found when it is not, with the mouse elsewhere too."""
 
 SETTINGS = {
     "covers/path_pattern": "folder",
+    # one with no cover found is said to have none (frame_covers takes one)
+    "covers/random_frame": False,
 }
 
 

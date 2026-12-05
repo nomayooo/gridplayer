@@ -850,6 +850,7 @@ class ManageFavouritesDialog(QDialog):
 
         self.covers = FavouriteCovers(self.tree, COLUMN_COVER, ITEM_FAVOURITE, self)
         self.covers.progressed.connect(self._covers_progressed)
+        self.covers.framed.connect(self._frames_came)
 
         self.find_cover_button = QPushButton(
             translate("Favourites", "Find Covers for Selected"), self
@@ -860,6 +861,19 @@ class ManageFavouritesDialog(QDialog):
             translate("Favourites", "Find All Missing Covers"), self
         )
         self.find_missing_button.clicked.connect(self.find_missing_covers)
+
+        self.new_frame_button = QPushButton(
+            translate("Favourites", "New Random Frame for Selected"), self
+        )
+        self.new_frame_button.setToolTip(
+            translate(
+                "Favourites",
+                "Takes another frame, from another random point, as the cover"
+                " of the videos selected that have no cover of their own.",
+            )
+        )
+        self.new_frame_button.clicked.connect(self.new_selected_frames)
+        self.new_frame_button.setVisible(self.covers.is_framing)
 
         self.stop_covers_button = QPushButton(translate("Favourites", "Stop"), self)
         self.stop_covers_button.clicked.connect(self.covers.stop)
@@ -965,6 +979,7 @@ class ManageFavouritesDialog(QDialog):
         cover_actions = QHBoxLayout()
         cover_actions.addWidget(self.find_cover_button)
         cover_actions.addWidget(self.find_missing_button)
+        cover_actions.addWidget(self.new_frame_button)
         cover_actions.addWidget(self.covers_spinner)
         cover_actions.addWidget(self.covers_progress)
         cover_actions.addWidget(self.stop_covers_button)
@@ -989,7 +1004,7 @@ class ManageFavouritesDialog(QDialog):
         layout.addWidget(buttons)
 
         if not self.covers.has_sources:
-            self.tree.setColumnHidden(COLUMN_COVER, True)
+            self.tree.setColumnHidden(COLUMN_COVER, not self.covers.is_framing)
             no_sites = translate(
                 "Favourites", "Add a site to look on in Settings first, under Covers."
             )
@@ -1024,6 +1039,7 @@ class ManageFavouritesDialog(QDialog):
         self._fill(self.tree.invisibleRootItem(), favourites.root)
         self.tree.expandAll()
         self.covers.show_all()
+        self.covers.make_frames()
         self._update_buttons()
 
         # one moved, made or removed: the folders dated again, and placed
@@ -1630,6 +1646,9 @@ class ManageFavouritesDialog(QDialog):
         self.find_missing_button.setEnabled(
             self.covers.is_set and bool(self.covers.missing_keys())
         )
+        self.new_frame_button.setEnabled(
+            self.covers.can_make_frames(self.tree.selectedItems())
+        )
 
     def find_selected_covers(self):
         """Looked for anew for the videos picked, and those in the folders
@@ -1642,6 +1661,18 @@ class ManageFavouritesDialog(QDialog):
 
     def find_missing_covers(self):
         self.covers.look_for(self.covers.missing_keys())
+
+    def new_selected_frames(self):
+        """Another frame taken for each video picked, and those in the
+        folders picked, that has no cover of its own."""
+
+        self.covers.make_frames(self.tree.selectedItems(), is_again=True)
+
+    def _frames_came(self, keys: set):
+        if self.is_covers_view:
+            self.gallery.update_covers(keys)
+
+        self._update_cover_buttons()
 
     def _covers_progressed(self):
         if self.is_covers_view:

@@ -147,6 +147,7 @@ class ActiveBlockManager(ManagerBase):
             "is_active_audio_disabled": self.is_active_audio_disabled,
             "is_active_audio_default": self.is_active_audio_default,
             "is_active_local_file": self.is_active_local_file,
+            "is_active_frame_cover": self.is_active_frame_cover,
             "is_active_navigable": self.is_active_navigable,
             "is_active_has_audio": self.is_active_has_audio,
             "is_active_has_video": self.is_active_has_video,
@@ -338,6 +339,17 @@ class ActiveBlockManager(ManagerBase):
             return False
 
         return isinstance(self._ctx.active_block.video_params.uri, Path)
+
+    def is_active_frame_cover(self):
+        """A file that has, or can have, a frame of it for its cover: frames
+        wanted, and no cover of its own."""
+
+        if not self.is_active_local_file():
+            return False
+
+        cover = self._ctx.active_block.cover
+
+        return cover.is_frame_wanted and not cover.has_own_cover
 
     def is_active_navigable(self):
         """Whether the active video has others to go on to: a file of the
