@@ -1,5 +1,6 @@
 """Manage Favourites as covers: a grid for each folder, a video's cover kept
-shown in it, one without a cover by its name; the one the mouse rests on
+shown in it, one without a cover by its name, a folder within a folder
+shown as a folder and gone into with a click; the one the mouse rests on
 shown moving in its tile, its cover back once the mouse has gone; one
 picked, picked for the buttons; the list a click away."""
 
@@ -72,21 +73,36 @@ def scenario(d):
         d.check("the Manage window", isinstance(window, ManageFavouritesDialog))
         d.check("shown as covers", window.views.currentWidget() is window.gallery)
         titles = window.gallery.titles()
+        d.check("a grid for each folder", titles == ["Favourites", "Clips"], titles)
+        clips_names = [
+            window.gallery.grids[1].item(i).text()
+            for i in range(window.gallery.grids[1].count())
+        ]
         d.check(
-            "a grid for each folder",
-            titles == ["Favourites", "Clips", f"Clips{FOLDER_SEPARATOR}Phone"],
-            titles,
+            "the folder in it shown as a folder, first",
+            clips_names[0] == "Phone",
+            clips_names,
         )
         d.shot("covers", window)
 
+        phone = window.gallery.grids[1].item(0)
+        window.gallery.grids[1].itemClicked.emit(phone)
+        d.wait_until(
+            lambda: window.gallery.titles() == [f"Clips{FOLDER_SEPARATOR}Phone"],
+            "gone into it",
+        )
+        d.shot("in_a_folder", window)
+        window.gallery.back_button.click()
+        d.check("out again", window.gallery.titles() == ["Favourites", "Clips"])
+
         clips_row = window.gallery.grids[1]
-        clips_row.setCurrentRow(0)
+        clips_row.setCurrentRow(1)
         d.check("picked for the buttons", window.open_button.isEnabled())
 
         def picture(tile):
             return tile.icon().pixmap(window.gallery.tile_size).toImage()
 
-        tile = clips_row.item(1)
+        tile = clips_row.item(2)
         cover = picture(tile)
         spot = clips_row.visualItemRect(tile).center()
         QCoreApplication.sendEvent(
