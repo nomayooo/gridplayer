@@ -59,6 +59,8 @@ class _WindowSettings:
         self.sync()
         return self.get(key)
 
+    sync_get_shared = sync_get
+
 
 @pytest.fixture
 def disk():
@@ -183,6 +185,7 @@ def stored(monkeypatch):
     settings = SimpleNamespace(
         get=lambda key: values.get(key, default_value(key)),
         sync_get=lambda key: values.get(key, default_value(key)),
+        sync_get_shared=lambda key: values.get(key, default_value(key)),
         set=values.__setitem__,
         sync=lambda: None,
     )

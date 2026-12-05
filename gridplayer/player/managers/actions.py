@@ -143,6 +143,13 @@ class QDynamicAction(QAction):
         # owned by the menu it is shown in, and gone with it; the action's
         # own parent, the window, would keep one for every time it is shown
         generated_menu = CustomMenu(parent=menu if menu is not None else self.parent())
+        # made as it is opened, not with the menu it is in: a folder of
+        # favourites, with all of those within it, made only when it is
+        generated_menu.fill_with(lambda: self._fill_submenu(generated_menu))
+
+        self.setMenu(generated_menu)
+
+    def _fill_submenu(self, generated_menu):
         actions = self.menu_generator(generated_menu)
 
         for a in actions:
@@ -157,8 +164,6 @@ class QDynamicAction(QAction):
                 a.setParent(generated_menu)
 
             generated_menu.addAction(a.to_menu_action(generated_menu))
-
-        self.setMenu(generated_menu)
 
 
 class ActionsManager(ManagerBase):

@@ -70,6 +70,37 @@ class CustomMenu(QMenu):
             self.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
         )
 
+        # what fills it, once, as it is first opened (see fill_with)
+        self._filler = None
+        self.aboutToShow.connect(self.fill)
+
+    def fill_with(self, filler) -> None:
+        """Its items made only as it is first opened, by filler(): a menu
+        never opened, as most submenus of a context menu are not, costs
+        nothing to make. Whether it has any is for whoever adds it to know
+        beforehand, an empty one left out."""
+
+        self._filler = filler
+
+    def fill(self) -> None:
+        """Its items made now, if they are not yet."""
+
+        filler, self._filler = self._filler, None
+
+        if filler is not None:
+            filler()
+
+    def fill_all(self) -> None:
+        """It and every submenu within it filled, as if each were opened: for
+        a menu to be looked through whole, as a test does."""
+
+        self.fill()
+
+        for action in self.actions():
+            submenu = action.menu()
+            if isinstance(submenu, CustomMenu):
+                submenu.fill_all()
+
     def setActiveAction(self, act):
         # QMenu stylesheets make SH_Menu_AllowActiveAndDisabled unreliable, so
         # disabled items stay highlightable/clickable unless we block them here.
