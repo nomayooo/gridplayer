@@ -5,8 +5,9 @@ tree too, for the buttons; and the list a click away."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QCoreApplication, QSize, Qt
-from PyQt5.QtGui import QColor
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt
+from PyQt5.QtGui import QColor, QMouseEvent
+from PyQt5.QtWidgets import QApplication, QLabel
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import ManageFavouritesDialog
@@ -79,17 +80,17 @@ def dialog(values, rule, films, previewer):  # noqa: F811
         Favourites(
             [
                 _video("Emma", path=films["emma"]),
+                FavouriteFolder(name="Party", items=[_video("Zoe", path=films["zoe"])]),
                 FavouriteFolder(
-                    name="Party",
+                    name="Holiday", items=[_video("Sea", path=films["sea"])]
+                ),
+                FavouriteFolder(
+                    name="Trips",
                     items=[
-                        _video("Zoe", path=films["zoe"]),
                         FavouriteFolder(
                             name="Pool", items=[_video("Deep", path=films["deep"])]
                         ),
                     ],
-                ),
-                FavouriteFolder(
-                    name="Holiday", items=[_video("Sea", path=films["sea"])]
                 ),
                 FavouriteFolder(name="Empty", items=[]),
             ]
@@ -130,8 +131,8 @@ class TestTheRows:
         assert dialog.gallery.titles() == [
             "Favourites",
             "Party",
-            f"Party{FOLDER_SEPARATOR}Pool",
             "Holiday",
+            "Trips",
             "Empty",
         ]
 
@@ -139,8 +140,8 @@ class TestTheRows:
         assert [_tile_names(row) for row in dialog.gallery.grids] == [
             ["Emma"],
             ["Zoe"],
-            ["Deep"],
             ["Sea"],
+            ["Pool"],
         ]
 
     def test_a_cover_kept_shown(self, dialog):
@@ -172,13 +173,279 @@ class TestTheRows:
 
         assert made.gallery.titles() == ["Party"]
 
-    def test_none_for_a_folder_of_only_folders(
-        self,
-        values,
-        rule,
-        films,
-        previewer,  # noqa: F811
-    ):
+
+def _folders(values, films):
+    return ManageFavouritesDialog(
+        Favourites(
+            [
+                FavouriteFolder(
+                    name="Films",
+                    items=[
+                        FavouriteFolder(
+                            name="Pool",
+                            items=[
+                                _video("Deep", path=films["deep"]),
+                                FavouriteFolder(
+                                    name="Night",
+                                    items=[_video("Zoe", path=films["zoe"])],
+                                ),
+                            ],
+                        ),
+                        _video("Sea", path=films["sea"]),
+                        FavouriteFolder(name="Empty", items=[]),
+                    ],
+                )
+            ]
+        )
+    )
+
+
+class TestFolders:
+    """A folder in a folder shown as a folder, the covers in it on it; gone
+    into with a click, its videos shown there, and out again."""
+
+    @pytest.fixture
+    def made(self, values, rule, films, previewer):  # noqa: F811
+        made = _folders(values, films)
+        made.show()
+        yield made
+        made.stop_preview()
+        made.reject()
+
+    def test_shown_as_folders_their_videos_not(self, made):
+        assert made.gallery.titles() == ["Films"]
+        # folders first, as a file manager has them
+        assert _tile_names(made.gallery.grids[0]) == ["Pool", "Empty", "Sea"]
+
+    def test_counted(self, made):
+        band = made.gallery.title_of(made.tree.topLevelItem(0)).parent()
+        texts = [label.text() for label in band.findChildren(QLabel)]
+
+        assert "2 folders, 1 video" in texts
+
+    def test_drawn_as_a_folder(self, made):
+        from gridplayer.dialogs.favourites_gallery import FOLDER_FRONT
+
+        pool = made.gallery.grids[0].item(0)
+
+        assert _tile_colour(pool) != TILE_BACKGROUND.name()
+        image = pool.icon().pixmap(TILE_SIZE).toImage()
+        assert image.pixelColor(image.width() // 2, image.height() - 4).name() == (
+            FOLDER_FRONT.name()
+        )
+
+    def test_yellow_as_on_windows(self):
+        from gridplayer.dialogs.favourites_gallery import FOLDER_BACK, FOLDER_FRONT
+
+        for colour in (FOLDER_BACK, FOLDER_FRONT):
+            # warm: much more red and green than blue
+            assert colour.red() > 200
+            assert colour.green() > 150
+            assert colour.blue() < 120
+
+        # the back darker than the front
+        assert FOLDER_BACK.lightness() < FOLDER_FRONT.lightness()
+
+    def test_the_covers_in_it_on_it(self, made, rule):
+        _keep(rule, "deep", "green")
+        made.covers.progressed.emit()
+
+        pool = made.gallery.grids[0].item(0)
+        image = pool.icon().pixmap(TILE_SIZE).toImage()
+        colours = {
+            image.pixelColor(x, y).name()
+            for x in range(0, image.width(), 4)
+            for y in range(0, image.height(), 4)
+        }
+
+        assert QColor("green").name() in colours
+
+    def test_gone_into_with_a_click(self, made):
+        grid = made.gallery.grids[0]
+
+        grid.itemClicked.emit(grid.item(0))
+        _settle()
+
+        assert made.gallery.folder is made.tree.topLevelItem(0).child(0)
+        assert made.gallery.titles() == [f"Films{FOLDER_SEPARATOR}Pool"]
+        assert _tile_names(made.gallery.grids[0]) == ["Night", "Deep"]
+
+    def test_picked_for_the_buttons_going_in(self, made):
+        grid = made.gallery.grids[0]
+
+        grid.setCurrentRow(0)
+        grid.itemClicked.emit(grid.item(0))
+        _settle()
+
+        pool = made.tree.topLevelItem(0).child(0)
+        assert made.tree.selectedItems() == [pool]
+        assert made.gallery.title_of(pool).isChecked()
+
+    def test_and_further_in(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+
+        grid = made.gallery.grids[0]
+        grid.itemClicked.emit(grid.item(0))
+        _settle()
+
+        assert made.gallery.titles() == [
+            FOLDER_SEPARATOR.join(["Films", "Pool", "Night"])
+        ]
+        assert _tile_names(made.gallery.grids[0]) == ["Zoe"]
+
+    def test_back_out(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        made.gallery.enter(pool.child(1))
+
+        made.gallery.back_button.click()
+        assert made.gallery.folder is pool
+
+        made.gallery.back_button.click()
+        assert made.gallery.folder is None
+        assert made.gallery.titles() == ["Films"]
+
+    def test_back_where_it_came_from(self, made):
+        night = made.tree.topLevelItem(0).child(0).child(1)
+        made.gallery.enter(night)
+
+        made.gallery.go_back()
+        assert made.gallery.folder is None
+
+    def test_back_up_with_nothing_before(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool.child(1))
+        made.gallery._back.clear()
+
+        made.gallery.go_back()
+        assert made.gallery.folder is pool
+
+        # Films has a row of its own at the top
+        made.gallery.go_back()
+        assert made.gallery.folder is None
+
+    def test_forward_again(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        night = pool.child(1)
+        made.gallery.enter(pool)
+        made.gallery.enter(night)
+
+        made.gallery.go_back()
+        made.gallery.go_back()
+        assert made.gallery.folder is None
+        assert made.gallery.can_go_forward
+
+        made.gallery.go_forward()
+        assert made.gallery.folder is pool
+        made.gallery.go_forward()
+        assert made.gallery.folder is night
+        assert not made.gallery.can_go_forward
+
+        # nothing further
+        made.gallery.go_forward()
+        assert made.gallery.folder is night
+
+    def test_forward_forgotten_once_gone_elsewhere(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        made.gallery.go_back()
+
+        made.gallery.enter(pool.child(1))
+
+        assert not made.gallery.can_go_forward
+
+    def test_a_folder_gone_skipped(self, made):
+        films = made.tree.topLevelItem(0)
+        pool = films.child(0)
+        made.gallery.enter(pool)
+        made.gallery.go_back()
+        films.removeChild(pool)
+
+        made.gallery.go_forward()
+
+        assert made.gallery.folder is None
+
+    @pytest.mark.parametrize(
+        ("button", "after"), [(Qt.BackButton, None), (Qt.ForwardButton, "pool")]
+    )
+    def test_the_mouse_buttons(self, made, button, after):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        if button == Qt.ForwardButton:
+            made.gallery.go_back()
+        _settle()
+
+        grid = made.gallery.grids[0]
+        press = QMouseEvent(
+            QEvent.MouseButtonPress,
+            QPoint(5, 5),
+            button,
+            button,
+            Qt.NoModifier,
+        )
+        QApplication.sendEvent(grid.viewport(), press)
+
+        assert made.gallery.folder is (pool if after else None)
+
+    def test_the_mouse_buttons_only_while_shown(self, made):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+        made.gallery.hide()
+
+        grid = made.gallery.grids[0]
+        press = QMouseEvent(
+            QEvent.MouseButtonPress,
+            QPoint(5, 5),
+            Qt.BackButton,
+            Qt.BackButton,
+            Qt.NoModifier,
+        )
+        QApplication.sendEvent(grid.viewport(), press)
+
+        assert made.gallery.folder is pool
+
+    def test_back_where_the_top_was_scrolled_to(self, made, monkeypatch):
+        bar = made.gallery.scroll.verticalScrollBar()
+        monkeypatch.setattr(bar, "value", lambda: 37)
+        set_to = []
+        monkeypatch.setattr(bar, "setValue", set_to.append)
+
+        made.gallery.enter(made.tree.topLevelItem(0).child(0))
+        assert set_to[-1] == 0
+
+        made.gallery.go_up()
+        assert set_to[-1] == 37
+
+    def test_back_and_forward_where_each_was_scrolled_to(self, made, monkeypatch):
+        bar = made.gallery.scroll.verticalScrollBar()
+        at = {"value": 0}
+        monkeypatch.setattr(bar, "value", lambda: at["value"])
+        monkeypatch.setattr(bar, "setValue", lambda value: at.update(value=value))
+        pool = made.tree.topLevelItem(0).child(0)
+
+        at["value"] = 37
+        made.gallery.enter(pool)
+        assert at["value"] == 0
+        at["value"] = 120
+        made.gallery.enter(pool.child(1))
+        assert at["value"] == 0
+        at["value"] = 55
+
+        made.gallery.go_back()
+        assert made.gallery.folder is pool
+        assert at["value"] == 120
+
+        made.gallery.go_back()
+        assert at["value"] == 37
+
+        made.gallery.go_forward()
+        assert at["value"] == 120
+        made.gallery.go_forward()
+        assert at["value"] == 55
+
+    def test_scrolled_back_further_than_the_rows_before_reached(self, values, films):
+        many = [_video(f"More {n}", path=films["sea"]) for n in range(40)]
         made = ManageFavouritesDialog(
             Favourites(
                 [
@@ -188,44 +455,93 @@ class TestTheRows:
                             FavouriteFolder(
                                 name="Pool", items=[_video("Deep", path=films["deep"])]
                             ),
-                            FavouriteFolder(name="Empty", items=[]),
+                            *many,
                         ],
                     )
                 ]
             )
         )
+        made.show()
+        _settle()
+        bar = made.gallery.scroll.verticalScrollBar()
+        far = bar.maximum()
+        assert far > 0
+        bar.setValue(far)
 
-        sep = FOLDER_SEPARATOR
-        # Films holds only folders: no heading; an empty one keeps its own
-        assert made.gallery.titles() == [f"Films{sep}Pool", f"Films{sep}Empty"]
+        # a short folder: the bar reaches less far there
+        made.gallery.enter(made.tree.topLevelItem(0).child(0))
+        _settle()
+        assert bar.maximum() < far
 
-    def test_picking_such_a_folder_in_the_list_is_no_trouble(
-        self,
-        values,
-        rule,
-        films,
-        previewer,  # noqa: F811
-    ):
-        made = ManageFavouritesDialog(
-            Favourites(
-                [
-                    FavouriteFolder(
-                        name="Films",
-                        items=[
-                            FavouriteFolder(
-                                name="Pool", items=[_video("Deep", path=films["deep"])]
-                            )
-                        ],
-                    )
-                ]
-            )
-        )
+        made.gallery.go_back()
+
+        assert bar.value() == far
+        made.reject()
+
+    def test_no_back_at_the_top(self, made):
+        assert made.gallery.back_button is None
+
+    def test_a_double_click_on_one_opens_nothing(self, made):
+        asked = []
+        made.open_requested.connect(lambda here, apart: asked.append(here))
+        grid = made.gallery.grids[0]
+
+        grid.itemDoubleClicked.emit(grid.item(0))
+
+        assert asked == []
+
+    def test_not_played_under_the_mouse(self, made, previewer):  # noqa: F811
+        _hover(made, 0, 0)
+
+        assert not made._preview_timer.isActive()
+
+    def test_the_videos_in_it_played(self, made, previewer, films):  # noqa: F811
+        made.gallery.enter(made.tree.topLevelItem(0).child(0))
+        _settle()
+
+        _hover(made, 0, 1)
+        made._preview_timer.timeout.emit()
+
+        assert previewer.played == [films["deep"]]
+
+    def test_back_at_the_top_once_it_is_gone(self, made):
         films_item = made.tree.topLevelItem(0)
+        made.gallery.enter(films_item.child(0))
 
-        made.tree.setCurrentItem(films_item)
-        films_item.setSelected(True)
+        films_item.removeChild(films_item.child(0))
+        _settle()
 
-        assert made.gallery.title_of(films_item) is None
+        assert made.gallery.folder is None
+        assert _tile_names(made.gallery.grids[0]) == ["Empty", "Sea"]
+
+    def test_kept_in_it_as_the_tree_changes(self, made, monkeypatch):
+        pool = made.tree.topLevelItem(0).child(0)
+        made.gallery.enter(pool)
+
+        pool.child(0).setText(0, "Deeper")
+        _settle()
+
+        assert made.gallery.folder is pool
+        assert _tile_names(made.gallery.grids[0]) == ["Night", "Deeper"]
+
+
+class TestTheNames:
+    def test_no_tooltip(self, dialog):
+        assert not dialog.gallery.grids[0].item(0).toolTip()
+
+    def test_bigger_than_the_window_s(self, dialog):
+        grid = dialog.gallery.grids[0]
+
+        assert grid.font().pointSizeF() == pytest.approx(
+            dialog.font().pointSizeF() * 1.2, abs=0.05
+        )
+
+    def test_room_for_them(self, dialog):
+        grid = dialog.gallery.grids[0]
+
+        assert grid.gridSize().height() - grid.iconSize().height() >= (
+            grid.fontMetrics().height()
+        )
 
 
 class TestPicked:
@@ -238,7 +554,7 @@ class TestPicked:
 
     def test_only_one_across_the_rows(self, dialog):
         _pick(dialog, 1)
-        _pick(dialog, 3)
+        _pick(dialog, 2)
 
         assert not dialog.gallery.grids[1].selectedItems()
         assert dialog.tree.selectedItems() == [_tree_item(dialog, 2, 0)]
@@ -269,7 +585,7 @@ class TestPicked:
 
         dialog.show_view(FavouritesView.COVERS)
 
-        assert dialog.gallery.grids[3].selectedItems()
+        assert dialog.gallery.grids[2].selectedItems()
 
 
 def _hover(dialog, row_index, tile_index=0):
@@ -351,7 +667,7 @@ class TestHovered:
     def test_another_stops_the_one_before(self, dialog, previewer, films):  # noqa: F811
         _hover(dialog, 1)
         dialog._preview_timer.timeout.emit()
-        _hover(dialog, 3)
+        _hover(dialog, 2)
         dialog._preview_timer.timeout.emit()
 
         assert previewer.stopped >= 1
@@ -441,7 +757,7 @@ class TestHeadings:
 
 class TestChanged:
     def test_one_removed_gone(self, dialog):
-        _pick(dialog, 3)
+        _pick(dialog, 2)
 
         dialog.remove_selected()
         _settle()
@@ -449,7 +765,7 @@ class TestChanged:
         assert [_tile_names(row) for row in dialog.gallery.grids] == [
             ["Emma"],
             ["Zoe"],
-            ["Deep"],
+            ["Pool"],
         ]
 
     def test_a_folder_made_shown(self, dialog, monkeypatch):
@@ -475,7 +791,7 @@ class TestChanged:
         assert _tile_names(dialog.gallery.grids[1]) == ["Zoe 2"]
 
     def test_moved_into_another_folder(self, dialog):
-        _pick(dialog, 3)
+        _pick(dialog, 2)
 
         dialog.move_into(dialog._moved_ones(), _tree_item(dialog, 1))
         _settle()

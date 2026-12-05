@@ -8,11 +8,31 @@ again as it changes, and what is picked here picked there, for the dialog's
 buttons to work on (dialogs.favourites)."""
 
 import math
+from typing import NamedTuple
 
-from PyQt5.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PyQt5.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt5.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -34,6 +54,9 @@ from gridplayer.utils.qt import count_txt, translate
 TILE_SIZE = QSize(321, 214)
 # room round each, and for its name below it
 TILE_SPACE = QSize(16, 30)
+
+# how much bigger the names under the covers are than the window's own
+NAME_SCALE = 1.2
 
 # how many covers across Manage Favourites opens with room for, the first
 # time
@@ -178,6 +201,106 @@ def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QP
     return picture
 
 
+# a folder's tile: its back and tab, its front, and the edge round the
+# covers shown in it
+FOLDER_BACK = QColor("#e8a93a")
+FOLDER_FRONT = QColor("#fbd165")
+FOLDER_FRONT_TOP = QColor("#ffe48f")
+FOLDER_EDGE = QColor("#f4f6f8")
+
+
+class _Place(NamedTuple):
+    """Where it was, to go back or forward to: the folder (None for the
+    top) and how far down it was scrolled."""
+
+    folder: object
+    scrolled: int
+
+
+# how many of the covers within it a folder's tile shows
+FOLDER_PEEKS = 4
+# each of them turned a little, as photos dropped in
+FOLDER_PEEK_TURNS = (-4, 3, 3, -3)
+
+
+def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
+    """A folder's tile: a folder, the first few covers of the videos in it
+    laid on it, two by two, each in a white edge; a dark one for a video
+    without a cover (None)."""
+
+    picture = QPixmap(size)
+    picture.fill(Qt.transparent)
+
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+
+    width, height = size.width(), size.height()
+    tab_height = max(6, height // 12)
+
+    # the back, its tab at the top left
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(FOLDER_BACK)
+    painter.drawRoundedRect(QRectF(0, tab_height, width, height - tab_height), 6, 6)
+    painter.drawRoundedRect(QRectF(0, 0, width * 0.38, tab_height * 2), 5, 5)
+
+    # the front, a little lower
+    front = QRectF(0, tab_height * 2.2, width, height - tab_height * 2.2)
+    # lit from above, as a Windows folder is
+    shade = QLinearGradient(front.topLeft(), front.bottomLeft())
+    shade.setColorAt(0, FOLDER_FRONT_TOP)
+    shade.setColorAt(0.35, FOLDER_FRONT)
+    shade.setColorAt(1, FOLDER_FRONT)
+    painter.setBrush(shade)
+    painter.drawRoundedRect(front, 6, 6)
+
+    # the covers within it, two by two
+    room = front.adjusted(width * 0.07, height * 0.06, -width * 0.07, -height * 0.06)
+    cell_width, cell_height = room.width() / 2, room.height() / 2
+    peek = QSize(int(cell_width * 0.86), int(cell_height * 0.86))
+
+    for index, image in enumerate(images[:FOLDER_PEEKS]):
+        tile = QPixmap(peek)
+        tile.fill(FOLDER_EDGE)
+        inner = QSize(max(1, peek.width() - 6), max(1, peek.height() - 6))
+
+        tile_painter = QPainter(tile)
+        tile_painter.fillRect(
+            QRect(3, 3, inner.width(), inner.height()), TILE_BACKGROUND
+        )
+        if image is not None and not image.isNull():
+            scaled = image.scaled(inner, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            tile_painter.drawImage(
+                3 + (inner.width() - scaled.width()) // 2,
+                3 + (inner.height() - scaled.height()) // 2,
+                scaled,
+            )
+        tile_painter.end()
+
+        column, row = index % 2, index // 2
+        centre_x = room.left() + cell_width * (column + 0.5)
+        centre_y = room.top() + cell_height * (row + 0.5)
+
+        painter.save()
+        painter.translate(centre_x, centre_y)
+        painter.rotate(FOLDER_PEEK_TURNS[index])
+        painter.setBrush(QColor(0, 0, 0, 60))
+        painter.drawRect(
+            QRectF(
+                -peek.width() / 2 + 2,
+                -peek.height() / 2 + 3,
+                peek.width(),
+                peek.height(),
+            )
+        )
+        painter.drawPixmap(-peek.width() // 2, -peek.height() // 2, tile)
+        painter.restore()
+
+    painter.end()
+
+    return picture
+
+
 class CoverGrid(QListWidget):
     """A folder's videos, so many covers across, as many rows of them as
     there are, all shown: not scrolled itself, the wheel left to the
@@ -206,6 +329,11 @@ class CoverGrid(QListWidget):
             " background: transparent; color: palette(text); }"
         )
 
+        # the names under them a little bigger than the window's own
+        font = QFont(self.font())
+        font.setPointSizeF(font.pointSizeF() * NAME_SCALE)
+        self.setFont(font)
+
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.lay_out(TILE_SIZE, GRID_COLUMNS)
 
@@ -214,7 +342,8 @@ class CoverGrid(QListWidget):
         those and as tall as all its rows of them."""
 
         self.setIconSize(tile)
-        self.setGridSize(tile + TILE_SPACE)
+        name_room = max(TILE_SPACE.height(), self.fontMetrics().height() + 14)
+        self.setGridSize(tile + QSize(TILE_SPACE.width(), name_room))
 
         columns = max(1, columns)
         rows = max(1, math.ceil(self.count() / columns))
@@ -245,6 +374,8 @@ class FavouritesGallery(QWidget):
     opened = pyqtSignal(object)
     # the video under the mouse, None once it has gone
     hovered = pyqtSignal(object)
+    # gone into a folder, or out to the top (None)
+    entered = pyqtSignal(object)
 
     def __init__(self, tree, favourite_role: int, covers, parent=None):
         super().__init__(parent)
@@ -253,8 +384,21 @@ class FavouritesGallery(QWidget):
         self._favourite_role = favourite_role
         self._covers = covers
 
+        # the folder gone into, None for the top; where the top was
+        # scrolled to, to come back to
+        self._folder = None
+        self._top_scrolled = 0
+        # where it was before, and where it went back from, as a browser
+        # keeps them (None for the top)
+        self._back: list = []
+        self._forward: list = []
+        self.back_button = None
+
         # the tree item of each tile, and the rows and titles shown
         self._items: list = []
+        # the folders' tiles, by their tree item, and the covers each shows
+        self._folder_tiles: dict[int, tuple[CoverGrid, QListWidgetItem]] = {}
+        self._folder_drawn_with: dict[int, tuple] = {}
         self._rows: list[CoverGrid] = []
         self._title_texts: list[str] = []
         self._titles: dict[int, QToolButton] = {}
@@ -360,9 +504,12 @@ class FavouritesGallery(QWidget):
             grid.lay_out(tile, self.across)
 
         if is_resized:
-            for video_item in self._items:
+            for video_item in self._videos():
                 _grid, tile_item = self._tiles[id(video_item)]
                 self._draw(tile_item, video_item)
+            for folder_item in self._shown_folders():
+                _grid, tile_item = self._folder_tiles[id(folder_item)]
+                self._draw_folder(tile_item, folder_item)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -393,21 +540,36 @@ class FavouritesGallery(QWidget):
         self._titles = {}
         self._tiles = {}
         self._drawn_with = {}
+        self._folder_tiles = {}
+        self._folder_drawn_with = {}
+        self.back_button = None
         self._hovered_item = None
         self._moving_item = None
 
-        root = self._tree.invisibleRootItem()
+        if self._folder is not None and not self._is_in_tree(self._folder):
+            # gone, removed or moved away: back to the top
+            self._folder = None
 
-        videos, folders = self._split(root)
-
-        # the videos in no folder, at the top; a row for them even with
-        # none, where there is nothing else
-        if videos or not folders:
-            self._add_row(translate("Favourites", "Favourites"), root, videos)
-
-        self._add_folders(folders, [])
+        if self._folder is None:
+            self._add_top()
+        else:
+            self._add_row(
+                FOLDER_SEPARATOR.join(self._path_of(self._folder)),
+                self._folder,
+                *self._split(self._folder),
+                is_back=True,
+            )
 
         self._layout.addStretch(1)
+
+        # shown now, not once the events waiting are seen to, for the
+        # scroll bar to reach as far as they do at once
+        for index in range(self._layout.count()):
+            widget = self._layout.itemAt(index).widget()
+            if widget is not None and not widget.testAttribute(
+                Qt.WA_WState_ExplicitShowHide
+            ):
+                widget.show()
 
         self._tile = self._fitting_tile()
         for grid in self._rows:
@@ -436,18 +598,160 @@ class FavouritesGallery(QWidget):
 
         return videos, folders
 
-    def _add_folders(self, folders: list, path: list[str]) -> None:
+    def _add_top(self) -> None:
+        """At the top: the videos in no folder, then a row for each folder,
+        the folders within it shown in it as folders."""
+
+        root = self._tree.invisibleRootItem()
+        videos, folders = self._split(root)
+
+        # a row for them even with none, where there is nothing else
+        if videos or not folders:
+            self._add_row(translate("Favourites", "Favourites"), root, videos, [])
+
         for folder in folders:
-            names = [*path, folder.text(0).strip()]
-            videos, subfolders = self._split(folder)
+            self._add_row(folder.text(0).strip(), folder, *self._split(folder))
 
-            # one holding only folders has no heading of its own, its
-            # folders' titles naming it
-            if videos or not subfolders:
-                self._add_row(FOLDER_SEPARATOR.join(names), folder, videos)
-            self._add_folders(subfolders, names)
+    def _is_in_tree(self, tree_item) -> bool:
+        try:
+            return tree_item.treeWidget() is self._tree
+        except RuntimeError:
+            # its C++ side gone with it
+            return False
 
-    def _add_row(self, title: str, folder_item, videos: list) -> None:
+    @staticmethod
+    def _path_of(folder_item) -> list[str]:
+        names = []
+        while folder_item is not None:
+            names.insert(0, folder_item.text(0).strip())
+            folder_item = folder_item.parent()
+        return names
+
+    # gone into
+
+    @property
+    def folder(self):
+        """The folder gone into, None for the top."""
+
+        return self._folder
+
+    def enter(self, folder_item) -> None:
+        """Gone into a folder, its videos and its folders shown; None, out
+        to the top. Where it was before kept, to go back to, as a browser
+        keeps the pages before; those gone back from forgotten."""
+
+        if folder_item is self._tree.invisibleRootItem():
+            folder_item = None
+
+        if folder_item is self._folder:
+            return
+
+        self._back.append(self._here())
+        self._forward.clear()
+        self._show_folder(folder_item)
+
+    def go_back(self) -> None:
+        """Back to where it was before, as a browser goes back; up a folder
+        with nowhere kept to go back to."""
+
+        place = self._kept_place(self._back)
+
+        if place is None:
+            self._up_without_history()
+            return
+
+        self._forward.append(self._here())
+        self._show_folder(place.folder, place.scrolled)
+
+    def go_forward(self) -> None:
+        """Forward again to where it was gone back from."""
+
+        place = self._kept_place(self._forward)
+
+        if place is None:
+            return
+
+        self._back.append(self._here())
+        self._show_folder(place.folder, place.scrolled)
+
+    @property
+    def can_go_back(self) -> bool:
+        return self._folder is not None or bool(self._back)
+
+    @property
+    def can_go_forward(self) -> bool:
+        return bool(self._forward)
+
+    def _here(self) -> "_Place":
+        return _Place(self._folder, self.scroll.verticalScrollBar().value())
+
+    def _kept_place(self, places: list) -> "_Place | None":
+        """The last of them still in the tree, those gone forgotten."""
+
+        while places:
+            place = places.pop()
+            if place.folder is None or self._is_in_tree(place.folder):
+                if place.folder is not self._folder:
+                    return place
+        return None
+
+    def _show_folder(self, folder_item, scrolled: int | None = None) -> None:
+        """Shown, scrolled to where it was, as a browser goes back to where
+        a page was scrolled to; a folder new to it from its start."""
+
+        if self._folder is None and folder_item is not None:
+            # where the top was scrolled to, to come back to
+            self._top_scrolled = self.scroll.verticalScrollBar().value()
+
+        if scrolled is None:
+            scrolled = self._top_scrolled if folder_item is None else 0
+
+        self._folder = folder_item
+        self.rebuild()
+        self._scroll_to(scrolled)
+        self.entered.emit(folder_item)
+
+    def _scroll_to(self, value: int) -> None:
+        """Scrolled there once the rows just made are laid out: until then
+        the scroll bar reaches only as far as the rows before did."""
+
+        self._content.layout().activate()
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(value)
+
+        if bar.value() != value:
+            QTimer.singleShot(0, lambda: bar.setValue(value))
+
+    def go_up(self) -> None:
+        """Out to the folder it is in; out to the top from a folder in one
+        of those shown there, each with a row of its own."""
+
+        if self._folder is None:
+            return
+
+        self.enter(self._parent_shown(self._folder))
+
+    def _up_without_history(self) -> None:
+        if self._folder is not None:
+            self._forward.append(self._here())
+            self._show_folder(self._parent_shown(self._folder))
+
+    @staticmethod
+    def _parent_shown(folder_item):
+        parent = folder_item.parent()
+        if parent is not None and parent.parent() is None:
+            return None
+        return parent
+
+    def _add_row(
+        self,
+        title: str,
+        folder_item,
+        videos: list,
+        folders: list,
+        is_back: bool = False,
+    ) -> None:
         box = QWidget(self._content)
         box_layout = QVBoxLayout(box)
         box_layout.setContentsMargins(0, 6, 0, 0)
@@ -465,6 +769,17 @@ class FavouritesGallery(QWidget):
         header = QHBoxLayout(band)
         header.setContentsMargins(6, 2, 8, 2)
 
+        if is_back:
+            back = QToolButton(band)
+            back.setText(translate("Favourites", "Back"))
+            back.setArrowType(Qt.LeftArrow)
+            back.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            back.setAutoRaise(True)
+            back.setToolTip(translate("Favourites", "Out of this folder"))
+            back.clicked.connect(self.go_back)
+            header.addWidget(back)
+            self.back_button = back
+
         title_button = QToolButton(band)
         title_button.setText(title)
         title_button.setAutoRaise(True)
@@ -480,14 +795,24 @@ class FavouritesGallery(QWidget):
         header.addWidget(title_button)
         self._title_texts.append(title)
 
-        if not videos:
-            count_text = translate("Favourites", "Empty")
-        elif len(videos) == 1:
-            count_text = translate("Favourites", "1 video")
-        else:
-            count_text = translate("Favourites", "{COUNT} videos").format(
-                COUNT=count_txt(len(videos))
+        counts = []
+        if len(folders) == 1:
+            counts.append(translate("Favourites", "1 folder"))
+        elif folders:
+            counts.append(
+                translate("Favourites", "{COUNT} folders").format(
+                    COUNT=count_txt(len(folders))
+                )
             )
+        if len(videos) == 1:
+            counts.append(translate("Favourites", "1 video"))
+        elif videos:
+            counts.append(
+                translate("Favourites", "{COUNT} videos").format(
+                    COUNT=count_txt(len(videos))
+                )
+            )
+        count_text = ", ".join(counts) or translate("Favourites", "Empty")
 
         count = QLabel(count_text, band)
         count.setEnabled(False)
@@ -500,10 +825,13 @@ class FavouritesGallery(QWidget):
         if not is_root:
             self._titles[id(folder_item)] = title_button
 
-        if videos:
+        if videos or folders:
             row = CoverGrid(box)
             row.setProperty("folder_key", "" if is_root else title)
 
+            # the folders first, as a file manager has them
+            for subfolder in folders:
+                self._add_folder_tile(row, subfolder)
             for video_item in videos:
                 self._add_tile(row, video_item)
 
@@ -514,9 +842,9 @@ class FavouritesGallery(QWidget):
                     tile is not None and self.scroll_to(row, tile)
                 )
             )
-            row.itemDoubleClicked.connect(
-                lambda tile: self.opened.emit(self._item_of(tile))
-            )
+            row.itemDoubleClicked.connect(self._double_clicked)
+            # a folder gone into with a click
+            row.itemClicked.connect(self._clicked)
             row.installEventFilter(self)
             # the tile under the mouse followed
             row.setMouseTracking(True)
@@ -531,7 +859,6 @@ class FavouritesGallery(QWidget):
         name = video_item.text(0).strip()
 
         tile = QListWidgetItem(name)
-        tile.setToolTip(name)
         tile.setData(TILE_INDEX, len(self._items))
 
         self._items.append(video_item)
@@ -540,6 +867,88 @@ class FavouritesGallery(QWidget):
         self._draw(tile, video_item)
 
         row.addItem(tile)
+
+    def _add_folder_tile(self, row: CoverGrid, folder_item) -> None:
+        tile = QListWidgetItem(folder_item.text(0).strip())
+        tile.setData(TILE_INDEX, len(self._items))
+
+        self._items.append(folder_item)
+        self._folder_tiles[id(folder_item)] = (row, tile)
+
+        self._draw_folder(tile, folder_item)
+
+        row.addItem(tile)
+
+    def _videos(self) -> list:
+        """The videos shown as tiles."""
+
+        return [item for item in self._items if id(item) in self._tiles]
+
+    def _shown_folders(self) -> list:
+        """The folders shown as tiles."""
+
+        return [item for item in self._items if id(item) in self._folder_tiles]
+
+    def _within(self, folder_item) -> list:
+        """The videos in a folder and the folders in it, in turn, as many as
+        its tile shows."""
+
+        found = []
+
+        def walk(parent_item):
+            for index in range(parent_item.childCount()):
+                if len(found) >= FOLDER_PEEKS:
+                    return
+                child = parent_item.child(index)
+                if child.data(0, self._favourite_role) is None:
+                    walk(child)
+                else:
+                    found.append(child)
+
+        walk(folder_item)
+        return found
+
+    def _peeks_of(self, folder_item) -> tuple:
+        """The covers kept of the videos its tile shows, None for those
+        without one."""
+
+        kept = []
+        for video_item in self._within(folder_item):
+            key = self._covers.key_of(video_item, is_any=True)
+            is_kept = key is not None and self._covers.is_kept_key(key)
+            kept.append(key if is_kept else None)
+        return tuple(kept)
+
+    def _draw_folder(self, tile: QListWidgetItem, folder_item) -> None:
+        peeks = self._peeks_of(folder_item)
+        size = QSize(self._tile)
+        picture_key = ("folder", peeks, size.width(), size.height())
+        picture = self._pictures.get(picture_key)
+
+        if picture is None:
+            peek_size = QSize(max(1, size.width() // 2), max(1, size.height() // 2))
+            images = [
+                self._covers.read_cover(kept, peek_size) if kept else None
+                for kept in peeks
+            ]
+            picture = folder_picture(images, size)
+            self._pictures[picture_key] = picture
+
+        self._set_picture(tile, picture)
+        self._folder_drawn_with[id(folder_item)] = peeks
+
+    def _clicked(self, tile: QListWidgetItem) -> None:
+        tree_item = self._item_of(tile)
+
+        if id(tree_item) in self._folder_tiles:
+            # after this click is done with, its grid going with the rest
+            QTimer.singleShot(0, lambda: self.enter(tree_item))
+
+    def _double_clicked(self, tile: QListWidgetItem) -> None:
+        tree_item = self._item_of(tile)
+
+        if id(tree_item) in self._tiles:
+            self.opened.emit(tree_item)
 
     def _draw(self, tile: QListWidgetItem, video_item) -> None:
         key = self._covers.key_of(video_item, is_any=True)
@@ -582,7 +991,13 @@ class FavouritesGallery(QWidget):
 
         is_any_looking = False
 
-        for video_item in self._items:
+        for folder_item in self._shown_folders():
+            if self._peeks_of(folder_item) != self._folder_drawn_with.get(
+                id(folder_item)
+            ):
+                self._draw_folder(self._folder_tiles[id(folder_item)][1], folder_item)
+
+        for video_item in self._videos():
             _row, tile = self._tiles[id(video_item)]
             key = self._covers.key_of(video_item, is_any=True)
             kept = key if key is not None and self._covers.is_kept_key(key) else None
@@ -615,7 +1030,7 @@ class FavouritesGallery(QWidget):
         self._spin_angle = (self._spin_angle + SPIN_STEP) % 360
 
         is_any_looking = False
-        for video_item in self._items:
+        for video_item in self._videos():
             if not self._drawn_with.get(id(video_item), (None, False))[1]:
                 continue
             is_any_looking = True
@@ -657,6 +1072,10 @@ class FavouritesGallery(QWidget):
         return self._hovered_item
 
     def _hover(self, video_item) -> None:
+        if video_item is not None and id(video_item) not in self._tiles:
+            # a folder: nothing to show moving
+            video_item = None
+
         if video_item is self._hovered_item:
             return
 
@@ -720,7 +1139,7 @@ class FavouritesGallery(QWidget):
             button.setChecked(False)
 
         if current is not None:
-            found = self._tiles.get(id(current))
+            found = self._tiles.get(id(current)) or self._folder_tiles.get(id(current))
             if found is not None:
                 row, tile = found
                 row.setCurrentItem(tile)
@@ -746,8 +1165,43 @@ class FavouritesGallery(QWidget):
             rect.height() // 2 + 8,
         )
 
+    def showEvent(self, event):
+        # the mouse's back and forward buttons, wherever over it they are
+        # pressed: the grids take every press for themselves
+        QApplication.instance().installEventFilter(self)
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        QApplication.instance().removeEventFilter(self)
+        super().hideEvent(event)
+
+    def _went_by_mouse(self, watched, event) -> bool:
+        """Back or forward, with the mouse's own buttons pressed over it."""
+
+        if event.type() != QEvent.MouseButtonPress:
+            return False
+
+        if event.button() not in {Qt.BackButton, Qt.ForwardButton}:
+            return False
+
+        if not isinstance(watched, QWidget) or not self.isVisible():
+            return False
+
+        if watched is not self and not self.isAncestorOf(watched):
+            return False
+
+        if event.button() == Qt.BackButton:
+            self.go_back()
+        else:
+            self.go_forward()
+
+        return True
+
     def eventFilter(self, watched, event):
-        grid = watched.parent()
+        if self._went_by_mouse(watched, event):
+            return True
+
+        grid = watched.parent() if isinstance(watched, QWidget) else None
 
         if isinstance(grid, CoverGrid) and watched is grid.viewport():
             if event.type() == QEvent.MouseMove:
