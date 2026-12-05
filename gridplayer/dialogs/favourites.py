@@ -737,15 +737,28 @@ class ManageFavouritesDialog(QDialog):
     moving in its tile; or as the list, a tree of
     them all (View, kept for the next time). The tree is what is kept
     either way: the covers are a view of it, and what is picked among them
-    is picked in it, for the buttons to work on."""
+    is picked in it, for the buttons to work on.
+
+    Read only, it shows what is not the favourites, a folder of playlists
+    (Open Playlist Folder): looked through and opened from as the
+    favourites are, nothing in it changed, moved, made or removed, and
+    closed rather than kept."""
 
     # the videos to open here, and the lists of them for new windows
     open_requested = pyqtSignal(object, object)
 
-    def __init__(self, favourites: Favourites, **kwargs):
+    def __init__(
+        self,
+        favourites: Favourites,
+        is_read_only: bool = False,
+        title: str | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
 
-        self.setWindowTitle(translate("Favourites", "Manage Favourites"))
+        self.is_read_only = is_read_only
+
+        self.setWindowTitle(title or translate("Favourites", "Manage Favourites"))
         # made as big as the screen, and back
         self.setWindowFlags(
             self.windowFlags()
@@ -771,7 +784,9 @@ class ManageFavouritesDialog(QDialog):
         self.tree.setDragDropMode(QAbstractItemView.InternalMove)
         self.tree.setDefaultDropAction(Qt.MoveAction)
         self.tree.setEditTriggers(
-            QAbstractItemView.EditKeyPressed | QAbstractItemView.SelectedClicked
+            QAbstractItemView.NoEditTriggers
+            if is_read_only
+            else QAbstractItemView.EditKeyPressed | QAbstractItemView.SelectedClicked
         )
 
         self.new_folder_button = QPushButton(
@@ -916,7 +931,11 @@ class ManageFavouritesDialog(QDialog):
         self._is_picking = False
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.Close
+            if is_read_only
+            else QDialogButtonBox.Ok | QDialogButtonBox.Cancel,
+            Qt.Horizontal,
+            self,
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -930,10 +949,15 @@ class ManageFavouritesDialog(QDialog):
 
         actions = QHBoxLayout()
         actions.addWidget(self.open_button)
-        actions.addWidget(self.new_folder_button)
-        actions.addWidget(self.rename_button)
-        actions.addWidget(self.move_button)
-        actions.addWidget(self.remove_button)
+        for editing in (
+            self.new_folder_button,
+            self.rename_button,
+            self.move_button,
+            self.remove_button,
+        ):
+            actions.addWidget(editing)
+            # nothing to change in what is only shown
+            editing.setVisible(not is_read_only)
         actions.addStretch(1)
         actions.addWidget(sort_label)
         actions.addWidget(self.sort_box)
@@ -1161,7 +1185,12 @@ class ManageFavouritesDialog(QDialog):
             | Qt.ItemIsDragEnabled
             | Qt.ItemIsDropEnabled
         )
+        self._keep_read_only(tree_item)
         return tree_item
+
+    def _keep_read_only(self, tree_item) -> None:
+        if self.is_read_only:
+            tree_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
 
     def _video_item(self, video: FavouriteVideo) -> QTreeWidgetItem:
         loops = [count_txt(len(video.loops))] if video.loops else []
@@ -1194,6 +1223,7 @@ class ManageFavouritesDialog(QDialog):
             | Qt.ItemIsEditable
             | Qt.ItemIsDragEnabled
         )
+        self._keep_read_only(tree_item)
         return tree_item
 
     def favourites(self) -> Favourites:
@@ -1472,7 +1502,7 @@ class ManageFavouritesDialog(QDialog):
 
         self.tree.setDragDropMode(
             QAbstractItemView.InternalMove
-            if sort == FavouritesSort.OWN
+            if sort == FavouritesSort.OWN and not self.is_read_only
             else QAbstractItemView.NoDragDrop
         )
 
@@ -1637,6 +1667,9 @@ class ManageFavouritesDialog(QDialog):
         return current.parent() or self.tree.invisibleRootItem()
 
     def new_folder(self):
+        if self.is_read_only:
+            return
+
         name = _new_folder_name(self)
 
         if name is None:
@@ -1654,6 +1687,9 @@ class ManageFavouritesDialog(QDialog):
         self.tree.setCurrentItem(tree_item)
 
     def rename_selected(self):
+        if self.is_read_only:
+            return
+
         selected = self.tree.selectedItems()
 
         if len(selected) != 1:
@@ -1673,6 +1709,9 @@ class ManageFavouritesDialog(QDialog):
             selected[0].setText(0, new_name)
 
     def remove_selected(self):
+        if self.is_read_only:
+            return
+
         selected = self.tree.selectedItems()
 
         if not self._is_removing_sure(selected):
@@ -1730,6 +1769,9 @@ class ManageFavouritesDialog(QDialog):
     def move_selected(self):
         """Those picked moved into a folder of the viewer's picking, at the
         end of its own order, whatever it is shown sorted by."""
+
+        if self.is_read_only:
+            return
 
         moved = self._moved_ones()
 
@@ -1816,3 +1858,17 @@ class ManageFavouritesDialog(QDialog):
             return dialog.favourites()
 
         return None
+
+    @classmethod
+    def browse(cls, parent, favourites: Favourites, title: str, on_open=None) -> None:
+        """Shown read only, to be looked through and opened from; nothing
+        kept from it."""
+
+        dialog = cls(
+            favourites=favourites, is_read_only=True, title=title, parent=parent
+        )
+
+        if on_open is not None:
+            dialog.open_requested.connect(on_open)
+
+        dialog.exec()

@@ -51,6 +51,7 @@ INTERNAL_SETTINGS = {
     "favourites/window_height",
     "favourites/window_maximized",
     "favourites/open_after_import",
+    "favourites/playlist_folder",
     "export/loop_fade_s",
     "export/loop_order",
     "export/loop_quality",

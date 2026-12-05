@@ -2998,6 +2998,11 @@ ACTIONS = MappingProxyType(
             "icon": "favourites",
             "func": "manage_favourites",
         },
+        "Open Playlist Folder": {
+            "title": translate("Favourites", "Open Playlist Folder..."),
+            "icon": "open-playlist",
+            "func": "open_playlist_folder",
+        },
         "Favourites List": {
             # the favourites go straight into the menu it sits in, so this
             # title is never shown
