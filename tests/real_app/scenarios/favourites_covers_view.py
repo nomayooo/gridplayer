@@ -1,12 +1,12 @@
 """Manage Favourites as covers: a grid for each folder, a video's cover kept
-shown in it, one without a cover by its name; one picked shown moving in
-the pane beside them, its cover under it, and picked for the buttons; the
-list a click away."""
+shown in it, one without a cover by its name; the one the mouse rests on
+shown moving in its tile, its cover back once the mouse has gone; one
+picked, picked for the buttons; the list a click away."""
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtGui import QColor, QFont, QImage, QPainter
+    from PyQt5.QtCore import QCoreApplication, QEvent, QPointF, Qt
+    from PyQt5.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
 
     from gridplayer.dialogs.favourites import ManageFavouritesDialog
     from gridplayer.dialogs.favourites_gallery import FOLDER_SEPARATOR
@@ -70,7 +70,7 @@ def scenario(d):
 
     def look(window):
         d.check("the Manage window", isinstance(window, ManageFavouritesDialog))
-        d.check("shown as covers", window.views.currentWidget() is window.covers_view)
+        d.check("shown as covers", window.views.currentWidget() is window.gallery)
         titles = window.gallery.titles()
         d.check(
             "a grid for each folder",
@@ -82,14 +82,34 @@ def scenario(d):
         clips_row = window.gallery.grids[1]
         clips_row.setCurrentRow(0)
         d.check("picked for the buttons", window.open_button.isEnabled())
-        d.wait_until(lambda: window.pane.frame.isVisible(), "shown moving in the pane")
-        d.check("its cover under it", window.pane.cover.pixmap() is not None)
-        d.check(
-            "as wide as the pane",
-            window.pane.frame.pixmap().width() > 320,
-            window.pane.frame.pixmap().width(),
+
+        def picture(tile):
+            return tile.icon().pixmap(window.gallery.tile_size).toImage()
+
+        tile = clips_row.item(1)
+        cover = picture(tile)
+        spot = clips_row.visualItemRect(tile).center()
+        QCoreApplication.sendEvent(
+            clips_row.viewport(),
+            QMouseEvent(
+                QEvent.MouseMove,
+                QPointF(spot),
+                Qt.NoButton,
+                Qt.NoButton,
+                Qt.NoModifier,
+            ),
         )
-        d.shot("picked", window)
+        d.check("not at once", window.gallery._moving_item is None)
+        d.wait_until(
+            lambda: window.gallery._moving_item is not None, "shown moving in its tile"
+        )
+        first = picture(tile)
+        d.wait_until(lambda: picture(tile) != first, "and moving on")
+        d.check("not its cover meanwhile", picture(tile) != cover)
+        d.shot("hovered", window)
+
+        QCoreApplication.sendEvent(clips_row.viewport(), QEvent(QEvent.Leave))
+        d.check("its cover back once gone", picture(tile) == cover)
 
         window.list_view_button.click()
         d.check("the list a click away", window.views.currentWidget() is window.tree)

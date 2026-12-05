@@ -49,7 +49,7 @@ INTERNAL_SETTINGS = {
     "favourites/cover_height",
     "favourites/window_width",
     "favourites/window_height",
-    "favourites/pane_width",
+    "favourites/window_maximized",
     "favourites/open_after_import",
     "export/loop_fade_s",
     "export/loop_order",

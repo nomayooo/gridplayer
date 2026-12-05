@@ -8,10 +8,9 @@ again as it changes, and what is picked here picked there, for the dialog's
 buttons to work on (dialogs.favourites)."""
 
 import math
-from pathlib import Path
 
-from PyQt5.QtCore import QEvent, QRect, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
+from PyQt5.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -50,11 +49,98 @@ TILE_INDEX = Qt.UserRole
 # between a folder's name and those of the folders it is in, in a title
 FOLDER_SEPARATOR = " \u203a "
 
-# how wide the pane is, to begin with
-PANE_WIDTH = 360
+# the spinner on a tile whose cover is being looked for: how often it
+# turns, and how far each time
+SPIN_INTERVAL_MS = 60
+SPIN_STEP = 30
 
 # between a cover's width and height, where they are set
 COVER_SIZE_BY = "\u00d7"
+
+
+def paint_spinner(painter: QPainter, rect: QRect, angle: int, colour: QColor) -> None:
+    """A spinner, an arc turned so far, in the middle of rect."""
+
+    side = min(rect.width(), rect.height())
+    pen_width = max(2.0, side / 10)
+    box = QRectF(
+        rect.center().x() - side / 2 + pen_width,
+        rect.center().y() - side / 2 + pen_width,
+        side - 2 * pen_width,
+        side - 2 * pen_width,
+    )
+
+    painter.save()
+    painter.setRenderHint(QPainter.Antialiasing)
+
+    faint = QColor(colour)
+    faint.setAlpha(60)
+    painter.setPen(QPen(faint, pen_width))
+    painter.drawEllipse(box)
+
+    pen = QPen(colour, pen_width)
+    pen.setCapStyle(Qt.RoundCap)
+    painter.setPen(pen)
+    # Qt counts in sixteenths of a degree, anticlockwise
+    painter.drawArc(box, -angle * 16, 100 * 16)
+
+    painter.restore()
+
+
+def looking_picture(picture: QPixmap, angle: int) -> QPixmap:
+    """A tile darkened, a spinner turning on it: its cover being looked
+    for."""
+
+    shown = QPixmap(picture)
+
+    painter = QPainter(shown)
+    painter.fillRect(shown.rect(), QColor(0, 0, 0, 170))
+    side = max(24, min(shown.width(), shown.height()) // 3)
+    spot = QRect(0, 0, side, side)
+    spot.moveCenter(shown.rect().center())
+    paint_spinner(painter, spot, angle, TILE_TEXT)
+    painter.end()
+
+    return shown
+
+
+class Spinner(QWidget):
+    """A small spinner, turning while shown."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self._angle = 0
+
+        side = self.fontMetrics().height()
+        self.setFixedSize(side, side)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(SPIN_INTERVAL_MS)
+        self._timer.timeout.connect(self._turn)
+
+    @property
+    def is_turning(self) -> bool:
+        return self._timer.isActive()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._timer.start()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def _turn(self):
+        self._angle = (self._angle + SPIN_STEP) % 360
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        paint_spinner(
+            painter, self.rect(), self._angle, self.palette().highlight().color()
+        )
+        painter.end()
 
 
 def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QPixmap:
@@ -146,15 +232,19 @@ class CoverGrid(QListWidget):
 
 class FavouritesGallery(QWidget):
     """A grid for each folder, as the tree has them, the videos at the top
-    in one of their own; each titled, the folder picked by its title. So
-    many covers across as are set, each as big as is set, fewer where the
-    width has no room for so many; every row of them shown, the
-    gallery scrolled through them."""
+    in one of their own; each titled, the folder picked by its title. Each
+    cover as big as is set, as many across as the width has room for;
+    every row of them shown, the gallery scrolled through them. The video
+    under the mouse said (hovered), for it to be shown moving in its tile
+    (show_frame); those whose covers are being looked for, a spinner
+    turning on them."""
 
     # a video or a folder picked, None for nothing
     picked = pyqtSignal(object)
     # a video opened (a double click)
     opened = pyqtSignal(object)
+    # the video under the mouse, None once it has gone
+    hovered = pyqtSignal(object)
 
     def __init__(self, tree, favourite_role: int, covers, parent=None):
         super().__init__(parent)
@@ -170,11 +260,21 @@ class FavouritesGallery(QWidget):
         self._titles: dict[int, QToolButton] = {}
         # the tile of each tree item, and the cover each was drawn with
         self._tiles: dict[int, tuple[CoverGrid, QListWidgetItem]] = {}
-        self._drawn_with: dict[int, str | None] = {}
+        self._drawn_with: dict[int, tuple[str | None, bool]] = {}
         # tiles drawn, by cover kept and name, not to draw them again
         self._pictures: dict[tuple, QPixmap] = {}
 
         self._is_showing = False
+
+        # the one under the mouse, and the one shown moving in its tile
+        self._hovered_item = None
+        self._moving_item = None
+
+        # turning the spinners on those being looked for
+        self._spin_angle = 0
+        self._spin_timer = QTimer(self)
+        self._spin_timer.setInterval(SPIN_INTERVAL_MS)
+        self._spin_timer.timeout.connect(self._spin)
 
         self._tile = QSize(TILE_SIZE)
         self._cover_size = QSize(TILE_SIZE)
@@ -293,6 +393,8 @@ class FavouritesGallery(QWidget):
         self._titles = {}
         self._tiles = {}
         self._drawn_with = {}
+        self._hovered_item = None
+        self._moving_item = None
 
         root = self._tree.invisibleRootItem()
 
@@ -351,16 +453,25 @@ class FavouritesGallery(QWidget):
         box_layout.setContentsMargins(0, 6, 0, 0)
         box_layout.setSpacing(2)
 
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 0)
+        # a band across, to be seen scrolling past
+        band = QFrame(box)
+        band.setObjectName("folderHeading")
+        band.setStyleSheet(
+            "QFrame#folderHeading {"
+            " background: palette(midlight);"
+            " border-left: 5px solid palette(highlight);"
+            " border-radius: 3px; }"
+        )
+        header = QHBoxLayout(band)
+        header.setContentsMargins(6, 2, 8, 2)
 
-        title_button = QToolButton(box)
+        title_button = QToolButton(band)
         title_button.setText(title)
         title_button.setAutoRaise(True)
         title_button.setCheckable(True)
         font = QFont(title_button.font())
         font.setBold(True)
-        font.setPointSizeF(font.pointSizeF() * 1.2)
+        font.setPointSizeF(font.pointSizeF() * 1.5)
         title_button.setFont(font)
         title_button.setToolTip(translate("Favourites", "Select this folder"))
         title_button.clicked.connect(
@@ -378,12 +489,12 @@ class FavouritesGallery(QWidget):
                 COUNT=count_txt(len(videos))
             )
 
-        count = QLabel(count_text, box)
+        count = QLabel(count_text, band)
         count.setEnabled(False)
         header.addWidget(count)
         header.addStretch(1)
 
-        box_layout.addLayout(header)
+        box_layout.addWidget(band)
 
         is_root = folder_item is self._tree.invisibleRootItem()
         if not is_root:
@@ -407,6 +518,9 @@ class FavouritesGallery(QWidget):
                 lambda tile: self.opened.emit(self._item_of(tile))
             )
             row.installEventFilter(self)
+            # the tile under the mouse followed
+            row.setMouseTracking(True)
+            row.viewport().installEventFilter(self)
 
             box_layout.addWidget(row, 0, Qt.AlignLeft)
             self._rows.append(row)
@@ -441,11 +555,19 @@ class FavouritesGallery(QWidget):
             picture = tile_picture(image, name, size)
             self._pictures[picture_key] = picture
 
+        is_looking = self._covers.is_looking_for(video_item)
+        if is_looking:
+            picture = looking_picture(picture, self._spin_angle)
+
+        self._set_picture(tile, picture)
+        self._drawn_with[id(video_item)] = (kept, is_looking)
+
+    @staticmethod
+    def _set_picture(tile: QListWidgetItem, picture: QPixmap) -> None:
         icon = QIcon(picture)
         # as bright picked, framed instead
         icon.addPixmap(picture, QIcon.Selected)
         tile.setIcon(icon)
-        self._drawn_with[id(video_item)] = kept
 
     def update_covers(self, found: set[str] | None = None) -> None:
         """The tiles whose cover has come, or gone, drawn again; those
@@ -458,15 +580,92 @@ class FavouritesGallery(QWidget):
                 if key[0] not in found
             }
 
+        is_any_looking = False
+
         for video_item in self._items:
             _row, tile = self._tiles[id(video_item)]
             key = self._covers.key_of(video_item, is_any=True)
             kept = key if key is not None and self._covers.is_kept_key(key) else None
+            is_looking = self._covers.is_looking_for(video_item)
+            is_any_looking = is_any_looking or is_looking
 
-            if kept != self._drawn_with.get(id(video_item)) or (
+            if video_item is self._moving_item:
+                continue
+
+            if (kept, is_looking) != self._drawn_with.get(id(video_item)) or (
                 found and kept in found
             ):
                 self._draw(tile, video_item)
+
+        self._keep_spinning(is_any_looking)
+
+    # being looked for
+
+    @property
+    def is_spinning(self) -> bool:
+        return self._spin_timer.isActive()
+
+    def _keep_spinning(self, is_any_looking: bool) -> None:
+        if is_any_looking and not self._spin_timer.isActive():
+            self._spin_timer.start()
+        elif not is_any_looking:
+            self._spin_timer.stop()
+
+    def _spin(self) -> None:
+        self._spin_angle = (self._spin_angle + SPIN_STEP) % 360
+
+        is_any_looking = False
+        for video_item in self._items:
+            if not self._drawn_with.get(id(video_item), (None, False))[1]:
+                continue
+            is_any_looking = True
+            if video_item is not self._moving_item:
+                _row, tile = self._tiles[id(video_item)]
+                self._draw(tile, video_item)
+
+        self._keep_spinning(is_any_looking)
+
+    # shown moving
+
+    def show_frame(self, video_item, image: QImage) -> None:
+        """A frame of the video shown in its tile, in place of its cover,
+        fitted in as a cover is."""
+
+        found = self._tiles.get(id(video_item))
+        if found is None:
+            return
+
+        _row, tile = found
+        self._moving_item = video_item
+        self._set_picture(
+            tile, tile_picture(image, video_item.text(0).strip(), QSize(self._tile))
+        )
+
+    def stop_frames(self) -> None:
+        """Its cover shown again in the tile that was moving."""
+
+        video_item, self._moving_item = self._moving_item, None
+
+        found = None if video_item is None else self._tiles.get(id(video_item))
+        if found is not None:
+            self._draw(found[1], video_item)
+
+    # under the mouse
+
+    @property
+    def hovered_item(self):
+        return self._hovered_item
+
+    def _hover(self, video_item) -> None:
+        if video_item is self._hovered_item:
+            return
+
+        self._hovered_item = video_item
+        self.hovered.emit(video_item)
+
+    def _tile_under(self, grid: CoverGrid, pos):
+        tile = grid.itemAt(pos)
+        return None if tile is None else self._item_of(tile)
 
     def tile_of(self, video_item) -> QListWidgetItem | None:
         found = self._tiles.get(id(video_item))
@@ -548,166 +747,19 @@ class FavouritesGallery(QWidget):
         )
 
     def eventFilter(self, watched, event):
+        grid = watched.parent()
+
+        if isinstance(grid, CoverGrid) and watched is grid.viewport():
+            if event.type() == QEvent.MouseMove:
+                self._hover(self._tile_under(grid, event.pos()))
+            elif event.type() in {QEvent.Leave, QEvent.Wheel}:
+                # scrolled: another under the mouse, once it moves
+                self._hover(None)
+
         if event.type() == QEvent.FocusIn and isinstance(watched, CoverGrid):
-            # the row taken to: its tile picked anew, for the pane to follow
+            # the row taken to: its tile picked anew
             selected = watched.selectedItems()
             if selected and not self._is_showing:
                 self.picked.emit(self._item_of(selected[0]))
 
         return super().eventFilter(watched, event)
-
-
-class PreviewPane(QWidget):
-    """The one picked: moving, as Manage Favourites shows a video under the
-    mouse in its list; its cover; and what it is."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-
-        self.frame = QLabel(self)
-        self.frame.setAlignment(Qt.AlignCenter)
-        self.frame.setMinimumHeight(120)
-        self.frame.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.frame.setStyleSheet("background: black;")
-
-        self.cover = QLabel(self)
-        self.cover.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
-        # fitted to the room left, not making room for itself
-        self.cover.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-
-        self.title = QLabel(self)
-        self.title.setWordWrap(True)
-        font = QFont(self.title.font())
-        font.setBold(True)
-        font.setPointSizeF(font.pointSizeF() * 1.3)
-        self.title.setFont(font)
-
-        self.details = QLabel(self)
-        self.details.setWordWrap(True)
-        self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.details.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-
-        self.note = QLabel(self)
-        self.note.setWordWrap(True)
-        self.note.setAlignment(Qt.AlignCenter)
-        self.note.setEnabled(False)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addWidget(self.frame)
-        layout.addWidget(self.title)
-        layout.addWidget(self.details)
-        layout.addWidget(self.cover, 1)
-        layout.addWidget(self.note)
-
-        self._cover_picture: QPixmap | None = None
-        self._frame_picture: QPixmap | None = None
-
-        # the cover fitted again as the room left for it changes
-        self.cover.installEventFilter(self)
-
-        self.clear()
-
-    @property
-    def frame_width(self) -> int:
-        """How wide a frame can be shown."""
-
-        return max(160, self.width() - 16)
-
-    def clear(self) -> None:
-        self.frame.clear()
-        self.frame.hide()
-        self.title.clear()
-        self.details.clear()
-        self.cover.clear()
-        self._cover_picture = None
-        self._frame_picture = None
-        self.note.setText(
-            translate("Favourites", "Click a cover to see it moving here.")
-        )
-        self.note.show()
-
-    def show_video(self, video, cover: QPixmap | None) -> None:
-        self.frame.clear()
-        self._frame_picture = None
-        self.frame.hide()
-
-        self.title.setText(video.name)
-
-        path = Path(video.path)
-        lines = [path.name, str(path.parent)]
-        if not path.is_file():
-            lines.append(translate("Favourites", "The file is not there."))
-        self.details.setText("\n".join(lines))
-
-        self._cover_picture = cover
-        self._show_cover()
-
-        self.note.setVisible(cover is None)
-        self.note.setText(
-            translate("Favourites", "No cover yet.") if cover is None else ""
-        )
-
-    def show_folder(self, name: str, count: int) -> None:
-        self.clear()
-        self.title.setText(name)
-        self.details.setText(
-            translate(
-                "Favourites", "{COUNT} videos, in this folder and those in it"
-            ).format(COUNT=count_txt(count))
-        )
-        self.note.setText(
-            translate("Favourites", "Open shows them, a window for each folder.")
-        )
-
-    def set_cover(self, cover: QPixmap | None) -> None:
-        self._cover_picture = cover
-        self._show_cover()
-        if cover is not None:
-            self.note.hide()
-
-    def show_frame(self, pixmap: QPixmap) -> None:
-        self._frame_picture = pixmap
-        self._show_frame()
-        self.frame.show()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._show_frame()
-        self._show_cover()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._show_cover()
-
-    def eventFilter(self, watched, event):
-        if watched is self.cover and event.type() == QEvent.Resize:
-            self._show_cover()
-
-        return super().eventFilter(watched, event)
-
-    def _show_frame(self) -> None:
-        if self._frame_picture is None:
-            return
-
-        # as wide as the pane, a small video made bigger to fill it
-        width = max(1, self.width() - 16)
-        picture = self._frame_picture
-        if picture.width() != width:
-            picture = picture.scaledToWidth(width, Qt.SmoothTransformation)
-
-        self.frame.setPixmap(picture)
-        self.frame.setFixedHeight(picture.height())
-
-    def _show_cover(self) -> None:
-        if self._cover_picture is None:
-            self.cover.clear()
-            return
-
-        width = max(1, self.cover.width() or self.width() - 16)
-        # as tall as there is room for, once laid out
-        height = max(120, self.cover.height())
-        picture = self._cover_picture.scaled(
-            QSize(width, height), Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
-        self.cover.setPixmap(picture)

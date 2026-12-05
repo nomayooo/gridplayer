@@ -1,6 +1,6 @@
 """Manage Favourites as covers: a row for each folder, its videos' covers
-in it, the one picked shown moving in a pane beside them, with its cover;
-picked in the tree too, for the buttons; and the list a click away."""
+in it, the one the mouse rests on shown moving in its tile; picked in the
+tree too, for the buttons; and the list a click away."""
 
 from types import SimpleNamespace
 
@@ -123,7 +123,7 @@ def _tile_colour(tile) -> str:
 
 class TestTheRows:
     def test_shown_as_covers_by_default(self, dialog):
-        assert dialog.views.currentWidget() is dialog.covers_view
+        assert dialog.views.currentWidget() is dialog.gallery
         assert dialog.covers_view_button.isChecked()
 
     def test_one_for_each_folder_those_in_none_first(self, dialog):
@@ -243,55 +243,15 @@ class TestPicked:
         assert not dialog.gallery.grids[1].selectedItems()
         assert dialog.tree.selectedItems() == [_tree_item(dialog, 2, 0)]
 
-    def test_shown_moving_in_the_pane(self, dialog, previewer, films):  # noqa: F811
-        _pick(dialog, 1)
-
-        assert previewer.played == [films["zoe"]]
-        assert dialog.pane.title.text() == "Zoe"
-
-        previewer.frame.emit(_frame(320, 180))
-
-        assert dialog.pane.frame.isVisible()
-        assert not dialog._preview.isVisible()
-
-    def test_as_big_as_the_pane(self, dialog, previewer):  # noqa: F811
-        _pick(dialog, 1)
-
-        assert previewer.sizes == [dialog.pane.frame_width]
-
-    def test_its_cover_in_the_pane(self, dialog):
-        _pick(dialog, 0)
-
-        assert dialog.pane._cover_picture is not None
-        assert not dialog.pane.note.isVisible()
-
-    def test_none_said_without_one(self, dialog):
-        _pick(dialog, 1)
-
-        assert dialog.pane._cover_picture is None
-        assert dialog.pane.note.text() == "No cover yet."
-
-    def test_another_stops_the_one_before(self, dialog, previewer, films):  # noqa: F811
-        _pick(dialog, 1)
-        _pick(dialog, 3)
-
-        assert previewer.stopped >= 1
-        assert previewer.played[-1] == films["sea"]
-
-    def test_a_file_gone_not_played(self, dialog, previewer, films):  # noqa: F811
-        films["zoe"].unlink()
-
+    def test_picking_one_plays_nothing(self, dialog, previewer):  # noqa: F811
         _pick(dialog, 1)
 
         assert previewer.played == []
-        assert "not there" in dialog.pane.details.text()
 
     def test_a_folder_by_its_title(self, dialog, previewer):  # noqa: F811
         dialog.gallery.title_of(_tree_item(dialog, 1)).click()
 
         assert dialog.tree.selectedItems() == [_tree_item(dialog, 1)]
-        assert dialog.pane.title.text() == "Party"
-        assert "2 videos" in dialog.pane.details.text()
         assert previewer.played == []
 
     def test_opened_by_a_double_click(self, dialog, films):
@@ -310,7 +270,173 @@ class TestPicked:
         dialog.show_view(FavouritesView.COVERS)
 
         assert dialog.gallery.grids[3].selectedItems()
-        assert dialog.pane.title.text() == "Sea"
+
+
+def _hover(dialog, row_index, tile_index=0):
+    """The mouse brought onto a tile, as the grid hears of it."""
+
+    from PyQt5.QtCore import QEvent, QPointF
+    from PyQt5.QtGui import QMouseEvent
+
+    grid = dialog.gallery.grids[row_index]
+    spot = grid.visualItemRect(grid.item(tile_index)).center()
+    QCoreApplication.sendEvent(
+        grid.viewport(),
+        QMouseEvent(
+            QEvent.MouseMove, QPointF(spot), Qt.NoButton, Qt.NoButton, Qt.NoModifier
+        ),
+    )
+
+
+def _mouse_gone(dialog, row_index):
+    from PyQt5.QtCore import QEvent
+
+    QCoreApplication.sendEvent(
+        dialog.gallery.grids[row_index].viewport(), QEvent(QEvent.Leave)
+    )
+
+
+class TestHovered:
+    """The cover the mouse rests on for half a second shown moving in its
+    tile, its cover back once it has gone."""
+
+    def test_not_at_once(self, dialog, previewer):  # noqa: F811
+        _hover(dialog, 1)
+
+        assert previewer.played == []
+        assert dialog._preview_timer.isActive()
+        assert dialog._preview_timer.interval() == 500
+
+    def test_after_half_a_second(self, dialog, previewer, films):  # noqa: F811
+        _hover(dialog, 1)
+        dialog._preview_timer.timeout.emit()
+
+        assert previewer.played == [films["zoe"]]
+
+    def test_as_big_as_the_tile(self, dialog, previewer):  # noqa: F811
+        _hover(dialog, 1)
+        dialog._preview_timer.timeout.emit()
+
+        tile = dialog.gallery.tile_size
+        assert previewer.sizes == [max(tile.width(), tile.height())]
+
+    def test_shown_in_its_tile(self, dialog, previewer):  # noqa: F811
+        _hover(dialog, 0)
+        dialog._preview_timer.timeout.emit()
+
+        previewer.frame.emit(_frame(TILE_SIZE.width(), TILE_SIZE.height()))
+
+        tile = dialog.gallery.grids[0].item(0)
+        assert _tile_colour(tile) == QColor("red").name()
+        assert not dialog._preview.isVisible()
+
+    def test_its_cover_back_once_gone(self, dialog, previewer):  # noqa: F811
+        _hover(dialog, 0)
+        dialog._preview_timer.timeout.emit()
+        previewer.frame.emit(_frame(TILE_SIZE.width(), TILE_SIZE.height()))
+
+        _mouse_gone(dialog, 0)
+
+        tile = dialog.gallery.grids[0].item(0)
+        assert _tile_colour(tile) == QColor("blue").name()
+        assert previewer.stopped >= 1
+
+    def test_gone_before_half_a_second_never_played(self, dialog, previewer):  # noqa: F811
+        _hover(dialog, 1)
+        _mouse_gone(dialog, 1)
+
+        assert not dialog._preview_timer.isActive()
+        assert previewer.played == []
+
+    def test_another_stops_the_one_before(self, dialog, previewer, films):  # noqa: F811
+        _hover(dialog, 1)
+        dialog._preview_timer.timeout.emit()
+        _hover(dialog, 3)
+        dialog._preview_timer.timeout.emit()
+
+        assert previewer.stopped >= 1
+        assert previewer.played == [films["zoe"], films["sea"]]
+
+    def test_a_file_gone_not_played(self, dialog, previewer, films):  # noqa: F811
+        films["zoe"].unlink()
+
+        _hover(dialog, 1)
+
+        assert not dialog._preview_timer.isActive()
+
+    def test_scrolling_stops_it(self, dialog, previewer):  # noqa: F811
+        _hover(dialog, 1)
+        dialog._preview_timer.timeout.emit()
+
+        dialog.gallery.scroll.verticalScrollBar().valueChanged.emit(10)
+
+        assert dialog._preview_item is None
+        assert previewer.stopped >= 1
+
+
+class TestLookingFor:
+    """A spinner turning on the tiles whose covers are being looked for,
+    and beside what is said of it."""
+
+    @pytest.fixture
+    def looking(self, dialog, monkeypatch):
+        zoe = _tree_item(dialog, 1, 0)
+        monkeypatch.setattr(dialog.covers, "_looking", {"x"})
+        monkeypatch.setattr(
+            dialog.covers,
+            "is_looking_for",
+            lambda tree_item: tree_item is zoe,
+        )
+        dialog.covers.progressed.emit()
+        return dialog
+
+    def test_a_spinner_on_those_looked_for(self, looking):
+        zoe = looking.gallery.grids[1].item(0)
+        emma = looking.gallery.grids[0].item(0)
+
+        # darkened, the spinner turning on it
+        assert looking.gallery.is_spinning
+        assert _tile_colour(emma) == QColor("blue").name()
+        assert _tile_colour(zoe) != TILE_BACKGROUND.name()
+
+    def test_turning(self, looking):
+        zoe = looking.gallery.grids[1].item(0)
+        before = zoe.icon().pixmap(TILE_SIZE).toImage()
+
+        looking.gallery._spin()
+
+        assert zoe.icon().pixmap(TILE_SIZE).toImage() != before
+
+    def test_one_by_the_progress(self, looking):
+        looking.show()
+
+        assert looking.covers_spinner.isVisible()
+        assert looking.covers_spinner.is_turning
+
+    def test_gone_once_done(self, looking, monkeypatch):
+        looking.show()
+        monkeypatch.setattr(looking.covers, "_looking", set())
+        monkeypatch.setattr(looking.covers, "is_looking_for", lambda tree_item: False)
+
+        looking.covers.progressed.emit()
+
+        assert not looking.covers_spinner.isVisible()
+        assert not looking.gallery.is_spinning
+        zoe = looking.gallery.grids[1].item(0)
+        assert _tile_colour(zoe) == TILE_BACKGROUND.name()
+
+
+class TestHeadings:
+    def test_bigger_than_the_names(self, dialog):
+        title = dialog.gallery.title_of(_tree_item(dialog, 1))
+
+        assert title.font().pointSizeF() >= 1.5 * dialog.font().pointSizeF() - 0.01
+        assert title.font().bold()
+
+    def test_on_a_band_of_their_own(self, dialog):
+        title = dialog.gallery.title_of(_tree_item(dialog, 1))
+
+        assert title.parent().objectName() == "folderHeading"
 
 
 class TestChanged:
@@ -364,7 +490,6 @@ class TestChanged:
         dialog.covers.progressed.emit()
 
         assert _tile_colour(dialog.gallery.grids[1].item(0)) == QColor("green").name()
-        assert dialog.pane._cover_picture is not None
 
 
 class TestTheView:
@@ -390,7 +515,6 @@ class TestTheView:
         previewer.frame.emit(_frame())
 
         assert dialog._preview.isVisible()
-        assert not dialog.pane.frame.isVisible()
 
 
 class TestFitted:
@@ -484,8 +608,7 @@ class TestTheGrid:
             )
         )
         made.show()
-        made.resize(1900, 900)
-        made.covers_view.setSizes([1900 - 360, 360])
+        made.resize(1500, 900)
         _settle()
         made.gallery.lay_out()
         yield made
@@ -537,7 +660,7 @@ class TestTheGrid:
         assert many.gallery.tile_size == QSize(321, 214)
 
     def test_fewer_across_where_narrow(self, many):
-        many.covers_view.setSizes([800, 1100])
+        many.resize(820, 900)
         _settle()
         many.gallery.lay_out()
 
@@ -571,15 +694,13 @@ class TestTheGrid:
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
         made.show()
         made.resize(1000, 700)
-        made.covers_view.setSizes([750, 250])
         _settle()
 
         made.reject()
 
         assert values["favourites/window_width"] == 1000
         assert values["favourites/window_height"] == 700
-        assert values["favourites/pane_width"] == made.covers_view.sizes()[1]
-        assert abs(values["favourites/pane_width"] - 250) <= 10
+        assert values["favourites/window_maximized"] is False
 
     def test_kept_on_ok_too(self, values, rule, films, previewer, big_screen):  # noqa: F811
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
@@ -594,15 +715,51 @@ class TestTheGrid:
     def test_reopened_as_left(self, values, rule, films, previewer, big_screen):  # noqa: F811
         values["favourites/window_width"] = 1000
         values["favourites/window_height"] = 700
-        values["favourites/pane_width"] = 250
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
         made.show()
         _settle()
 
         assert (made.width(), made.height()) == (1000, 700)
-        assert abs(made.covers_view.sizes()[1] - 250) <= 10
         made.reject()
+
+    def test_it_can_be_maximized(self, values, rule, films, previewer):  # noqa: F811
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+
+        assert made.windowFlags() & Qt.WindowMaximizeButtonHint
+
+    def test_maximized_kept_and_the_size_before(
+        self,
+        values,
+        rule,
+        films,
+        previewer,  # noqa: F811
+        big_screen,
+        monkeypatch,
+    ):
+        from PyQt5.QtCore import QRect
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+        monkeypatch.setattr(made, "isMaximized", lambda: True)
+        monkeypatch.setattr(made, "normalGeometry", lambda: QRect(0, 0, 1000, 700))
+
+        made.show()
+        made.reject()
+
+        assert values["favourites/window_maximized"] is True
+        assert values["favourites/window_width"] == 1000
+        assert values["favourites/window_height"] == 700
+
+    def test_reopened_maximized(self, values, rule, films, previewer, big_screen):  # noqa: F811
+        values["favourites/window_width"] = 1000
+        values["favourites/window_height"] = 700
+        values["favourites/window_maximized"] = True
+
+        made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
+
+        assert made.windowState() & Qt.WindowMaximized
+        made.showNormal()
+        assert (made.width(), made.height()) == (1000, 700)
 
     def test_no_bigger_than_the_screen(
         self,
@@ -614,13 +771,11 @@ class TestTheGrid:
     ):
         values["favourites/window_width"] = 9000
         values["favourites/window_height"] = 9000
-        values["favourites/pane_width"] = 8000
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
 
         assert made.width() <= 1920
         assert made.height() <= 1080
-        assert made.covers_view.sizes()[0] > 0
 
     def test_every_row_shown_none_scrolled_within(self, many):
         _settle()
