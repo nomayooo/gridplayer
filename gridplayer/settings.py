@@ -307,6 +307,9 @@ _default_settings = {
     # pixels, the whole of it fitted in; set there
     "favourites/cover_width": 321,
     "favourites/cover_height": 214,
+    # the folder of playlists last opened with Open Playlist Folder, offered
+    # again the next time; "" for none yet
+    "favourites/playlist_folder": "",
     # Export Loops, as it was last asked: see utils.loop_export
     "export/loop_fade_s": 0.5,
     "export/loop_order": LoopOrder.TIMELINE,

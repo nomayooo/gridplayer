@@ -2,8 +2,10 @@
 gridplayer.models.favourites): made from the active video, kept with the
 settings, and opened from the Favourites menu into the grid, a video at a
 time or a folder's at once; and playlists imported, each as a folder of
-its videos."""
+its videos. A folder of playlists looked through as the favourites are
+(Open Playlist Folder), each playlist a folder of its videos."""
 
+from datetime import datetime
 from pathlib import Path
 
 from PyQt5.QtCore import pyqtSignal
@@ -17,6 +19,7 @@ from gridplayer.dialogs.favourites import (
 )
 from gridplayer.models.favourites import (
     FavouriteFolder,
+    FavouriteItem,
     Favourites,
     FavouriteVideo,
     FolderPath,
@@ -34,6 +37,7 @@ from gridplayer.player.managers.add_videos import favourite_as_video
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.player.managers.recent_list import elide_str
 from gridplayer.settings import Settings
+from gridplayer.utils.next_file import natural_key
 from gridplayer.utils.qt import translate
 
 # a name in the menu longer than this is cut short
@@ -60,6 +64,7 @@ class FavouritesManager(ManagerBase):
             "session_favourites": self.session_favourites,
             "save_session_favourites": self.save_session_favourites,
             "manage_favourites": self.cmd_manage_favourites,
+            "open_playlist_folder": self.cmd_open_playlist_folder,
             "menu_generator_favourites": self.menu_generator_favourites,
             "menu_generator_favourites_folder": self.menu_generator_favourites_folder,
             "open_favourite": self.cmd_open_favourite,
@@ -552,6 +557,122 @@ class FavouritesManager(ManagerBase):
 
         if edited is not None:
             self._save(edited)
+
+    def cmd_open_playlist_folder(self) -> None:
+        """A folder of playlists picked and shown as Manage Favourites shows
+        the favourites, each playlist a folder of its videos named after
+        it, a folder within it a folder of its own; looked through and
+        opened from, nothing in it changed. The folder picked offered again
+        the next time."""
+
+        picked = QFileDialog.getExistingDirectory(
+            self.parent(),
+            translate("Favourites", "Open Playlist Folder"),
+            Settings().get("favourites/playlist_folder"),
+        )
+
+        if not picked:
+            return
+
+        folder = Path(picked)
+        Settings().set("favourites/playlist_folder", str(folder))
+
+        problems = []
+        shelf = Favourites(self._playlists_in(folder, problems))
+
+        if problems:
+            self.error.emit("\n".join(problems))
+
+        if not shelf:
+            if not problems:
+                self.error.emit(
+                    translate("Favourites", "No playlists in {FOLDER}").format(
+                        FOLDER=str(folder)
+                    )
+                )
+            return
+
+        ManageFavouritesDialog.browse(
+            parent=self.parent(),
+            favourites=shelf,
+            title=folder.name or str(folder),
+            # opened from it paused, as from Manage Favourites
+            on_open=lambda here, apart: self.open_favourites(
+                here, apart, is_paused=True
+            ),
+        )
+
+    def _playlists_in(self, folder: Path, problems: list[str]) -> list[FavouriteItem]:
+        """Each playlist in the folder as a folder of its videos, named after
+        it, dated by when it was last saved; each folder within it holding
+        playlists, at any depth, as a folder of them; in the order a file
+        manager lists them. Those that can't be read said in problems."""
+
+        try:
+            paths = sorted(folder.iterdir(), key=lambda p: natural_key(p.name))
+        except OSError as e:
+            self._log.error(f"Playlist folder not read: {folder}: {e}")
+            problems.append(
+                translate("Favourites", "Couldn't read {NAME}").format(NAME=folder.name)
+            )
+            return []
+
+        items = []
+
+        for path in paths:
+            if path.name.startswith("."):
+                continue
+
+            if path.is_dir():
+                within = self._playlists_in(path, problems)
+                if within:
+                    items.append(
+                        FavouriteFolder(
+                            name=path.name, items=within, added=_modified(path)
+                        )
+                    )
+            elif path.suffix.lower() == ".gpls":
+                playlist = self._playlist_folder(path, problems)
+                if playlist is not None:
+                    items.append(playlist)
+
+        return items
+
+    def _playlist_folder(
+        self, path: Path, problems: list[str]
+    ) -> FavouriteFolder | None:
+        try:
+            playlist = Playlist.read(path)
+        except (OSError, ValueError) as e:
+            self._log.error(f"Playlist not read: {path}: {e}")
+            problems.append(
+                translate("Favourites", "Couldn't read {NAME}").format(NAME=path.name)
+            )
+            return None
+
+        saved = _modified(path)
+
+        # streams and links, which favourites are not made of, left out; a
+        # video opens where the playlist had it, if it kept where (as an
+        # imported one does)
+        videos = [
+            _favourite_of_video(video, added=saved).model_copy(
+                update={"position": video.current_position or None}
+            )
+            for video in playlist.videos or []
+            if isinstance(video.uri, Path)
+        ]
+
+        return FavouriteFolder(name=path.stem, items=_numbered(videos), added=saved)
+
+
+def _modified(path: Path) -> datetime | None:
+    """When a file or folder was last changed, by the viewer's clock."""
+
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+    except OSError:
+        return None
 
 
 def _name_of(block) -> str:

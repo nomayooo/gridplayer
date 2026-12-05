@@ -754,6 +754,7 @@ SECTIONS = MappingProxyType(
             "Save Session to Favourites",
             "New Window",
             "Open Playlist",
+            "Open Playlist Folder",
             "Open Playlist (Recent)",
             "Save Playlist",
             "Save Playlist As",
