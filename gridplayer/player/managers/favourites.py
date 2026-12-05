@@ -86,7 +86,7 @@ class FavouritesManager(ManagerBase):
     def _kept(self) -> Favourites:
         """As they are kept now, read again; to be looked at, not changed."""
 
-        return Settings().sync_get("favourites")
+        return Settings().sync_get_shared("favourites")
 
     def _save(self, favourites: Favourites) -> None:
         Settings().set("favourites", favourites)

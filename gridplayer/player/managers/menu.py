@@ -73,10 +73,9 @@ class MenuManager(ManagerBase):
     def _add_menu_items(self, menu, menu_items):
         for m_idx, m_item in enumerate(menu_items):
             if isinstance(m_item, tuple):
-                self._add_submenu(m_item, menu)
-
-                if not menu.actions()[-1].menu().actions():
-                    menu.removeAction(menu.actions()[-1])
+                # left out when nothing in it would be shown
+                if self._has_items(m_item[1:]):
+                    self._add_submenu(m_item, menu)
             elif m_item == "---":
                 is_last_element = m_idx == len(menu_items) - 1
                 _add_separator(menu, is_last_element)
@@ -100,7 +99,51 @@ class MenuManager(ManagerBase):
             sub_menu.setIcon(QIcon.fromTheme(sub["icon"]))
         menu.addMenu(sub_menu)
 
-        self._add_menu_items(sub_menu, sub_items)
+        # its items made as it is opened: most submenus of the context menu
+        # never are, and some hold a great many (the favourites)
+        sub_menu.fill_with(lambda: self._add_menu_items(sub_menu, sub_items))
+
+    def _has_items(self, menu_items) -> bool:
+        """Whether a submenu of these would show anything, told without
+        making it."""
+
+        for m_item in menu_items:
+            if m_item == "---":
+                continue
+
+            if isinstance(m_item, tuple):
+                if self._has_items(m_item[1:]):
+                    return True
+                continue
+
+            action = self._ctx.actions[m_item]
+
+            if action.is_menu_inline:
+                if action.show_if and not action.show_if():
+                    continue
+                if _is_any_generated(action):
+                    return True
+            elif not action.is_skipped:
+                return True
+
+        return False
+
+
+def _is_any_generated(action: QDynamicAction) -> bool:
+    """Whether a generated list has anything in it: told from what its items
+    are made of where it says, else by making them."""
+
+    if action.menu_templates is not None:
+        return any(item != "---" for item in action.menu_templates())
+
+    counted = CustomMenu()
+    try:
+        return any(
+            item != "---" and not item.is_skipped
+            for item in action.menu_generator(counted)
+        )
+    finally:
+        counted.deleteLater()
 
 
 def _join_menu_sections(menu_sections):

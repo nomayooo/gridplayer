@@ -330,6 +330,16 @@ if env.IS_MACOS:
 
 
 class _Settings:
+    # what sync_get_shared read last of each, and when the file was written
+    # then; made as it is first needed
+    _shared_values = None
+
+    @property
+    def _shared(self) -> dict:
+        if self._shared_values is None:
+            self._shared_values = {}
+        return self._shared_values
+
     def __init__(self):
         settings_path = get_app_data_dir() / "settings.ini"
 
@@ -534,6 +544,8 @@ class _Settings:
     def set(self, setting_name, setting_value):
         setting_type = type(_default_settings[setting_name])
 
+        self._shared.pop(setting_name, None)
+
         if setting_type is not type(setting_value):
             raise ValueError(
                 f"Setting {setting_name} is of type {setting_type}"
@@ -552,6 +564,7 @@ class _Settings:
         """Back to the default by forgetting it, so that a default changed
         in a later version reaches it too."""
 
+        self._shared.pop(setting_name, None)
         self.settings.remove(setting_name)
 
     def get_all(self):
@@ -563,6 +576,40 @@ class _Settings:
     def sync_get(self, setting):
         self.sync()
         return self.get(setting)
+
+    def sync_get_shared(self, setting):
+        """As sync_get, read again for what another window has saved since;
+        but read whole only once it has changed, the same value given back
+        until then. A big one (the favourites) is read and checked once,
+        not each time it is looked at.
+
+        The one value for all who ask: to be looked at, never changed. A
+        copy is to be taken of it to change and set."""
+
+        self.sync()
+        # changed by another window only by its saving the file again; set
+        # here, forgotten (see set)
+        stamp = self._file_stamp()
+
+        kept = self._shared.get(setting)
+        if kept is not None and stamp is not None and kept[0] == stamp:
+            return kept[1]
+
+        value = self.get(setting)
+        self._shared[setting] = (stamp, value)
+
+        return value
+
+    def _file_stamp(self):
+        """When the settings file was last written and how big it is, None
+        for none: changed whenever anything is saved in it."""
+
+        try:
+            stat = Path(self.settings.fileName()).stat()
+        except OSError:
+            return None
+
+        return stat.st_mtime_ns, stat.st_size
 
     @property
     def filename(self):

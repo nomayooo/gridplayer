@@ -53,11 +53,13 @@ def scenario(d):
     d.wait_until(lambda: abs(a.time - times[2]) < 400, "Alt+, round to the last")
 
     # offscreen, the clipboard has nothing at all until something is put on
-    # it, which Add - Clipboard asks of it as the menu is made
+    # it, which Add - Clipboard asks of it as the Add menu is made
     QApplication.clipboard().setText("text")
 
     (manager,) = d.player.findChildren(MenuManager)
     menu = manager.make_menu()
+    # its submenus made as each is opened
+    menu.fill_all()
     top = [action.text() for action in menu.actions()]
     d.check("Bookmarks at the top of the menu", "Bookmarks" in top, top)
     playback = next(x for x in menu.actions() if x.text() == "Playback").menu()

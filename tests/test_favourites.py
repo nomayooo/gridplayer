@@ -231,6 +231,7 @@ def stored(monkeypatch):
         lambda: SimpleNamespace(
             get=values.get,
             sync_get=values.get,
+            sync_get_shared=values.get,
             set=values.__setitem__,
             sync=lambda: None,
         ),

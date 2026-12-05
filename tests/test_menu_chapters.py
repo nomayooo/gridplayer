@@ -160,6 +160,8 @@ class TestTheListGoesStraightIntoTheMenu:
         )
 
         submenu = menu.actions()[0].menu()
+        # made as it is opened
+        submenu.fill()
 
         assert [a.text() for a in submenu.actions()] == [
             "Previous Chapter",
