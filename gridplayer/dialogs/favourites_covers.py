@@ -258,6 +258,13 @@ class FavouriteCovers(QObject):
     def is_looking(self) -> bool:
         return bool(self._looking)
 
+    def is_looking_for(self, tree_item) -> bool:
+        """Its cover being looked for now."""
+
+        return bool(self._looking) and (
+            self.key_of(tree_item, is_any=True) in self._looking
+        )
+
     @property
     def count_looked_for(self) -> int:
         return len(self._looked_for)

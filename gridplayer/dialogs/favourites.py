@@ -32,7 +32,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QShortcut,
     QSpinBox,
-    QSplitter,
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
@@ -47,11 +46,10 @@ from gridplayer.dialogs.favourites_covers import FavouriteCovers
 from gridplayer.dialogs.favourites_gallery import (
     COVER_SIZE_BY,
     GRID_COLUMNS,
-    PANE_WIDTH,
     TILE_SIZE,
     TILE_SPACE,
     FavouritesGallery,
-    PreviewPane,
+    Spinner,
 )
 from gridplayer.dialogs.input_dialog import QCustomTextInput
 from gridplayer.dialogs.messagebox import QCustomMessageBox
@@ -735,8 +733,8 @@ class ManageFavouritesDialog(QDialog):
     found as a video opens is, and shown on the video opened paused.
 
     Shown as covers, by default, a grid of them for each folder (as big as
-    set there, as many across as fit), the one picked shown moving in a pane
-    beside them; or as the list, a tree of
+    set there, as many across as fit), the one the mouse rests on shown
+    moving in its tile; or as the list, a tree of
     them all (View, kept for the next time). The tree is what is kept
     either way: the covers are a view of it, and what is picked among them
     is picked in it, for the buttons to work on."""
@@ -748,6 +746,12 @@ class ManageFavouritesDialog(QDialog):
         super().__init__(**kwargs)
 
         self.setWindowTitle(translate("Favourites", "Manage Favourites"))
+        # made as big as the screen, and back
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowMinimizeButtonHint
+        )
 
         self.tree = HoverTree(self)
         self.tree.setColumnCount(6)
@@ -847,24 +851,21 @@ class ManageFavouritesDialog(QDialog):
         self.stop_covers_button.hide()
 
         self.covers_progress = QLabel(self)
+        # turning while covers are being looked for
+        self.covers_spinner = Spinner(self)
+        self.covers_spinner.hide()
 
-        # the covers, a row for each folder, and the pane for the one picked
+        # the covers, a row for each folder, the one the mouse rests on
+        # shown moving in its tile
         self.gallery = FavouritesGallery(self.tree, ITEM_FAVOURITE, self.covers, self)
         self.gallery.picked.connect(self._gallery_picked)
         self.gallery.opened.connect(lambda tree_item: self._open([tree_item]))
+        self.gallery.hovered.connect(self._gallery_hovered)
+        self.gallery.scroll.verticalScrollBar().valueChanged.connect(self.stop_preview)
         QShortcut(QKeySequence.Delete, self.gallery, self.remove_selected)
 
-        self.pane = PreviewPane(self)
-
-        self.covers_view = QSplitter(Qt.Horizontal, self)
-        self.covers_view.addWidget(self.gallery)
-        self.covers_view.addWidget(self.pane)
-        self.covers_view.setStretchFactor(0, 1)
-        self.covers_view.setStretchFactor(1, 0)
-        self.covers_view.setChildrenCollapsible(False)
-
         self.views = QStackedWidget(self)
-        self.views.addWidget(self.covers_view)
+        self.views.addWidget(self.gallery)
         self.views.addWidget(self.tree)
 
         self.covers_view_button = QPushButton(translate("Favourites", "Covers"), self)
@@ -940,6 +941,7 @@ class ManageFavouritesDialog(QDialog):
         cover_actions = QHBoxLayout()
         cover_actions.addWidget(self.find_cover_button)
         cover_actions.addWidget(self.find_missing_button)
+        cover_actions.addWidget(self.covers_spinner)
         cover_actions.addWidget(self.covers_progress)
         cover_actions.addWidget(self.stop_covers_button)
         cover_actions.addStretch(1)
@@ -1019,17 +1021,15 @@ class ManageFavouritesDialog(QDialog):
     # the view
 
     def _open_big_enough(self):
-        """As big as it was left, its pane too; or, the first time, as big
-        as shows four covers across and two rows of them; as far
-        as the screen has room."""
+        """As big as it was left, maximized if it was; or, the first time,
+        as big as shows four covers across and two rows of them; as far as
+        the screen has room."""
 
         width = Settings().get("favourites/window_width") or 0
         height = Settings().get("favourites/window_height") or 0
-        pane = Settings().get("favourites/pane_width") or PANE_WIDTH
 
         if width <= 0 or height <= 0:
-            gallery_width = self.gallery.width_for(GRID_COLUMNS)
-            width = gallery_width + PANE_WIDTH + self.covers_view.handleWidth() + 24
+            width = self.gallery.width_for(GRID_COLUMNS) + 24
             tile = self.gallery.tile_size
             height = 2 * (tile.height() + TILE_SPACE.height()) + 260
             width, height = max(width, 1100), max(height, 640)
@@ -1040,20 +1040,23 @@ class ManageFavouritesDialog(QDialog):
             width = min(width, area.width() * 95 // 100)
             height = min(height, area.height() * 95 // 100)
 
-        pane = min(pane, width * 3 // 4)
-
         self.resize(width, height)
-        self.covers_view.setSizes([width - pane, pane])
+
+        if Settings().get("favourites/window_maximized"):
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
 
     def _keep_size(self):
-        """How big it was left, and its pane, for the next time."""
+        """How big it was left, for the next time: maximized, and as big as
+        it was before it was, to go back to."""
 
-        Settings().set("favourites/window_width", self.width())
-        Settings().set("favourites/window_height", self.height())
+        is_maximized = self.isMaximized()
+        size = self.normalGeometry().size() if is_maximized else self.size()
 
-        pane = self.covers_view.sizes()[1]
-        if pane > 0:
-            Settings().set("favourites/pane_width", pane)
+        if size.isValid() and not size.isEmpty():
+            Settings().set("favourites/window_width", size.width())
+            Settings().set("favourites/window_height", size.height())
+
+        Settings().set("favourites/window_maximized", is_maximized)
 
     def _view_picked(self, view: FavouritesView):
         Settings().set("favourites/view", view)
@@ -1078,14 +1081,12 @@ class ManageFavouritesDialog(QDialog):
             widget.setVisible(is_covers)
         self.covers_view_button.setChecked(is_covers)
         self.list_view_button.setChecked(not is_covers)
-        self.views.setCurrentWidget(self.covers_view if is_covers else self.tree)
+        self.views.setCurrentWidget(self.gallery if is_covers else self.tree)
 
         if is_covers:
             self.gallery.rebuild()
-            self._show_picked()
             self.gallery.setFocus()
         else:
-            self.pane.clear()
             current = self.tree.currentItem()
             if current is not None:
                 self.tree.scrollToItem(current)
@@ -1128,60 +1129,15 @@ class ManageFavouritesDialog(QDialog):
             self.tree.setCurrentItem(tree_item, 0, QItemSelectionModel.ClearAndSelect)
         self._is_picking = False
 
-        self._show_picked()
-
     def _selection_changed(self):
         if not self.is_covers_view or self._is_picking:
             return
 
         self.gallery.show_selection()
-        self._show_picked()
 
     def _picked_one(self):
         selected = self.tree.selectedItems()
         return selected[0] if len(selected) == 1 else None
-
-    def _show_picked(self):
-        """The pane showing the one picked: a video moving, and its cover;
-        a folder, what it holds."""
-
-        if not self.is_covers_view:
-            return
-
-        tree_item = self._picked_one()
-
-        if tree_item is None:
-            self.stop_preview()
-            self.pane.clear()
-            return
-
-        video = tree_item.data(0, ITEM_FAVOURITE)
-
-        if video is None:
-            self.stop_preview()
-            within = _all_within(tree_item)
-            count = sum(1 for i in within if i.data(0, ITEM_FAVOURITE) is not None)
-            self.pane.show_folder(tree_item.text(0).strip(), count)
-            return
-
-        if tree_item is self._preview_item:
-            return
-
-        self.stop_preview()
-        self.pane.show_video(video, self.covers.kept_picture(tree_item))
-
-        if not Path(video.path).is_file():
-            return
-
-        previewer = self._clip_previewer()
-        path = Path(video.path)
-
-        if not previewer.is_readable(path) or not previewer.play(
-            path, size=min(1280, self.pane.frame_width)
-        ):
-            return
-
-        self._preview_item = tree_item
 
     # the tree
 
@@ -1389,6 +1345,31 @@ class ManageFavouritesDialog(QDialog):
         # started meanwhile, for it to be ready once the mouse has rested
         self._clip_previewer().warm_up()
 
+    def _gallery_hovered(self, tree_item):
+        """The cover the mouse rests on shown moving in its tile, a moment
+        after it has come to it."""
+
+        if tree_item is not None and tree_item is self._preview_item:
+            return
+
+        self.stop_preview()
+
+        if tree_item is None:
+            return
+
+        video = tree_item.data(0, ITEM_FAVOURITE)
+
+        if QApplication.mouseButtons() != Qt.NoButton:
+            return
+        if not Path(video.path).is_file():
+            return
+
+        self._preview_item = tree_item
+        self._preview_timer.start()
+
+        # started meanwhile, for it to be ready once the mouse has rested
+        self._clip_previewer().warm_up()
+
     def _show_preview(self):
         self._preview_timer.stop()
         tree_item = self._preview_item
@@ -1398,6 +1379,15 @@ class ManageFavouritesDialog(QDialog):
 
         path = Path(tree_item.data(0, ITEM_FAVOURITE).path)
         previewer = self._clip_previewer()
+
+        if self.is_covers_view:
+            # as big as the tile it is shown in
+            tile = self.gallery.tile_size
+            if not previewer.is_readable(path) or not previewer.play(
+                path, size=max(tile.width(), tile.height())
+            ):
+                self._preview_item = None
+            return
 
         size = Settings().get("favourites/preview_size")
 
@@ -1423,7 +1413,7 @@ class ManageFavouritesDialog(QDialog):
             return
 
         if self.is_covers_view:
-            self.pane.show_frame(QPixmap.fromImage(image))
+            self.gallery.show_frame(self._preview_item, image)
             return
 
         self._preview.show_frame(QPixmap.fromImage(image), QCursor.pos())
@@ -1432,6 +1422,7 @@ class ManageFavouritesDialog(QDialog):
         self._preview_timer.stop()
         self._preview_item = None
         self._preview.hide()
+        self.gallery.stop_frames()
 
         if self._previewer is not None:
             self._previewer.stop()
@@ -1626,10 +1617,7 @@ class ManageFavouritesDialog(QDialog):
         if self.is_covers_view:
             self.gallery.update_covers(self.covers.found_now)
 
-            picked = self._picked_one()
-            if picked is not None and picked.data(0, ITEM_FAVOURITE) is not None:
-                self.pane.set_cover(self.covers.kept_picture(picked))
-
+        self.covers_spinner.setVisible(self.covers.is_looking)
         self.covers_progress.setText(self.covers.progress_txt())
         self.stop_covers_button.setVisible(self.covers.is_looking)
         self._update_cover_buttons()
