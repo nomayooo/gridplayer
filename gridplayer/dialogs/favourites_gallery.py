@@ -316,12 +316,13 @@ class CoverGrid(QListWidget):
         self.setResizeMode(QListView.Adjust)
         self.setUniformItemSizes(True)
         self.setTextElideMode(Qt.ElideRight)
-        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        # several picked with Ctrl or Shift, or by dragging round them
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.NoFrame)
         self.viewport().setAutoFillBackground(False)
-        # the one picked framed, its cover left as it is
+        # those picked framed, their covers left as they are
         self.setStyleSheet(
             "QListWidget::item { border: 3px solid transparent; }"
             "QListWidget::item:selected {"
@@ -370,6 +371,8 @@ class FavouritesGallery(QWidget):
 
     # a video or a folder picked, None for nothing
     picked = pyqtSignal(object)
+    # several picked, videos and folders, the one last picked last
+    picked_many = pyqtSignal(list)
     # a video opened (a double click)
     opened = pyqtSignal(object)
     # the video under the mouse, None once it has gone
@@ -938,6 +941,10 @@ class FavouritesGallery(QWidget):
     def _clicked(self, tile: QListWidgetItem) -> None:
         tree_item = self._item_of(tile)
 
+        # picked among others, not gone into
+        if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
+            return
+
         if id(tree_item) in self._folder_tiles:
             # after this click is done with, its grid going with the rest
             QTimer.singleShot(0, lambda: self.enter(tree_item))
@@ -1101,19 +1108,56 @@ class FavouritesGallery(QWidget):
             return
 
         selected = row.selectedItems()
+        # picked with Ctrl or Shift: added to those of the other rows
+        is_adding = bool(
+            QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
+        )
 
-        if not selected:
+        if not selected and not is_adding:
             return
 
         self._is_showing = True
-        for other in self._rows:
-            if other is not row:
-                other.clearSelection()
+        if not is_adding:
+            for other in self._rows:
+                if other is not row:
+                    other.clearSelection()
         for button in self._titles.values():
             button.setChecked(False)
         self._is_showing = False
 
-        self.picked.emit(self._item_of(selected[0]))
+        self._say_picked(row)
+
+    def _say_picked(self, row: CoverGrid | None = None) -> None:
+        """Those picked said: one alone as picked, several as picked_many,
+        the current tile of the row picked in last."""
+
+        tiles = [tile for grid in self._rows for tile in grid.selectedItems()]
+
+        if row is not None and row.currentItem() in tiles:
+            # the one picked last, last
+            tiles.remove(row.currentItem())
+            tiles.append(row.currentItem())
+
+        items = [self._item_of(tile) for tile in tiles]
+
+        if len(items) == 1:
+            self.picked.emit(items[0])
+        elif items:
+            self.picked_many.emit(items)
+        else:
+            self.picked.emit(None)
+
+    def select_all(self) -> None:
+        """Every tile shown picked: the videos and folders where it is."""
+
+        self._is_showing = True
+        for row in self._rows:
+            row.selectAll()
+        for button in self._titles.values():
+            button.setChecked(False)
+        self._is_showing = False
+
+        self._say_picked()
 
     def _title_clicked(self, folder_item) -> None:
         if folder_item is self._tree.invisibleRootItem():
@@ -1123,7 +1167,8 @@ class FavouritesGallery(QWidget):
         self.show_selection()
 
     def show_selection(self) -> None:
-        """The tree's pick shown: the video's tile, or the folder's title."""
+        """The tree's pick shown: the video's tile, or the folder's title;
+        several picked, each of their tiles, the current one scrolled to."""
 
         self._is_showing = True
 
@@ -1135,6 +1180,15 @@ class FavouritesGallery(QWidget):
             row.clearSelection()
         for button in self._titles.values():
             button.setChecked(False)
+
+        for tree_item in self._tree.selectedItems():
+            if tree_item is current:
+                continue
+            found = self._tiles.get(id(tree_item)) or self._folder_tiles.get(
+                id(tree_item)
+            )
+            if found is not None:
+                found[1].setSelected(True)
 
         if current is not None:
             found = self._tiles.get(id(current)) or self._folder_tiles.get(id(current))
@@ -1209,9 +1263,8 @@ class FavouritesGallery(QWidget):
                 self._hover(None)
 
         if event.type() == QEvent.FocusIn and isinstance(watched, CoverGrid):
-            # the row taken to: its tile picked anew
-            selected = watched.selectedItems()
-            if selected and not self._is_showing:
-                self.picked.emit(self._item_of(selected[0]))
+            # the row taken to: those picked said anew
+            if watched.selectedItems() and not self._is_showing:
+                self._say_picked(watched)
 
         return super().eventFilter(watched, event)
