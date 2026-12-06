@@ -3,9 +3,11 @@ Favourites or a playlist, until it is first played (see utils.covers);
 and after, small in a corner of the cell while it is paused, as the
 settings say.
 
-A video with no cover of its own has a frame of it instead, taken at a
-random point and kept (see utils.frame_covers), if the settings say so:
-one whose cover is looked for and not found, and one not looked for."""
+A video with no cover of its own shows a frame of it instead, if one was
+taken and kept (see utils.frame_covers) and the settings say so: one whose
+cover is looked for and not found, and one not looked for. A frame is
+taken only when asked: here by New Random Cover Frame, or in Manage
+Favourites."""
 
 from pathlib import Path
 
@@ -60,7 +62,7 @@ class CoverControl(VideoBlockPart):
         """The video put in the cell: its cover looked up, if it is to have
         one, and shown as it comes; said to be looked for meanwhile, unless
         it was kept, and said not to be found, if it is not. With none to
-        look for, or none found, a frame of it instead."""
+        look for, or none found, the frame kept of it instead, if any."""
 
         self._forget_thumbnail()
         self._forget_frame()
@@ -86,10 +88,7 @@ class CoverControl(VideoBlockPart):
         # not looked for: a frame of it, if it is to have one
         if not is_kept and not (rule.is_set and covers.is_matching(uri, rule.pattern)):
             self._let_go()
-
-            if self.is_frame_wanted:
-                self._ask_frame(uri, is_cover=True)
-
+            self._show_kept_frame(uri)
             return
 
         fetcher = covers.fetcher()
@@ -131,9 +130,13 @@ class CoverControl(VideoBlockPart):
             translate("Covers", "Taking a new frame..."), is_lasting=True
         )
 
-        self._ask_frame(
-            uri, is_cover=self._is_frame_cover and self.is_shown, is_again=True
+        params = self._block.video_params
+        # over the video in place of the frame shown, or of none shown
+        is_cover = (self._is_frame_cover and self.is_shown) or (
+            bool(params.is_cover_wanted) and not self.is_shown
         )
+
+        self._ask_frame(uri, is_cover=is_cover, is_again=True)
 
     @property
     def is_thumbnail_shown(self) -> bool:
@@ -240,9 +243,8 @@ class CoverControl(VideoBlockPart):
         if image is None:
             uri = self._uri()
 
-            if self.is_frame_wanted and uri is not None:
+            if uri is not None and self._show_kept_frame(uri):
                 self._key = None
-                self._ask_frame(uri, is_cover=True)
                 return
 
             self._block.overlay.show_cover_note(translate("Covers", "No cover found"))
@@ -250,6 +252,29 @@ class CoverControl(VideoBlockPart):
 
         self._block.overlay.clear_cover_note()
         self._block.overlay.set_cover(image)
+
+    def _show_kept_frame(self, uri: Path) -> bool:
+        """The frame kept of it shown as its cover, if frames are wanted:
+        whether there is one."""
+
+        if not self.is_frame_wanted:
+            return False
+
+        key = frame_covers.frame_key(uri)
+        data = covers.kept_cover(key)
+        image = QImage.fromData(data) if data else QImage()
+
+        if image.isNull():
+            return False
+
+        self._frame_key = key
+        self._is_frame_cover = True
+
+        overlay = self._block.overlay
+        overlay.clear_cover_note()
+        overlay.set_cover(image)
+
+        return True
 
     def _ask_frame(self, uri: Path, is_cover: bool, is_again: bool = False):
         fetcher = frame_covers.fetcher()
@@ -261,12 +286,6 @@ class CoverControl(VideoBlockPart):
         self._frame_key = frame_covers.frame_key(uri)
         self._is_frame_cover = is_cover
         self._is_new_frame = is_again
-
-        if is_cover and not is_again and not covers.is_kept(self._frame_key):
-            self._block.overlay.show_cover_note(
-                translate("Covers", "Taking a frame for the cover..."),
-                is_lasting=True,
-            )
 
         fetcher.frame(uri, is_again=is_again)
 

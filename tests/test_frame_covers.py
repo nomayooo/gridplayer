@@ -398,66 +398,73 @@ def _played_then_paused(block):
 
 
 class TestTheCell:
-    def test_taken_for_one_not_looked_for(self, opened, frame_fetcher, cover_fetcher):
+    def test_none_taken_by_itself(self, opened, frame_fetcher, cover_fetcher):
         block = opened()
 
-        assert frame_fetcher.asked == [(block.video_params.uri, False)]
+        assert frame_fetcher.asked == []
         assert cover_fetcher.asked == []
-        assert block.overlay.cover_note == "Taking a frame for the cover..."
+        assert not block.cover.is_shown
+        assert block.overlay.cover_note is None
 
-    def test_shown_once_taken(self, opened, frame_fetcher):
+    def test_the_one_kept_shown(self, opened, tmp_path):
+        covers.keep_cover(frame_key(tmp_path / "Holiday" / "sea.mkv"), _png())
+
         block = opened()
-
-        frame_fetcher.answer(block.video_params.uri, QImage.fromData(_png()))
 
         assert block.cover.is_shown
         assert block.overlay.cover_note is None
 
-    def test_taken_for_one_looked_for_and_not_found(
-        self, opened, frame_fetcher, cover_fetcher
+    def test_the_one_kept_shown_for_one_looked_for_and_not_found(
+        self, opened, frame_fetcher, cover_fetcher, tmp_path
     ):
+        covers.keep_cover(frame_key(tmp_path / "Birthday" / "sea.mkv"), _png())
         cover_fetcher.is_answering = False
         block = opened(folder="Birthday")
 
-        assert frame_fetcher.asked == []
+        assert not block.cover.is_shown
 
         cover_fetcher.answer(None)
 
-        assert frame_fetcher.asked == [(block.video_params.uri, False)]
+        assert block.cover.is_shown
+        assert block.overlay.cover_note is None
+        assert frame_fetcher.asked == []
 
-    def test_not_for_one_whose_cover_is_found(
-        self, opened, frame_fetcher, cover_fetcher
-    ):
-        cover_fetcher.image = QImage.fromData(_png())
+    def test_not_found_said_with_none_kept(self, opened, frame_fetcher, cover_fetcher):
+        cover_fetcher.is_answering = False
+        block = opened(folder="Birthday")
+
+        cover_fetcher.answer(None)
+
+        assert block.overlay.cover_note == "No cover found"
+        assert frame_fetcher.asked == []
+
+    def test_its_own_cover_rather(self, opened, cover_fetcher, tmp_path):
+        covers.keep_cover(frame_key(tmp_path / "Birthday" / "sea.mkv"), _png())
+        cover_fetcher.image = QImage.fromData(_png("blue"))
+
         block = opened(folder="Birthday")
 
         assert block.cover.is_shown
-        assert frame_fetcher.asked == []
+        assert block.cover._frame_key is None
 
-    def test_said_when_none_could_be_taken(self, opened, frame_fetcher):
-        block = opened()
-
-        frame_fetcher.answer(block.video_params.uri, None)
-
-        assert not block.cover.is_shown
-        assert block.overlay.cover_note == "No frame could be taken"
-
-    def test_none_when_switched_off(self, opened, frame_fetcher, frames_wanted):
+    def test_none_shown_when_switched_off(self, opened, frames_wanted, tmp_path):
         frames_wanted["covers/random_frame"] = False
+        covers.keep_cover(frame_key(tmp_path / "Holiday" / "sea.mkv"), _png())
 
         block = opened()
 
-        assert frame_fetcher.asked == []
         assert not block.cover.is_shown
 
-    def test_none_for_one_not_opened_with_a_cover(self, opened, frame_fetcher):
-        opened(is_cover_wanted=False)
+    def test_none_for_one_not_opened_with_a_cover(self, opened, tmp_path):
+        covers.keep_cover(frame_key(tmp_path / "Holiday" / "sea.mkv"), _png())
 
-        assert frame_fetcher.asked == []
+        block = opened(is_cover_wanted=False)
 
-    def test_gone_once_played(self, opened, frame_fetcher):
+        assert not block.cover.is_shown
+
+    def test_gone_once_played(self, opened, tmp_path):
+        covers.keep_cover(frame_key(tmp_path / "Holiday" / "sea.mkv"), _png())
         block = opened()
-        frame_fetcher.answer(block.video_params.uri, QImage.fromData(_png()))
 
         block.set_pause(False)
 
@@ -465,12 +472,35 @@ class TestTheCell:
 
 
 class TestANewOne:
-    def test_asked_again_and_shown_in_place_of_the_one_before(
-        self, opened, frame_fetcher
-    ):
+    def test_taken_and_shown_for_one_with_none(self, opened, frame_fetcher):
         block = opened()
         uri = block.video_params.uri
+
+        block.cover.new_frame()
+
+        assert frame_fetcher.asked == [(uri, True)]
+        assert block.overlay.cover_note == "Taking a new frame..."
+
         frame_fetcher.answer(uri, QImage.fromData(_png()))
+
+        assert block.cover.is_shown
+        assert block.overlay.cover_note is None
+
+    def test_said_when_none_could_be_taken(self, opened, frame_fetcher):
+        block = opened()
+
+        block.cover.new_frame()
+        frame_fetcher.answer(block.video_params.uri, None)
+
+        assert not block.cover.is_shown
+        assert block.overlay.cover_note == "No frame could be taken"
+
+    def test_asked_again_and_shown_in_place_of_the_one_before(
+        self, opened, frame_fetcher, tmp_path
+    ):
+        covers.keep_cover(frame_key(tmp_path / "Holiday" / "sea.mkv"), _png())
+        block = opened()
+        uri = block.video_params.uri
 
         block.cover.new_frame()
 
@@ -569,6 +599,7 @@ class TestTheMenuItem:
 HOLIDAY = Path("/mnt/a/Holiday")
 
 NO_PATTERN = CoverRule("", sources=RULE.sources)
+WITH_PATTERN = CoverRule("holiday", sources=RULE.sources)
 
 
 def _favourites():
@@ -589,16 +620,34 @@ def _favourites():
 
 
 @pytest.fixture
-def favourites_dialog(monkeypatch, tmp_path, frame_fetcher):
+def site(monkeypatch):
+    """The cover searches, answered when told to."""
+
+    from tests.test_favourites_covers import _Fetcher
+
+    fake = _Fetcher()
+    monkeypatch.setattr(covers, "fetcher", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def make_dialog(monkeypatch, tmp_path, frame_fetcher, site):
     folder = tmp_path / "covers"
     monkeypatch.setattr(covers, "covers_dir", lambda: folder)
-    # a site to look on, but not which videos to look for
-    monkeypatch.setattr(covers, "rule_from_settings", lambda: NO_PATTERN)
     monkeypatch.setattr(frame_covers, "is_on", lambda: True)
 
-    covers.keep_cover(cover_key(NO_PATTERN, "sea"), _png())
+    def make(rule=NO_PATTERN):
+        monkeypatch.setattr(covers, "rule_from_settings", lambda: rule)
+        covers.keep_cover(cover_key(rule, "sea"), _png())
+        return ManageFavouritesDialog(_favourites())
 
-    return ManageFavouritesDialog(_favourites())
+    return make
+
+
+@pytest.fixture
+def favourites_dialog(make_dialog):
+    # a site to look on, but not which videos to look for
+    return make_dialog()
 
 
 def _answer_all(frame_fetcher, color="green"):
@@ -607,47 +656,170 @@ def _answer_all(frame_fetcher, color="green"):
         frame_fetcher.answer(path, QImage.fromData(_png(color)))
 
 
-class TestInFavourites:
-    def test_taken_for_those_with_no_cover(self, favourites_dialog, frame_fetcher):
-        assert sorted(path.name for path, _ in frame_fetcher.asked) == [
-            "sand.mp4",
-            "sun.mp4",
-        ]
+def _asked(frame_fetcher):
+    return sorted((path.name, again) for path, again in frame_fetcher.asked)
 
-    def test_the_column_shown_for_them(self, favourites_dialog, frame_fetcher):
+
+class TestNotOnOpening:
+    def test_none_taken(self, favourites_dialog, frame_fetcher):
+        assert frame_fetcher.asked == []
+
+    def test_the_column_shown_for_them(self, favourites_dialog):
         assert not favourites_dialog.tree.isColumnHidden(COLUMN_COVER)
+        # outside the pattern: said once it has one, as with covers
+        assert _tree_item(favourites_dialog, 1, 0).text(COLUMN_COVER) == ""
+
+    def test_those_kept_shown(self, make_dialog):
+        covers.keep_cover(frame_key(HOLIDAY / "sun.mp4"), _png())
+
+        dialog = make_dialog()
+
+        assert _tree_item(dialog, 1, 0).text(COLUMN_COVER) == "Random frame"
+
+
+class TestFindingAllMissing:
+    def test_frames_taken_of_those_not_looked_for(
+        self, favourites_dialog, frame_fetcher, site
+    ):
+        button = favourites_dialog.find_missing_button
+        assert button.isEnabled()
+
+        button.click()
+
+        assert site.asked == []
+        assert _asked(frame_fetcher) == [("sand.mp4", False), ("sun.mp4", False)]
+        assert favourites_dialog.covers.is_looking
+        assert favourites_dialog.covers_progress.text() == (
+            "Looking for covers: 0 of 2"
+        )
+        assert _tree_item(favourites_dialog, 1, 0).text(COLUMN_COVER) == (
+            "Taking a frame..."
+        )
+        assert favourites_dialog.covers.is_looking_for(
+            _tree_item(favourites_dialog, 1, 0)
+        )
+
+    def test_said_once_taken(self, favourites_dialog, frame_fetcher):
+        favourites_dialog.find_missing_button.click()
 
         _answer_all(frame_fetcher)
 
-        item = _tree_item(favourites_dialog, 1, 0)
-        assert item.text(COLUMN_COVER) == "Random frame"
-        assert not item.icon(COLUMN_COVER).isNull()
+        assert not favourites_dialog.covers.is_looking
+        assert _tree_item(favourites_dialog, 1, 0).text(COLUMN_COVER) == (
+            "Random frame"
+        )
+        assert favourites_dialog.covers_progress.text() == (
+            "Random frames taken: 2 of 2"
+        )
+        # none missing now
+        assert not favourites_dialog.find_missing_button.isEnabled()
 
+    def test_not_taken_again_once_kept(self, make_dialog, frame_fetcher):
+        covers.keep_cover(frame_key(HOLIDAY / "sun.mp4"), _png())
+        dialog = make_dialog()
+
+        dialog.find_missing_button.click()
+
+        assert _asked(frame_fetcher) == [("sand.mp4", False)]
+
+    def test_covers_looked_for_first(self, make_dialog, frame_fetcher, site):
+        dialog = make_dialog(WITH_PATTERN)
+
+        dialog.find_missing_button.click()
+
+        assert sorted(name for name, _ in site.asked) == ["sand", "sun"]
+        assert frame_fetcher.asked == []
+
+        site.answer("sun", False)
+
+        assert _asked(frame_fetcher) == [("sun.mp4", False)]
+
+        covers.keep_cover(cover_key(WITH_PATTERN, "sand"), _png())
+        site.answer("sand", True)
+
+        assert _asked(frame_fetcher) == [("sun.mp4", False)]
+        assert dialog.covers.is_looking
+
+        _answer_all(frame_fetcher)
+
+        assert dialog.covers_progress.text() == (
+            "Covers found: 1 of 2; Random frames taken: 1 of 1"
+        )
+
+    def test_stopped(self, favourites_dialog, frame_fetcher):
+        favourites_dialog.find_missing_button.click()
+
+        favourites_dialog.stop_covers_button.click()
+
+        assert frame_fetcher.asked == []
+        assert not favourites_dialog.covers.is_looking
+        # outside the pattern: said once it has one, as with covers
+        assert _tree_item(favourites_dialog, 1, 0).text(COLUMN_COVER) == ""
+
+
+class TestFindingThoseSelected:
+    def test_looked_for_then_framed(self, favourites_dialog, frame_fetcher, site):
+        _tree_item(favourites_dialog, 1).setSelected(True)
+
+        favourites_dialog.find_cover_button.click()
+
+        assert sorted(name for name, _ in site.asked) == [
+            ("sand"),
+            ("sun"),
+        ]
+        assert frame_fetcher.asked == []
+
+        site.answer("sun", False)
+        site.answer("sand", False)
+
+        assert _asked(frame_fetcher) == [("sand.mp4", False), ("sun.mp4", False)]
+
+    def test_framed_with_no_sites(self, make_dialog, frame_fetcher, site):
+        dialog = make_dialog(CoverRule(""))
+        _tree_item(dialog, 1).setSelected(True)
+
+        assert dialog.find_cover_button.isEnabled()
+        dialog.find_cover_button.click()
+
+        assert site.asked == []
+        # sea's own cover is not one there are sites for: framed too
+        assert _asked(frame_fetcher) == [("sand.mp4", False), ("sun.mp4", False)]
+
+    def test_none_for_one_with_its_own_cover(
+        self, favourites_dialog, frame_fetcher, site
+    ):
+        _tree_item(favourites_dialog, 0).setSelected(True)
+
+        favourites_dialog.find_cover_button.click()
+        site.answer("sea", False)
+
+        assert frame_fetcher.asked == []
+
+
+class TestShown:
     def test_drawn_in_the_covers(self, favourites_dialog, frame_fetcher):
         favourites_dialog.show_view(FavouritesView.COVERS)
         favourites_dialog.gallery.enter(_tree_item(favourites_dialog, 1))
 
+        favourites_dialog.find_missing_button.click()
         _answer_all(frame_fetcher)
 
         sun = _tree_item(favourites_dialog, 1, 0)
         assert favourites_dialog.covers.shown_key(sun) == frame_key(HOLIDAY / "sun.mp4")
         drawn = favourites_dialog.gallery._drawn_with[id(sun)]
-        assert drawn[0] == frame_key(HOLIDAY / "sun.mp4")
+        assert drawn == (frame_key(HOLIDAY / "sun.mp4"), False)
 
-    def test_not_taken_again_once_kept(self, monkeypatch, tmp_path, frame_fetcher):
-        folder = tmp_path / "covers"
-        monkeypatch.setattr(covers, "covers_dir", lambda: folder)
-        monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
-        monkeypatch.setattr(frame_covers, "is_on", lambda: True)
-        for name in ("sea", "sun", "sand"):
-            covers.keep_cover(frame_key(HOLIDAY / f"{name}.mp4"), _png())
-
-        ManageFavouritesDialog(_favourites())
-
-        assert frame_fetcher.asked == []
-
-    def test_a_new_one_for_those_selected(self, favourites_dialog, frame_fetcher):
+    def test_the_cover_beside_the_preview(self, favourites_dialog, frame_fetcher):
+        favourites_dialog.find_missing_button.click()
         _answer_all(frame_fetcher)
+
+        assert favourites_dialog.covers.kept_picture(
+            _tree_item(favourites_dialog, 1, 1)
+        )
+
+
+class TestANewOneInFavourites:
+    def test_for_those_selected(self, favourites_dialog, frame_fetcher):
         button = favourites_dialog.new_frame_button
 
         _tree_item(favourites_dialog, 0).setSelected(True)
@@ -659,25 +831,16 @@ class TestInFavourites:
 
         button.click()
 
-        assert sorted((path.name, again) for path, again in frame_fetcher.asked) == [
-            ("sand.mp4", True),
-            ("sun.mp4", True),
-        ]
+        assert _asked(frame_fetcher) == [("sand.mp4", True), ("sun.mp4", True)]
 
-    def test_none_when_switched_off(self, monkeypatch, tmp_path, frame_fetcher):
-        monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "covers")
-        monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
-        monkeypatch.setattr(frame_covers, "is_on", lambda: False)
 
-        dialog = ManageFavouritesDialog(_favourites())
+def test_none_when_switched_off(monkeypatch, tmp_path, frame_fetcher, site):
+    monkeypatch.setattr(covers, "covers_dir", lambda: tmp_path / "covers")
+    monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
+    monkeypatch.setattr(frame_covers, "is_on", lambda: False)
 
-        assert frame_fetcher.asked == []
-        assert dialog.tree.isColumnHidden(COLUMN_COVER)
-        assert dialog.new_frame_button.isHidden()
+    dialog = ManageFavouritesDialog(_favourites())
 
-    def test_the_cover_beside_the_preview(self, favourites_dialog, frame_fetcher):
-        _answer_all(frame_fetcher)
-
-        assert favourites_dialog.covers.kept_picture(
-            _tree_item(favourites_dialog, 1, 1)
-        )
+    assert dialog.tree.isColumnHidden(COLUMN_COVER)
+    assert dialog.new_frame_button.isHidden()
+    assert not dialog.find_missing_button.isEnabled()

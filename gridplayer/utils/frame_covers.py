@@ -5,8 +5,10 @@ Taken by ffmpeg somewhere between a tenth of the way in and nine tenths, past
 an opening and before the credits; a frame almost all one colour (black,
 a fade) tried again elsewhere, the best of a few kept. Kept once, in a
 folder of the covers folder, under the file's path: the same picture every
-time, until another is asked for (New Random Frame). A cover found for the
-video is shown in its place: the frame is only had where there is none.
+time, until another is asked for (New Random Frame). Taken only when
+asked, as covers are looked for: by Manage Favourites' Find Covers, or by
+New Random Cover Frame. A cover found for the video is shown in its place:
+the frame is only had where there is none.
 
 The pure part (where in the video, the command, whether a frame is flat) is
 apart from the taking, done off the GUI thread by FrameFetcher.
@@ -313,6 +315,18 @@ class FrameFetcher(QObject):
 
     def is_asked(self, key: str) -> bool:
         return key in self._asked
+
+    def cancel(self, key: str) -> bool:
+        """Not taken, if it is still waiting to be: whether it was."""
+
+        future = self._asked.get(key)
+
+        if future is None or not future.cancel():
+            return False
+
+        del self._asked[key]
+
+        return True
 
     def stop(self):
         self._pool.shutdown(wait=False, cancel_futures=True)
