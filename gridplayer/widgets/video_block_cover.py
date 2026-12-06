@@ -35,6 +35,10 @@ class CoverControl(VideoBlockPart):
         self._is_new_frame = False
         self._is_listening_frames = False
 
+        # the cover being set from a link, by its key
+        self._url_key: str | None = None
+        self._is_listening_url = False
+
         # the cover shown small while paused, read once a video, by its key
         self._thumbnail_key: str | None = None
         self._thumbnail: QImage | None = None
@@ -138,6 +142,72 @@ class CoverControl(VideoBlockPart):
 
         self._ask_frame(uri, is_cover=is_cover, is_again=True)
 
+    def set_from_url_dialog(self):
+        """Its cover set from a link asked for (Set Cover from URL)."""
+
+        uri = self._uri()
+
+        if uri is None:
+            return
+
+        from gridplayer.dialogs.cover_url import ask_cover_url
+
+        url = ask_cover_url(self._block, uri.name)
+
+        if url:
+            self.set_from_url(url)
+
+    def set_from_url(self, url: str):
+        """Its cover set to the picture at a link, kept in place of any
+        before, or a frame: shown where that was, over the video while it
+        is waiting to be played, small while paused after."""
+
+        uri = self._uri()
+
+        if uri is None:
+            return
+
+        fetcher = covers.fetcher()
+
+        if not self._is_listening_url:
+            fetcher.found.connect(self._on_url_found)
+            fetcher.not_set.connect(self._on_url_not_set)
+            self._is_listening_url = True
+
+        self._block.overlay.show_cover_note(
+            translate("Covers", "Setting cover..."), is_lasting=True
+        )
+        self._url_key = fetcher.set_from_url(covers.rule_from_settings(), uri.stem, url)
+
+    def _on_url_found(self, key: str, image):
+        if key != self._url_key or image is None:
+            return
+
+        self._url_key = None
+        params = self._block.video_params
+        overlay = self._block.overlay
+
+        if params is not None and params.is_cover_wanted:
+            # its own now, not the frame
+            self._frame_key = None
+            self._is_frame_cover = False
+            overlay.clear_cover_note()
+            overlay.set_cover(image)
+        else:
+            overlay.show_cover_note(translate("Covers", "Cover set"))
+
+        self._forget_thumbnail()
+        self.playback_changed()
+
+    def _on_url_not_set(self, key: str, why: str):
+        if key != self._url_key:
+            return
+
+        self._url_key = None
+        self._block.overlay.show_cover_note(
+            translate("Covers", "Cover not set: {WHY}").format(WHY=why)
+        )
+
     @property
     def is_thumbnail_shown(self) -> bool:
         return self._block.overlay.has_cover_thumbnail
@@ -230,6 +300,13 @@ class CoverControl(VideoBlockPart):
         if self._is_listening_frames:
             frame_covers.fetcher().found.disconnect(self._on_frame)
             self._is_listening_frames = False
+
+        if self._is_listening_url:
+            fetcher = covers.fetcher()
+            fetcher.found.disconnect(self._on_url_found)
+            fetcher.not_set.disconnect(self._on_url_not_set)
+            self._is_listening_url = False
+        self._url_key = None
 
     def _on_found(self, key: str, image):
         if key != self._key:

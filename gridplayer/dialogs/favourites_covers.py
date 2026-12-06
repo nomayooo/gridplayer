@@ -50,6 +50,8 @@ class FavouriteCovers(QObject):
     progressed = pyqtSignal()
     # frames have come, by their keys
     framed = pyqtSignal(set)
+    # a cover set from a link could not be: the video's name, and why
+    not_set = pyqtSignal(str, str)
 
     def __init__(self, tree, column: int, favourite_role: int, parent=None):
         super().__init__(parent)
@@ -71,6 +73,8 @@ class FavouriteCovers(QObject):
         self._own: set[str] = set()
 
         self._fetcher = None
+        # those being set from a link, by this window
+        self._from_url: set[str] = set()
 
         # the frames this window takes, and how each went: those being
         # taken among them, by their keys, and the videos each is of
@@ -97,13 +101,14 @@ class FavouriteCovers(QObject):
     # the column
 
     def key_of(self, tree_item, is_any: bool = False) -> str | None:
-        """What its cover is kept under; None for a folder, or with no
-        site to look on. Any: whatever its path; else None for a video
-        whose file does not match the pattern set."""
+        """What its cover is kept under; None for a folder. Any: whatever
+        its path; else None for a video whose file does not match the
+        pattern set (none does with no site to look on). One kept is had
+        with no site too: set from a link (set_from_url)."""
 
         video = tree_item.data(0, self._favourite_role)
 
-        if video is None or not self.has_sources:
+        if video is None:
             return None
 
         path = Path(video.path)
@@ -382,8 +387,12 @@ class FavouriteCovers(QObject):
     # those to look for
 
     def keys_of(self, tree_items, is_any: bool = False) -> list[str]:
-        """Those that can have a cover, of these and of those within the
-        folders among them, each once. Any: whatever their paths."""
+        """Those that can have a cover looked for, of these and of those
+        within the folders among them, each once: none with no site to
+        look on. Any: whatever their paths."""
+
+        if not self.has_sources:
+            return []
 
         keys = []
 
@@ -604,6 +613,7 @@ class FavouriteCovers(QObject):
 
         if self._fetcher is not None:
             self._fetcher.searched.disconnect(self._on_searched)
+            self._fetcher.not_set.disconnect(self._on_not_set)
             self._fetcher = None
 
         if self._frame_fetcher is not None:
@@ -611,14 +621,49 @@ class FavouriteCovers(QObject):
             self._frame_fetcher = None
             self._framing = {}
 
+    def set_from_url(self, tree_item, url: str) -> None:
+        """Its cover set to the picture at a link, in place of any kept or
+        a frame: said as it is looked for is, and said not_set, with why,
+        should it not be."""
+
+        key = self.key_of(tree_item, is_any=True)
+
+        if key is None:
+            return
+
+        self._begin_round()
+        fetcher = self._connected_fetcher()
+
+        if key not in self._looking:
+            self._looked_for.append(key)
+            self._looking.add(key)
+        self._not_found.discard(key)
+        self._own.add(key)
+        self._from_url.add(key)
+
+        fetcher.set_from_url(
+            self.rule, Path(tree_item.data(0, self._favourite_role).path).stem, url
+        )
+
+        self._show_keys({key})
+        self.progressed.emit()
+
     def _connected_fetcher(self):
         if self._fetcher is None:
             self._fetcher = covers.fetcher()
             self._fetcher.searched.connect(self._on_searched)
+            self._fetcher.not_set.connect(self._on_not_set)
 
         return self._fetcher
 
+    def _on_not_set(self, key: str, why: str):
+        if key in self._from_url:
+            self._from_url.discard(key)
+            self.not_set.emit(self.names_of([key]).get(key, ""), why)
+
     def _on_searched(self, key: str, is_found: bool):
+        self._from_url.discard(key)
+
         if key not in self._looking:
             return
 

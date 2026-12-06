@@ -228,6 +228,7 @@ SECTIONS = MappingProxyType(
                     "Deinterlace Mode - Film NTSC (IVTC)",
                 ),
                 "New Random Frame",
+                "Set Cover from URL",
                 "---",
                 "Take Screenshot",
             ),

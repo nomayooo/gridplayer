@@ -412,6 +412,75 @@ def _searched_on(source: CoverSource, name: str, client) -> bytes | None:
     return picture.data
 
 
+# a page's own picture, where a link to a page is given for a cover
+PAGE_PICTURE_SELECTOR = 'meta[property="og:image"], meta[name="twitter:image"]'
+
+
+def picture_at(url: str, client=None) -> tuple[bytes | None, str]:
+    """The picture a link given for a cover is of (Set Cover from URL),
+    and why there is none: the picture itself; or a page's own, the one it
+    gives to be shown for it where it is shared; or a picture file on this
+    computer, by its path or a file:// link."""
+
+    url = url.strip()
+
+    if not url:
+        return None, "no link"
+
+    local = _local_path(url)
+
+    if local is not None:
+        try:
+            data = local.read_bytes()
+        except OSError as e:
+            return None, str(e)
+
+        if not _is_picture(data):
+            return None, "not a picture"
+
+        return data, ""
+
+    if client is None:
+        client = CoverClient.from_settings()
+
+    fetched = client.get(url, MAX_COVER_BYTES)
+
+    if not fetched.is_ok:
+        if fetched.is_blocked and client.has_flaresolverr:
+            fetched = client.page(url)
+        if not fetched.is_ok:
+            return None, fetched.why
+
+    if _is_picture(fetched.data):
+        return fetched.data, ""
+
+    link = cover_link_in(fetched.data, PAGE_PICTURE_SELECTOR, url)
+
+    if link is None:
+        return None, "not a picture, nor a page with one of its own"
+
+    picture = client.get(link, MAX_COVER_BYTES)
+
+    if not picture.is_ok or not _is_picture(picture.data):
+        return None, f"the page's picture at {link}: {picture.why or 'not a picture'}"
+
+    return picture.data, ""
+
+
+def _local_path(url: str) -> Path | None:
+    if url.casefold().startswith("file:"):
+        from PyQt5.QtCore import QUrl
+
+        return Path(QUrl(url).toLocalFile())
+
+    if "://" in url:
+        return None
+
+    path = Path(url.strip('"'))
+
+    return path if path.is_absolute() else None
+
+
 def _is_picture(data: bytes) -> bool:
     return not QImage.fromData(data).isNull()
 
@@ -623,8 +692,11 @@ class CoverFetcher(QObject):
     found = pyqtSignal(str, object)
     # the key, and whether it was found by searching just now; after found
     searched = pyqtSignal(str, bool)
+    # a cover set from a link (set_from_url) could not be: its key and why
+    not_set = pyqtSignal(str, str)
 
     _came = pyqtSignal(str, object, bool)
+    _not_set = pyqtSignal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -637,6 +709,7 @@ class CoverFetcher(QObject):
         self._asked: dict[str, Future] = {}
 
         self._came.connect(self._on_came)
+        self._not_set.connect(self._on_not_set)
 
     def cover(self, rule: CoverRule, name: str, is_again: bool = False) -> str:
         """Looked up, unless it has been: the key it comes as. Found before,
@@ -665,6 +738,43 @@ class CoverFetcher(QObject):
             )
 
         return key
+
+    def set_from_url(self, rule: CoverRule, name: str, url: str) -> str:
+        """The cover of a file of this name set to the picture at a link
+        (see picture_at), kept in place of any kept before: come as found,
+        and searched (True); or else said not_set, with why, the one kept
+        before still had, then searched (False). The key it comes as."""
+
+        key = cover_key(rule, name)
+
+        if key in self._asked:
+            self.cancel(key)
+
+        self._asked[key] = self._pool.submit(self._fetch_url, key, url)
+
+        return key
+
+    def _fetch_url(self, key: str, url: str):
+        try:
+            data, why = picture_at(url)
+        except Exception as e:
+            _log.exception("Cover not fetched from a link")
+            data, why = None, str(e) or type(e).__name__
+
+        if data is None:
+            self._not_set.emit(key, why)
+            return
+
+        keep_cover(key, data)
+        self._came.emit(key, QImage.fromData(data), True)
+
+    def _on_not_set(self, key: str, why: str):
+        self._asked.pop(key, None)
+
+        self.not_set.emit(key, why)
+        # the one kept before, if any, still had
+        self._found[key] = _kept_image(key)
+        self.searched.emit(key, False)
 
     def is_asked(self, key: str) -> bool:
         return key in self._asked

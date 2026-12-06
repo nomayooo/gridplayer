@@ -862,6 +862,20 @@ class ManageFavouritesDialog(QDialog):
         )
         self.find_missing_button.clicked.connect(self.find_missing_covers)
 
+        self.url_cover_button = QPushButton(
+            translate("Favourites", "Set Cover from URL..."), self
+        )
+        self.url_cover_button.setToolTip(
+            translate(
+                "Favourites",
+                "Sets the cover of the video selected to the picture at a link"
+                " pasted in: a picture's own link, a page's that has one to"
+                " share, or a picture file on this computer.",
+            )
+        )
+        self.url_cover_button.clicked.connect(self.set_selected_cover_from_url)
+        self.covers.not_set.connect(self._cover_not_set)
+
         self.new_frame_button = QPushButton(
             translate("Favourites", "New Random Frame for Selected"), self
         )
@@ -981,6 +995,7 @@ class ManageFavouritesDialog(QDialog):
         cover_actions = QHBoxLayout()
         cover_actions.addWidget(self.find_cover_button)
         cover_actions.addWidget(self.find_missing_button)
+        cover_actions.addWidget(self.url_cover_button)
         cover_actions.addWidget(self.new_frame_button)
         cover_actions.addWidget(self.covers_spinner)
         cover_actions.addWidget(self.covers_progress)
@@ -1638,6 +1653,7 @@ class ManageFavouritesDialog(QDialog):
         self.new_frame_button.setEnabled(
             self.covers.can_make_frames(self.tree.selectedItems())
         )
+        self.url_cover_button.setEnabled(self._picked_video() is not None)
 
     def _set_cover_tooltips(self):
         covers = self.covers
@@ -1723,6 +1739,43 @@ class ManageFavouritesDialog(QDialog):
         frames are wanted, a frame taken of each video left with neither."""
 
         self.covers.find()
+
+    def _picked_video(self):
+        """The one video picked, None for none, a folder or several."""
+
+        picked = self._picked_one()
+
+        if picked is None or picked.data(0, ITEM_FAVOURITE) is None:
+            return None
+
+        return picked
+
+    def set_selected_cover_from_url(self):
+        """The cover of the one video picked set from a link asked for."""
+
+        tree_item = self._picked_video()
+
+        if tree_item is None:
+            return
+
+        url = self.ask_cover_url(tree_item.text(0))
+
+        if url:
+            self.covers.set_from_url(tree_item, url)
+
+    def ask_cover_url(self, name: str) -> str | None:
+        from gridplayer.dialogs.cover_url import ask_cover_url
+
+        return ask_cover_url(self, name)
+
+    def _cover_not_set(self, name: str, why: str):
+        QCustomMessageBox.warning(
+            self,
+            translate("Covers", "Set Cover from URL"),
+            translate(
+                "Favourites", "The cover of {NAME} could not be set: {WHY}"
+            ).format(NAME=name, WHY=why),
+        )
 
     def new_selected_frames(self):
         """Another frame taken for each video picked, and those in the
