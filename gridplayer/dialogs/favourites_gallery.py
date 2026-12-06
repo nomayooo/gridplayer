@@ -66,6 +66,11 @@ GRID_COLUMNS = 4
 TILE_BACKGROUND = QColor("#2b2b2b")
 TILE_TEXT = QColor("#e6e6e6")
 
+# the frame round those picked: blue, the theme's highlight being a grey
+# hard to tell from the covers, in the light theme and the dark
+PICKED_FRAME = QColor("#2f8cff")
+PICKED_FRAME_WIDTH = 4
+
 # the tree item of a tile, by its place in the gallery's list of them
 TILE_INDEX = Qt.UserRole
 
@@ -301,6 +306,19 @@ def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
     return picture
 
 
+def picked_style() -> str:
+    """The tiles' style: those picked framed in blue, focused or not (a
+    grid not focused would show the theme's paler inactive colour)."""
+
+    frame = f"{PICKED_FRAME_WIDTH}px solid {PICKED_FRAME.name()}"
+
+    return (
+        f"QListWidget::item {{ border: {PICKED_FRAME_WIDTH}px solid transparent; }}"
+        f"QListWidget::item:selected {{ border: {frame};"
+        " background: transparent; color: palette(text); }"
+    )
+
+
 class CoverGrid(QListWidget):
     """A folder's videos, so many covers across, as many rows of them as
     there are, all shown: not scrolled itself, the wheel left to the
@@ -322,13 +340,8 @@ class CoverGrid(QListWidget):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.NoFrame)
         self.viewport().setAutoFillBackground(False)
-        # those picked framed, their covers left as they are
-        self.setStyleSheet(
-            "QListWidget::item { border: 3px solid transparent; }"
-            "QListWidget::item:selected {"
-            " border: 3px solid palette(highlight);"
-            " background: transparent; color: palette(text); }"
-        )
+        # those picked framed in blue, their covers left as they are
+        self.setStyleSheet(picked_style())
 
         # the names under them a little bigger than the window's own
         font = QFont(self.font())

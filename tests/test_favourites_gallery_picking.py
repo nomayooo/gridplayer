@@ -254,3 +254,46 @@ class TestTheButtonsOnAll:
         ]
 
         made.reject()
+
+
+class TestPickedShownInBlue:
+    """Those picked framed in blue, easy to tell from the rest: in a row
+    with the focus, and in one without, where the theme's highlight would
+    be a paler grey."""
+
+    @staticmethod
+    def _frame_colour(dialog, name):
+        from gridplayer.dialogs.favourites_gallery import PICKED_FRAME_WIDTH
+
+        grid, tile = _grid_with(dialog, name)
+        _settle()
+        shown = grid.viewport().grab().toImage()
+        rect = grid.visualItemRect(tile)
+        # halfway down its left side, in the frame
+        return shown.pixelColor(
+            rect.left() + PICKED_FRAME_WIDTH // 2, rect.center().y()
+        )
+
+    def test_one_picked_framed_in_blue(self, dialog):
+        from gridplayer.dialogs.favourites_gallery import PICKED_FRAME
+
+        _click(dialog, "Sea")
+
+        assert self._frame_colour(dialog, "Sea") == PICKED_FRAME
+
+    def test_not_picked_not_framed(self, dialog):
+        from gridplayer.dialogs.favourites_gallery import PICKED_FRAME
+
+        _click(dialog, "Sea")
+
+        assert self._frame_colour(dialog, "Sand") != PICKED_FRAME
+
+    def test_blue_in_a_row_without_the_focus(self, dialog):
+        from gridplayer.dialogs.favourites_gallery import PICKED_FRAME
+
+        _click(dialog, "Zoe")
+        _click(dialog, "Sea", Qt.ControlModifier)
+
+        # the focus in the Beach row: Party's, with Zoe, inactive
+        assert self._frame_colour(dialog, "Zoe") == PICKED_FRAME
+        assert self._frame_colour(dialog, "Sea") == PICKED_FRAME
