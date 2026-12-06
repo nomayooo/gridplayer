@@ -888,10 +888,12 @@ class ManageFavouritesDialog(QDialog):
         # shown moving in its tile
         self.gallery = FavouritesGallery(self.tree, ITEM_FAVOURITE, self.covers, self)
         self.gallery.picked.connect(self._gallery_picked)
+        self.gallery.picked_many.connect(self._gallery_picked_many)
         self.gallery.opened.connect(lambda tree_item: self._open([tree_item]))
         self.gallery.hovered.connect(self._gallery_hovered)
         self.gallery.scroll.verticalScrollBar().valueChanged.connect(self.stop_preview)
         QShortcut(QKeySequence.Delete, self.gallery, self.remove_selected)
+        QShortcut(QKeySequence.SelectAll, self.gallery, self.gallery.select_all)
 
         self.views = QStackedWidget(self)
         self.views.addWidget(self.gallery)
@@ -1145,6 +1147,18 @@ class ManageFavouritesDialog(QDialog):
         if tree_item is not None:
             self.tree.setCurrentItem(tree_item, 0, QItemSelectionModel.ClearAndSelect)
         self._is_picking = False
+
+    def _gallery_picked_many(self, tree_items):
+        """Several covers or folders picked: picked in the tree, the last
+        current, for the buttons to work on all of them."""
+
+        self._is_picking = True
+        self.tree.clearSelection()
+        for tree_item in tree_items:
+            tree_item.setSelected(True)
+        self.tree.setCurrentItem(tree_items[-1], 0, QItemSelectionModel.NoUpdate)
+        self._is_picking = False
+        self._update_buttons()
 
     def _selection_changed(self):
         if not self.is_covers_view or self._is_picking:
