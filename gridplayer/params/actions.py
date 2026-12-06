@@ -1308,6 +1308,12 @@ ACTIONS = MappingProxyType(
             "func": ("active", "cover.new_frame"),
             "show_if": "is_active_frame_cover",
         },
+        "Set Cover from URL": {
+            "title": translate("Actions", "Set Cover from URL..."),
+            "icon": "screenshot",
+            "func": ("active", "cover.set_from_url_dialog"),
+            "show_if": "is_active_local_file",
+        },
         "Seek Others (Percent)": {
             "title": translate("Actions", "Sync By Percent"),
             "icon": "seek-sync-percent",

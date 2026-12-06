@@ -57,15 +57,21 @@ class _Fetcher(QObject):
 
     found = pyqtSignal(str, object)
     searched = pyqtSignal(str, bool)
+    not_set = pyqtSignal(str, str)
 
     def __init__(self):
         super().__init__()
         self.asked = []
+        self.set_from = []
         self.cancelled = []
         self.others = set()
 
     def cover(self, rule, name, is_again=False):
         self.asked.append((name, is_again))
+        return cover_key(rule, name)
+
+    def set_from_url(self, rule, name, url):
+        self.set_from.append((name, url))
         return cover_key(rule, name)
 
     def is_asked(self, key):

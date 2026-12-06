@@ -782,7 +782,6 @@ class TestFindingThoseSelected:
         dialog.find_cover_button.click()
 
         assert site.asked == []
-        # sea's own cover is not one there are sites for: framed too
         assert _asked(frame_fetcher) == [("sand.mp4", False), ("sun.mp4", False)]
 
     def test_none_for_one_with_its_own_cover(
