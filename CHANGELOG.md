@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Set Cover from URL..., in Manage Favourites for the one video selected and in a video's Video menu, sets its cover to the picture at a link pasted in: a picture's own link, a web page's share picture, or a picture file on this computer ([#79](https://github.com/nomayooo/gridplayer/pull/79))
 - Pick several videos and folders at once in the covers view of Manage Favourites and Open Playlist Folder, with Ctrl-click, Shift-click, dragging round them or Ctrl+A, so Find Covers for Selected, New Random Frame for Selected, Open and Remove work on all of them ([#78](https://github.com/nomayooo/gridplayer/pull/78))
 - Give a video with no cover a frame from a random point between 10% and 90% of the way in, kept so it is the same each time, shown wherever a cover is; taken only when asked, as covers are, by Find Covers for Selected or Find All Missing Covers in Manage Favourites for each video left without a cover, or by New Random Cover Frame (Video menu); New Random Frame for Selected takes another, and Settings > Covers turns it off ([#76](https://github.com/nomayooo/gridplayer/pull/76), [#77](https://github.com/nomayooo/gridplayer/pull/77))
 - Remove Bookmark Skipped To (Ctrl+Shift+M) deletes the bookmark you last jumped to, by Next or Previous Bookmark, the bookmark list or a marker on the bar ([#75](https://github.com/nomayooo/gridplayer/pull/75))
