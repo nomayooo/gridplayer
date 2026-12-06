@@ -224,14 +224,12 @@ class _Place(NamedTuple):
 
 # how many of the covers within it a folder's tile shows
 FOLDER_PEEKS = 4
-# each of them turned a little, as photos dropped in
-FOLDER_PEEK_TURNS = (-4, 3, 3, -3)
 
 
 def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
     """A folder's tile: a folder, the first few covers of the videos in it
-    laid on it, two by two, each in a white edge; a dark one for a video
-    without a cover (None)."""
+    laid on it straight, two by two, each in a white edge; a dark one for a
+    video without a cover (None)."""
 
     picture = QPixmap(size)
     picture.fill(Qt.transparent)
@@ -288,7 +286,6 @@ def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
 
         painter.save()
         painter.translate(centre_x, centre_y)
-        painter.rotate(FOLDER_PEEK_TURNS[index])
         painter.setBrush(QColor(0, 0, 0, 60))
         painter.drawRect(
             QRectF(
