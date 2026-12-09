@@ -234,7 +234,11 @@ class FavouritesManager(ManagerBase):
         )
 
     def open_favourites(
-        self, here: list, apart: list[list], is_paused: bool = False
+        self,
+        here: list,
+        apart: list[list],
+        is_paused: bool = False,
+        is_here_left: bool = False,
     ) -> None:
         """Favourites opened, some here, the others each list of them in a
         new window of its own; those whose files are gone said to be. Paused
@@ -242,14 +246,15 @@ class FavouritesManager(ManagerBase):
 
         With none to open here and none open here yet, the first of those
         for a window of their own opens here instead, the window not left
-        empty for one more.
+        empty for one more; unless this one is to be left as it is
+        (is_here_left: Open in New Window).
 
         A folder's own videos (FolderVideos) name the window they open in
         after the folder: a new one, or this one, if it had none open."""
 
         is_empty_here = not self._ctx.commands.is_videos()
 
-        if not here and apart and is_empty_here:
+        if not here and apart and is_empty_here and not is_here_left:
             here, apart = apart[0], apart[1:]
 
         if here:
@@ -553,10 +558,17 @@ class FavouritesManager(ManagerBase):
             on_open=lambda here, apart: self.open_favourites(
                 here, apart, is_paused=True
             ),
+            on_open_apart=self._open_favourites_apart,
         )
 
         if edited is not None:
             self._save(edited)
+
+    def _open_favourites_apart(self, windows: list[list]) -> None:
+        """Each list opened paused in a new window of its own, this one
+        left as it is (Open in New Window)."""
+
+        self.open_favourites([], windows, is_paused=True, is_here_left=True)
 
     def cmd_open_playlist_folder(self) -> None:
         """A folder of playlists picked and shown as Manage Favourites shows
@@ -600,6 +612,7 @@ class FavouritesManager(ManagerBase):
             on_open=lambda here, apart: self.open_favourites(
                 here, apart, is_paused=True
             ),
+            on_open_apart=self._open_favourites_apart,
         )
 
     def _playlists_in(self, folder: Path, problems: list[str]) -> list[FavouriteItem]:
