@@ -1006,8 +1006,6 @@ class ManageFavouritesDialog(QDialog):
             # nothing to change in what is only shown
             editing.setVisible(not is_read_only)
         actions.addStretch(1)
-        actions.addWidget(sort_label)
-        actions.addWidget(self.sort_box)
 
         cover_actions = QHBoxLayout()
         cover_actions.addWidget(self.find_cover_button)
@@ -1029,6 +1027,10 @@ class ManageFavouritesDialog(QDialog):
         views_bar.addWidget(self.cover_by_label)
         views_bar.addWidget(self.cover_height_box)
         views_bar.addStretch(1)
+        # how they are shown, as the view is: off the row of buttons, for it
+        # to fit a narrow window
+        views_bar.addWidget(sort_label)
+        views_bar.addWidget(self.sort_box)
 
         layout = QVBoxLayout(self)
         layout.addLayout(views_bar)
