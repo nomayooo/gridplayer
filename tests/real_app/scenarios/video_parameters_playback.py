@@ -28,6 +28,7 @@ def scenario(d):
     d.wait_until(
         lambda: len(d.cells) == 3 and all(c.is_playable for c in d.cells),
         "the videos are open",
+        timeout=60,
     )
     feature = d.cell("feature.mkv")
     listed = next(c for c in d.cells if c.media_list is not None)

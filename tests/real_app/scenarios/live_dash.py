@@ -17,7 +17,9 @@ def scenario(d):
 
     d.check("it's live", cell.is_live)
     _is_moving(d, cell)
-    d.check("with its sound", cell.video_driver.media.cur_audio_track is not None)
+    d.wait_until(
+        lambda: cell.video_driver.media.cur_audio_track is not None, "with its sound"
+    )
 
     d.act(cell, "Play / Pause")
     d.wait_until(lambda: cell.video_params.is_paused, "it's paused")

@@ -8,9 +8,13 @@ Copies of the clips are deleted, never the media themselves.
 
 
 def _holders(path):
-    """The processes with the file open still, deleted or not (Linux)."""
+    """The processes with the file open still, deleted or not (Linux); none
+    known elsewhere, where there is no /proc to look in."""
 
     from pathlib import Path
+
+    if not Path("/proc").is_dir():
+        return []
 
     holders = []
     for process in Path("/proc").iterdir():

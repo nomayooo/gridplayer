@@ -18,11 +18,25 @@ def scenario(d):
 
     dnd = d.player._managers_inst["drag_n_drop"]
 
+    # judged where the drag would begin: off Linux it is a native one, whose
+    # own loop would hold the run until a real mouse let go, so none is made
+    decided = []
+    is_drag_started = dnd._is_drag_started
+
+    def is_drag_started_seen(event):
+        started = is_drag_started(event)
+        decided.append(started)
+        return started
+
+    dnd._is_drag_started = is_drag_started_seen
+    dnd._make_qdrag = lambda block: None
+
     def pressed_and_moved(cell, by):
         """Pressed at the cell's middle and moved by this much, as the
         mouse would be, to the widget under it: whether a drag began."""
 
         dnd._drag_start_position = None
+        decided.clear()
         centre = cell.mapToGlobal(cell.rect().center())
         QCursor.setPos(centre)
         d.pump()
@@ -43,8 +57,8 @@ def scenario(d):
 
         send(QEvent.Type.MouseButtonPress, centre, Qt.MouseButton.LeftButton)
         send(QEvent.Type.MouseMove, centre + by, Qt.MouseButton.LeftButton)
-        began = dnd._is_fake_drag_active
-        if began:
+        began = any(decided)
+        if dnd._is_fake_drag_active:
             dnd._cancel_fake_drag()
         else:
             send(QEvent.Type.MouseButtonRelease, centre + by, Qt.MouseButton.NoButton)
