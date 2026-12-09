@@ -6,7 +6,7 @@ in the player's settings."""
 def scenario(d):
     from pathlib import Path
 
-    from PyQt5.QtWidgets import QLineEdit
+    from PyQt6.QtWidgets import QLineEdit
 
     from gridplayer.models.playlist import Playlist
     from gridplayer.models.video import Video

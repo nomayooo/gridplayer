@@ -11,13 +11,16 @@ test's temporary folder, named in a failure.
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from gridplayer.utils.media_libs import find_libmpv
 from tests.real_app import media
+from tests.real_app.run import HANG_FILE
 
 SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 SCENARIOS = sorted(
@@ -31,7 +34,80 @@ KNOWN_BUGS = {
     "an audio file plays beside it",
 }
 
+# the scenarios of a driver that isn't there on every machine
+NEEDS_LIBMPV = {
+    "mpv_audio",
+    "mpv_basics",
+    "mpv_deinterlace",
+    "mpv_frame_steps",
+    "mpv_hidden_cells",
+    "mpv_low_video_memory",
+    "mpv_seeking",
+    "mpv_stream_sound",
+    "mpv_streams",
+    "mpv_subtitles",
+    "mpv_transport",
+    "mpv_view",
+}
+
+# the scenarios written for VLC that the MPV drivers are held to as well
+ALSO_ON_MPV = (
+    "aspect_ratio",
+    "click_events_off",
+    "cookies",
+    "crop_ratio",
+    "dubs",
+    "duplicate",
+    "external_audio_jump",
+    "hls_numbered_from_one",
+    "list_shape",
+    "live",
+    "live_dash",
+    "marks",
+    "navigation",
+    "picture",
+    "pixel_shape",
+    "playback",
+    "seek_sync_scrub",
+    "short_loops",
+    "site_subtitles",
+    "stream_errors",
+    "stream_stalls",
+    "streams",
+    "subtitle_style",
+    "tls_untrusted",
+    "tracks",
+    "video_parameters",
+    "video_parameters_audio",
+    "video_parameters_playback",
+    "video_parameters_subtitles",
+    "video_parameters_time",
+    "video_parameters_unloaded",
+    "video_parameters_each",
+    "video_view",
+    "volume_past_full",
+)
+MPV_DRIVERS = ("mpv_hw", "mpv_sw")
+
+# The MPV drivers to run, REAL_APP_MPV_DRIVERS=mpv_sw for Software only: a
+# Windows runner has no OpenGL Hardware MPV can draw with
+MPV_DRIVERS_RUN = os.environ.get("REAL_APP_MPV_DRIVERS", ",".join(MPV_DRIVERS)).split(
+    ","
+)
+
+# The MPV scenarios written for Hardware MPV that Software MPV is held to too:
+# with libmpv's software renderer it turns, flips and deinterlaces by filters.
+ALSO_ON_SOFTWARE_MPV = (
+    "mpv_basics",
+    "mpv_deinterlace",
+    "mpv_frame_steps",
+    "mpv_subtitles",
+    "mpv_view",
+)
+
 RUN_TIMEOUT_SEC = 300
+# a run gone this long says where each thread was stuck, before it's killed
+HANG_SEC = RUN_TIMEOUT_SEC - 20
 
 pytestmark = [
     pytest.mark.real_app,
@@ -58,18 +134,78 @@ def _media():
     ],
 )
 def test_scenario(scenario, tmp_path):
-    out = tmp_path / scenario
+    if scenario in NEEDS_LIBMPV and find_libmpv() is None:
+        pytest.skip("needs libmpv")
 
-    run = subprocess.run(
-        [sys.executable, "-m", "tests.real_app.run", scenario, "--out", str(out)],
-        cwd=media.REPO,
-        capture_output=True,
-        text=True,
-        timeout=RUN_TIMEOUT_SEC,
-        check=False,
+    # Hardware MPV's own, which Software MPV is held to apart, as far as it can be
+    if scenario in NEEDS_LIBMPV and "mpv_hw" not in MPV_DRIVERS_RUN:
+        pytest.skip("Hardware MPV not run here")
+
+    _run_scenario(scenario, tmp_path / scenario)
+
+
+@pytest.mark.parametrize("driver", MPV_DRIVERS)
+@pytest.mark.parametrize("scenario", ALSO_ON_MPV)
+def test_scenario_on_mpv(scenario, driver, tmp_path):
+    if find_libmpv() is None:
+        pytest.skip("needs libmpv")
+
+    if driver not in MPV_DRIVERS_RUN:
+        pytest.skip(f"{driver} not run here")
+
+    _run_scenario(
+        scenario,
+        tmp_path / scenario,
+        env={**os.environ, "REAL_APP_VIDEO_DRIVER": driver},
     )
 
+
+@pytest.mark.parametrize("scenario", ALSO_ON_SOFTWARE_MPV)
+def test_mpv_scenario_on_software(scenario, tmp_path):
+    if find_libmpv() is None:
+        pytest.skip("needs libmpv")
+
+    if "mpv_sw" not in MPV_DRIVERS_RUN:
+        pytest.skip("mpv_sw not run here")
+
+    _run_scenario(
+        scenario,
+        tmp_path / scenario,
+        env={**os.environ, "REAL_APP_VIDEO_DRIVER": "mpv_sw"},
+    )
+
+
+def _run_scenario(scenario, out, env=None):
     report_file = out / "report.json"
+
+    try:
+        run = subprocess.run(
+            [sys.executable, "-m", "tests.real_app.run", scenario, "--out", str(out)],
+            cwd=media.REPO,
+            env={**(env or os.environ), "REAL_APP_HANG_S": str(HANG_SEC)},
+            capture_output=True,
+            text=True,
+            timeout=RUN_TIMEOUT_SEC,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as hung:
+        # Hung past the hang watch, which a run turns off once its scenario
+        # is done (seen on a Windows arm64 runner, 2026-11-20). Its last
+        # word says where: run.py's "run: closing" or "run: exiting"
+        if not report_file.exists():
+            raise
+        pytest.fail(
+            f"the scenario was done, but the run didn't end in {RUN_TIMEOUT_SEC} s;"
+            f" the last it said:\n{_text(hung.stdout)[-1500:]}"
+            f"{_text(hung.stderr)[-1500:]}"
+        )
+
+    hang_file = out / HANG_FILE
+    if not report_file.exists() and hang_file.exists() and hang_file.stat().st_size:
+        pytest.fail(
+            f"hung, still going after {HANG_SEC} s; where each thread was:\n"
+            f"{hang_file.read_text(encoding='utf-8', errors='replace')[-6000:]}"
+        )
     if not report_file.exists():
         pytest.fail(
             f"the run ended without a report:\n{run.stdout[-3000:]}{run.stderr[-3000:]}"
@@ -80,3 +216,12 @@ def test_scenario(scenario, tmp_path):
     assert report["ok"], "\n".join(
         [f"see {out}", *report["failures"], *report["errors"]]
     )
+
+
+def _text(output) -> str:
+    """What a stopped run said, which comes as text, bytes or nothing."""
+
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+
+    return output or ""

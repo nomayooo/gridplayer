@@ -1,5 +1,5 @@
-from PyQt5.QtCore import QDir, QDirIterator
-from PyQt5.QtGui import QFontDatabase, QIcon
+from PyQt6.QtCore import QDir, QDirIterator
+from PyQt6.QtGui import QFontDatabase, QIcon
 
 from gridplayer.params import env
 
@@ -11,7 +11,10 @@ def init_resources():
 
     fonts_dir = env.RESOURCES_DIR / "fonts"
     fonts = QDirIterator(
-        str(fonts_dir), ("*.ttf",), QDir.Files, QDirIterator.Subdirectories
+        str(fonts_dir),
+        ("*.ttf",),
+        QDir.Filter.Files,
+        QDirIterator.IteratorFlag.Subdirectories,
     )
 
     while fonts.hasNext():

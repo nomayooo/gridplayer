@@ -1,9 +1,17 @@
 import dataclasses
 import logging
+import re
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from functools import partial
 from io import IOBase
 from itertools import chain
 from urllib.parse import urljoin, urlparse
+from xml.etree import ElementTree as ET
 
 from requests import Response
 from streamlink import StreamError
@@ -13,10 +21,15 @@ from streamlink.stream.wrappers import StreamIOIterWrapper, StreamIOThreadWrappe
 
 from gridplayer.models.stream import Stream, StreamFragment, StreamSessionOpts
 from gridplayer.utils.http_in_playlists import allow_http_in_playlists
+from gridplayer.utils.network_errors import failure_txt
+from gridplayer.utils.stream_proxy.dash_live import VIDEO, LiveManifest
 from gridplayer.utils.stream_proxy.fragments import FRAGMENT_INIT, FRAGMENT_SELF
 from gridplayer.utils.stream_proxy.m3u8 import (
+    LiveEntry,
+    build_live_media_playlist,
     build_master_playlist,
     build_media_playlist,
+    build_rendition_master_playlist,
     m3u8_to_str,
 )
 from gridplayer.utils.stream_proxy.mp4 import (
@@ -25,14 +38,27 @@ from gridplayer.utils.stream_proxy.mp4 import (
     parse_segment_index,
 )
 from gridplayer.utils.stream_proxy.mpd import rewrite_manifest
+from gridplayer.utils.track_language import parse_preferences
 
 CHUNK_SIZE = 8192
+
+# "bytes=N-": from N to the end, what's asked for in pieces (Stream.piece_size)
+_OPEN_RANGE = re.compile(r"bytes=(\d+)-")
+# "bytes N-M/W": a piece, and how big the whole is
+_CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
 
 # last resort when neither an index nor a known duration is available
 SINGLE_SEGMENT_DURATION = 86400.0
 
 M3U8_CONTENT_TYPE = "application/vnd.apple.mpegurl"
 MPD_CONTENT_TYPE = "application/dash+xml"
+
+# A live manifest read for the picture's playlist is kept this long for the
+# sound's, which the player asks for at the same moment.
+LIVE_MANIFEST_KEPT_S = 1.0
+MAX_LIVE_MANIFESTS = 32
+_live_manifests_lock = threading.Lock()
+_live_manifests: dict = {}
 
 # the proxy reads playlists itself, and may be the first thing that does
 allow_http_in_playlists()
@@ -46,6 +72,7 @@ class HTTPStreamProxy(HTTPStream):
         session_,
         url: str,
         buffered: bool = True,
+        piece_size: int | None = None,
         **args,
     ):
         super().__init__(session_, url, buffered, **args)
@@ -57,6 +84,9 @@ class HTTPStreamProxy(HTTPStream):
         self.server = server
         self.session_opts = session_opts
 
+        # see Stream.piece_size
+        self._piece_size = piece_size
+
     @property
     def response(self) -> Response:
         return self._res
@@ -65,18 +95,92 @@ class HTTPStreamProxy(HTTPStream):
         self.args["headers"] = headers
 
     def open(self):
-        self._res = self._fetch(stream=True)
+        body = self._open_in_pieces()
 
-        fd = StreamIOIterWrapper(self._res.iter_content(CHUNK_SIZE))
+        if body is None:
+            self._res = self._fetch(stream=True)
+            body = self._res.iter_content(CHUNK_SIZE)
+
+        fd = StreamIOIterWrapper(body)
         if self.buffered:
             fd = StreamIOThreadWrapper(self.session, fd, timeout=self._timeout)
 
         return fd
 
-    def _fetch(self, stream: bool = False) -> Response:
+    def _open_in_pieces(self) -> Iterator[bytes] | None:
+        """The file to its end, as asked for, asked of the host a piece at a
+        time and answered as one: None where it's asked for as it is.
+
+        YouTube gave an AV1 file asked for to its end at 266 KB/s, about its bit
+        rate, and the same file in pieces of 10 MB at 8 MB/s: mpv, which asks
+        for a file to its end, stopped every few seconds to wait for it.
+        """
+
+        if not self._piece_size:
+            return None
+
+        asked = _header(self.args.get("headers"), "Range")
+
+        if asked is None:
+            start = 0
+        else:
+            match = _OPEN_RANGE.fullmatch(asked.strip())
+            # a piece of its own, as a seek's probe or a playlist's segment
+            if match is None:
+                return None
+            start = int(match[1])
+
+        self._res = self._fetch_piece(start)
+
+        whole = _whole_size(self._res)
+
+        # not a piece of a file of known size: as it came
+        if whole is None:
+            return self._res.iter_content(CHUNK_SIZE)
+
+        _answer_to_the_end(self._res, start, whole, is_ranged=asked is not None)
+
+        return self._read_pieces(start, whole)
+
+    def _read_pieces(self, start: int, whole: int) -> Iterator[bytes]:
+        response, at = self._res, start
+
+        while True:
+            for data in response.iter_content(CHUNK_SIZE):
+                at += len(data)
+                yield data
+
+            response.close()
+
+            if at >= whole:
+                return
+
+            # read on a thread of its own, which stops on an OSError only
+            try:
+                response = self._fetch_piece(at)
+            except StreamError as err:
+                raise OSError(f"Next piece at {at}: {failure_txt(err)}") from err
+
+            if _piece_start(response) != at:
+                response.close()
+                raise OSError(f"Asked for a piece at {at}, given another")
+
+    def _fetch_piece(self, start: int) -> Response:
+        headers = {
+            name: value
+            for name, value in (self.args.get("headers") or {}).items()
+            if name.lower() != "range"
+        }
+        headers["Range"] = f"bytes={start}-{start + self._piece_size - 1}"
+
+        return self._fetch(stream=True, headers=headers)
+
+    def _fetch(self, stream: bool = False, headers=None) -> Response:
         """Ask the host for this URL, with the session's cookies and headers."""
 
-        reqargs = self.session.http.valid_request_args(**self.args)
+        args = self.args if headers is None else {**self.args, "headers": headers}
+
+        reqargs = self.session.http.valid_request_args(**args)
         reqargs.setdefault("method", "GET")
 
         return self.session.http.request(
@@ -84,6 +188,13 @@ class HTTPStreamProxy(HTTPStream):
             exception=StreamError,
             timeout=self._timeout,
             **reqargs,
+        )
+
+    def _proxify_url(self, url: str) -> str:
+        """One of ours for a URL the host gave, fetched as this was."""
+
+        return self.server.add_stream(
+            Stream(url=url, protocol="http", session=self.session_opts)
         )
 
     def _replace_body(self, body: str, content_type: str) -> None:
@@ -237,14 +348,6 @@ class HLSProxy(HTTPStreamProxy):
 
         return dataclasses.replace(key, uri=self._proxify_url(key.uri))
 
-    def _proxify_url(self, url):
-        stream = Stream(
-            url=url,
-            protocol="http",
-            session=self.session_opts,
-        )
-        return self.server.add_stream(stream)
-
 
 def _playlist_segments(
     hls_playlist: M3U8,
@@ -290,6 +393,153 @@ class DASHManifestProxy(HTTPStreamProxy):
 
     def _proxify_base(self, url: str) -> str:
         return self.server.add_base(url, self.session_opts)
+
+
+class DASHLiveHLS(HTTPStreamProxy):
+    """Serves a live DASH manifest as live HLS: see dash_live.
+
+    Asked for as the manifest, it's a master playlist of the video and the
+    sound picked; asked for as one of those, that one's media playlist, made
+    of the manifest as it is now each time the player asks again.
+    """
+
+    def __init__(self, *args, stream: Stream, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.stream = stream
+
+    def open(self):
+        text, url, now = self._manifest()
+
+        # what a host sends that isn't a manifest, or one this can't read
+        try:
+            manifest = LiveManifest(text, url=url, now=now)
+
+            if self.stream.rendition is None:
+                playlist = self._master_playlist(manifest)
+            else:
+                playlist = self._media_playlist(manifest)
+        except (
+            ET.ParseError,
+            LookupError,
+            ValueError,
+            TypeError,
+            ArithmeticError,
+        ) as e:
+            raise StreamError(f"Can't read the live manifest: {e}") from e
+
+        self._replace_body(playlist, M3U8_CONTENT_TYPE)
+
+    def _manifest(self) -> tuple[str, str, datetime]:
+        """The manifest, where it came from and the server's time: fetched once
+        for the picture's playlist and the sound's, asked for again together."""
+
+        key = (self.stream.url, self.session_opts)
+
+        with _live_manifests_lock:
+            fetched = _live_manifests.get(key)
+
+        if fetched is not None and time.monotonic() - fetched[0] < LIVE_MANIFEST_KEPT_S:
+            at, text, url, now = fetched
+            self._res = Response()
+            return text, url, now + timedelta(seconds=time.monotonic() - at)
+
+        self._res = self._fetch()
+        text, url, now = self._res.text, self._fetched_from, _server_time(self._res)
+
+        with _live_manifests_lock:
+            fetched_at = time.monotonic()
+
+            # of no more use once a second old
+            for old in [
+                old
+                for old, (at, *_) in _live_manifests.items()
+                if fetched_at - at >= LIVE_MANIFEST_KEPT_S
+            ]:
+                del _live_manifests[old]
+
+            _live_manifests[key] = (fetched_at, text, url, now)
+
+            while len(_live_manifests) > MAX_LIVE_MANIFESTS:
+                _live_manifests.pop(next(iter(_live_manifests)))
+
+        return text, url, now
+
+    def _master_playlist(self, manifest: LiveManifest) -> str:
+        video = (
+            None
+            if self.stream.is_audio_only
+            else manifest.pick("video", max_height=self.stream.max_height)
+        )
+        chosen = manifest.pick(
+            "audio", languages=parse_preferences(self.stream.languages_asked)
+        )
+
+        if video is None and chosen is None:
+            raise StreamError("The manifest has neither video nor sound")
+
+        return build_rendition_master_playlist(
+            video_url=self._playlist_of(VIDEO) if video is not None else None,
+            sounds=[
+                (
+                    self._playlist_of(sound.rendition),
+                    sound.language,
+                    sound.language == chosen.language,
+                )
+                for sound in manifest.sounds()
+            ],
+        )
+
+    def _playlist_of(self, rendition: str) -> str:
+        return self.server.add_stream(
+            dataclasses.replace(self.stream, rendition=rendition)
+        )
+
+    def _media_playlist(self, manifest: LiveManifest) -> str:
+        window = manifest.window(
+            self.stream.rendition, max_height=self.stream.max_height
+        )
+
+        return build_live_media_playlist(
+            entries=[
+                LiveEntry(
+                    url=self._proxify_url(segment.url),
+                    duration=segment.duration,
+                    byterange=segment.byterange,
+                    init_url=(
+                        self._proxify_url(segment.init_url)
+                        if segment.init_url
+                        else None
+                    ),
+                    init_byterange=segment.init_byterange,
+                    is_discontinuity=segment.is_new_part,
+                )
+                for segment in window.segments
+            ],
+            first_sequence=window.segments[0].sequence if window.segments else 0,
+            is_over=window.is_over,
+        )
+
+
+def _server_time(response: Response) -> datetime:
+    """The time by the server that sent this, near enough: a live manifest says
+    what's out by the server's clock, and a few seconds out on this one's has a
+    player ask for segments not out yet. By its Date, to the second, behind
+    rather than ahead."""
+
+    date = response.headers.get("Date")
+
+    if date:
+        with suppress(TypeError, ValueError):
+            moment = parsedate_to_datetime(date)
+
+            # "-0000" says no zone: UTC, as HTTP has it
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=UTC)
+
+            return moment
+
+    return datetime.now(UTC)
 
 
 class HLSProxyLive(HLSStream):
@@ -358,27 +608,13 @@ class HLSMuxedStream(GeneratedPlaylistStream):
     def _generate_playlist(self) -> str:
         # takes too long to load all tracks, picking the best one; which
         # language they are in was settled before we were handed them
-        name, audio_track = self.stream.audio_tracks.best
-
-        solo_stream = dataclasses.replace(self.stream, audio_tracks=None)
+        solo_stream, name, audio_track = self.stream.apart()
 
         return build_master_playlist(
             video_url=self._proxify(solo_stream),
-            audio_url=self._proxify(self._with_origin(audio_track, name)),
+            audio_url=self._proxify(audio_track),
             audio_name=name,
             audio_language=audio_track.language,
-        )
-
-    def _with_origin(self, audio_track: Stream, name: str) -> Stream:
-        """Note which track this is, so it can be found again once renewed."""
-
-        origin = self.stream.origin
-
-        if origin is None:
-            return audio_track
-
-        return dataclasses.replace(
-            audio_track, origin=dataclasses.replace(origin, audio_track=name)
         )
 
 
@@ -482,7 +718,7 @@ class HTTPPlaylistStream(GeneratedPlaylistStream):
             ) as response:
                 return next(response.iter_content(size), b"")
         except (StreamError, OSError) as err:
-            self._log.debug(f"Failed to probe stream head: {err}")
+            self._log.debug(f"Failed to probe stream head: {failure_txt(err)}")
             return None
 
 
@@ -530,4 +766,59 @@ class StreamReader:
                 iter(partial(self._stream_fd.read, CHUNK_SIZE), b""),
             )
         except OSError as err:
-            self._log.error(f"Error when reading from stream: {err}, exiting")
+            self._log.error(
+                f"Error when reading from stream: {failure_txt(err)}, exiting"
+            )
+
+
+def _header(headers: dict[str, str] | None, name: str) -> str | None:
+    """A request header, whatever the case it's written in."""
+
+    return next(
+        (
+            value
+            for key, value in (headers or {}).items()
+            if key.lower() == name.lower()
+        ),
+        None,
+    )
+
+
+def _content_range(response: Response) -> re.Match | None:
+    if response.status_code != 206:
+        return None
+
+    return _CONTENT_RANGE.fullmatch(response.headers.get("Content-Range", "").strip())
+
+
+def _whole_size(response: Response) -> int | None:
+    """How big the file is that a piece is of, if it's a piece."""
+
+    match = _content_range(response)
+
+    return int(match[3]) if match else None
+
+
+def _piece_start(response: Response) -> int | None:
+    match = _content_range(response)
+
+    return int(match[1]) if match else None
+
+
+def _answer_to_the_end(response: Response, start: int, whole: int, is_ranged: bool):
+    """The first piece's answer, made the answer for the rest of the file from
+    `start`: as asked for to its end, or for all of it where no range was."""
+
+    headers = response.headers
+
+    # what's read is relayed as it comes, its length known now
+    headers.pop("Transfer-Encoding", None)
+    headers["Content-Length"] = str(whole - start)
+
+    if is_ranged:
+        headers["Content-Range"] = f"bytes {start}-{whole - 1}/{whole}"
+        return
+
+    headers.pop("Content-Range", None)
+    response.status_code = 200
+    response.reason = "OK"

@@ -1,8 +1,9 @@
 import contextlib
+from html import escape
 
-from PyQt5 import QtWidgets
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QDropEvent
+from PyQt6 import QtWidgets
+from PyQt6.QtCore import QSignalBlocker, Qt, pyqtSignal
+from PyQt6.QtGui import QDropEvent, QIcon
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.models.resolver_patterns import (
@@ -15,6 +16,108 @@ from gridplayer.utils.qt import translate
 from gridplayer.widgets.combo_box import combo_index
 from gridplayer.widgets.settings_controls import RoundedBox, icon_button
 
+REGEX_SITE = "https://regex101.com/"
+
+
+def pattern_type_names() -> dict[ResolverPatternType, str]:
+    return {
+        ResolverPatternType.WILDCARD_HOST: translate(
+            "SettingsDialog - Resolver Pattern Type", "Host Wildcard"
+        ),
+        ResolverPatternType.WILDCARD_URL: translate(
+            "SettingsDialog - Resolver Pattern Type", "URL Wildcard"
+        ),
+        ResolverPatternType.REGEX: translate(
+            "SettingsDialog - Resolver Pattern Type", "URL Regex"
+        ),
+        ResolverPatternType.DISABLED: translate(
+            "SettingsDialog - Resolver Pattern Type", "Disabled"
+        ),
+    }
+
+
+def pattern_examples() -> list[tuple[ResolverPatternType, str, list[tuple[str, str]]]]:
+    """Each kind of pattern: a word on how it matches, and its examples
+    with what they match. tests/test_resolver_patterns.py tries every one
+    of them on links, so what is said here is what happens."""
+
+    return [
+        (
+            ResolverPatternType.WILDCARD_HOST,
+            translate("SettingsDialog", "Matches the site's name only."),
+            [
+                ("youtube.com", translate("SettingsDialog", "youtube.com only")),
+                (
+                    "*.youtube.com",
+                    translate("SettingsDialog", "youtube.com and its subdomains"),
+                ),
+                ("**.youtube.com", translate("SettingsDialog", "Its subdomains only")),
+            ],
+        ),
+        (
+            ResolverPatternType.WILDCARD_URL,
+            #: * is the wildcard character: keep it as it is
+            translate("SettingsDialog", "Matches the whole link, so start it with *."),
+            [
+                (
+                    "*youtube.com/live/*",
+                    translate("SettingsDialog", "YouTube live streams"),
+                ),
+                ("*.m3u8*", translate("SettingsDialog", "Links to .m3u8 playlists")),
+            ],
+        ),
+        (
+            ResolverPatternType.REGEX,
+            #: ^ and $ are regex characters: keep them as they are
+            translate(
+                "SettingsDialog",
+                "Matches anywhere in the link, and case matters. Use ^ and $ to"
+                " tie it to the start or the end.",
+            ),
+            [
+                (
+                    r"youtube\.com/(live|shorts)/",
+                    translate("SettingsDialog", "YouTube live streams and Shorts"),
+                ),
+                (
+                    r"^https?://(www\.)?twitch\.tv/videos/\d+",
+                    translate("SettingsDialog", "Past Twitch broadcasts"),
+                ),
+            ],
+        ),
+    ]
+
+
+def pattern_examples_html() -> str:
+    """The examples, each kind under a line of its own that wraps, and
+    its examples in a table: a box widens to a table's unwrapped width."""
+
+    names = pattern_type_names()
+
+    #: * and ? are wildcard characters: keep them as they are
+    wildcards = translate(
+        "SettingsDialog",
+        "In a wildcard, * stands for any text, ? for any one character,"
+        " and case doesn't matter.",
+    )
+    #: SITE is a link to regex101.com
+    regex_site = translate("SettingsDialog", "Try out a regex at {SITE}.")
+
+    site_link = f'<a href="{REGEX_SITE}">regex101.com</a>'
+
+    parts = [f"<p>{escape(wildcards)}</p>"]
+    for pattern_type, how, examples in pattern_examples():
+        parts.append(f"<p><b>{escape(names[pattern_type])}</b>: {escape(how)}</p>")
+        rows = "".join(
+            f'<tr><td style="padding-right: 16px"><code>{escape(pattern)}</code>'
+            f"</td><td>{escape(what)}</td></tr>"
+            for pattern, what in examples
+        )
+        parts.append(f"<table>{rows}</table>")
+    parts.append(f"<p>{escape(regex_site).format(SITE=site_link)}</p>")
+
+    return "".join(parts)
+
 
 class RowDropIndicatorStyle(QtWidgets.QProxyStyle):
     """
@@ -22,7 +125,9 @@ class RowDropIndicatorStyle(QtWidgets.QProxyStyle):
     """
 
     def drawPrimitive(self, element, option, painter, widget=None):
-        is_indicator = element == QtWidgets.QStyle.PE_IndicatorItemViewItemDrop
+        is_indicator = (
+            element == QtWidgets.QStyle.PrimitiveElement.PE_IndicatorItemViewItemDrop
+        )
 
         if is_indicator and not option.rect.isNull():
             option.rect.setLeft(0)
@@ -65,9 +170,13 @@ class TableWidgetDragRows(QtWidgets.QTableWidget):
         self.setDragDropOverwriteMode(False)
         self.setDropIndicatorShown(True)
 
-        self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
-        self.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        self.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
+        self.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
+        )
+        self.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
 
         self.verticalHeader().hide()
 
@@ -194,11 +303,11 @@ class TableWidgetDragRows(QtWidgets.QTableWidget):
                 col["item"].setSelected(True)
 
     def _drop_on(self, event):
-        index = self.indexAt(event.pos())
+        index = self.indexAt(event.position().toPoint())
         if not index.isValid():
             return self.rowCount()
 
-        if self._is_below(event.pos(), index):
+        if self._is_below(event.position().toPoint(), index):
             return index.row() + 1
 
         return index.row()
@@ -213,7 +322,7 @@ class TableWidgetDragRows(QtWidgets.QTableWidget):
 
         return (
             rect.contains(pos, True)
-            and not (int(self.model().flags(index)) & Qt.ItemIsDropEnabled)
+            and not (self.model().flags(index) & Qt.ItemFlag.ItemIsDropEnabled)
             and pos.y() >= rect.center().y()
         )
 
@@ -229,6 +338,7 @@ class ResolverPatternsList(QtWidgets.QWidget):
         self.buttons = self.ui_buttons()
 
         self.table.edited.connect(self.changed)
+        self.table.edited.connect(self.mark_broken)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -248,10 +358,14 @@ class ResolverPatternsList(QtWidgets.QWidget):
             ]
         )
 
-        table.header_view.setDefaultAlignment(Qt.AlignLeft)
-        table.header_view.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        table.header_view.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft)
+        table.header_view.setSectionResizeMode(
+            0, QtWidgets.QHeaderView.ResizeMode.Stretch
+        )
         for col_idx in range(1, table.columnCount()):
-            table.header_view.setSectionResizeMode(col_idx, QtWidgets.QHeaderView.Fixed)
+            table.header_view.setSectionResizeMode(
+                col_idx, QtWidgets.QHeaderView.ResizeMode.Fixed
+            )
             table.header_view.resizeSection(col_idx, 100)
 
         return table
@@ -290,31 +404,44 @@ class ResolverPatternsList(QtWidgets.QWidget):
 
         self.help_button = self._create_button(
             "question",
-            translate("SettingsDialog", "Wildcard syntax"),
-            self.show_wildcard_help,
+            translate("SettingsDialog", "Pattern examples"),
+            self.show_pattern_examples,
             is_selection_needed=False,
         )
         buttons.addWidget(self.help_button)
 
         return buttons
 
-    def show_wildcard_help(self):
-        """What * and ? match, in a box of its own rather than folded out
-        under the table, where it took the room of the rows."""
+    def show_pattern_examples(self):
+        """Examples of each kind of pattern, in a box of its own rather than
+        folded out under the table, where it took the room of the rows."""
 
         QCustomMessageBox.information(
             self,
             translate("SettingsDialog", "Link Resolution"),
-            translate("SettingsDialog", "Wildcard syntax"),
-            info=translate(
-                "SettingsDialog",
-                "<p><b>The asterisk</b> * matches zero or more characters.<br>\n"
-                "<b>The question mark</b> ? matches exactly one character.</p>\n"
-                "<p><i>For Host Wildcard only:</i><br>\n"
-                "*.example.com will match both example.com and www.example.com<br>\n"
-                "**.example.com will match subdomains <b>only</b></p>",
-            ),
+            translate("SettingsDialog", "Pattern examples"),
+            info=pattern_examples_html(),
         )
+
+    def mark_broken(self):
+        """A pattern that can't be used, as a regex with a typo, marked with
+        why in its tooltip; it is skipped when links are opened."""
+
+        # an icon set is an edit of the row, told back here again
+        with QSignalBlocker(self.table):
+            for row_idx, row in enumerate(self.rows_data()):
+                item = self.table.item(row_idx, 0)
+                if row.error is None:
+                    item.setIcon(QIcon())
+                    item.setToolTip("")
+                    continue
+
+                item.setIcon(QIcon.fromTheme("warning"))
+                #: ERROR is Python's own message, in English, as
+                #: "missing ), unterminated subpattern at position 0"
+                tip = translate("SettingsDialog", "This regex doesn't work: {ERROR}")
+                # as rich text, or a message with "<a" in it is taken for a link
+                item.setToolTip(f"<p>{escape(tip.format(ERROR=row.error))}</p>")
 
     def add_blank_row(self):
         """A row to fill in.
@@ -361,7 +488,9 @@ class ResolverPatternsList(QtWidgets.QWidget):
             self.setDataRows(data_rows)
 
     def add_row(self, row_data: ResolverPattern | None = None):
-        if self.empty_row_idx is not None:
+        # a blank row to fill in goes to the one there is; a saved row is
+        # loaded whatever is above it, a blank one too
+        if row_data is None and self.empty_row_idx is not None:
             self.table.set_current_row_idx(self.empty_row_idx)
             return
 
@@ -385,10 +514,10 @@ class ResolverPatternsList(QtWidgets.QWidget):
 
         for col_idx, col in enumerate(columns):
             if col_idx > 0:
-                col.setFlags(col.flags() ^ Qt.ItemIsEditable)
+                col.setFlags(col.flags() ^ Qt.ItemFlag.ItemIsEditable)
 
             # allow drop only in between rows
-            col.setFlags(col.flags() ^ Qt.ItemIsDropEnabled)
+            col.setFlags(col.flags() ^ Qt.ItemFlag.ItemIsDropEnabled)
 
             self.table.setItem(row_idx, col_idx, col)
 
@@ -417,23 +546,8 @@ class ResolverPatternsList(QtWidgets.QWidget):
         return button
 
     def _create_pattern_type_combo(self):
-        patterns = {
-            ResolverPatternType.WILDCARD_HOST: translate(
-                "SettingsDialog - Resolver Pattern Type", "Host Wildcard"
-            ),
-            ResolverPatternType.WILDCARD_URL: translate(
-                "SettingsDialog - Resolver Pattern Type", "URL Wildcard"
-            ),
-            ResolverPatternType.REGEX: translate(
-                "SettingsDialog - Resolver Pattern Type", "URL Regex"
-            ),
-            ResolverPatternType.DISABLED: translate(
-                "SettingsDialog - Resolver Pattern Type", "Disabled"
-            ),
-        }
-
         combo = QtWidgets.QComboBox(self)
-        for pattern_id, pattern_name in patterns.items():
+        for pattern_id, pattern_name in pattern_type_names().items():
             combo.addItem(pattern_name, pattern_id)
 
         return combo

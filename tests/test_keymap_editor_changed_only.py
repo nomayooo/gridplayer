@@ -1,7 +1,7 @@
 import pytest
-from PyQt5.QtCore import QEvent, Qt
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.widgets.keymap_tree_view import KeymapEditor
 from gridplayer.widgets.settings_controls import Switch, ToggleLabel
@@ -14,7 +14,7 @@ def editor():
     yield editor
 
     editor.deleteLater()
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def _folders_shown(editor):
@@ -46,6 +46,6 @@ def test_its_words_flip_it_too(editor):
         if label.text() == "Only changed"
     )
 
-    QTest.mouseClick(label, Qt.LeftButton)
+    QTest.mouseClick(label, Qt.MouseButton.LeftButton)
 
     assert editor.modified_only_switch.isChecked()

@@ -7,9 +7,9 @@ from pathlib import Path
 from time import monotonic
 
 from pydantic_extra_types.color import Color
-from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor
-from PyQt5.QtWidgets import QStackedLayout, QWidget
+from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QCursor
+from PyQt6.QtWidgets import QStackedLayout, QWidget
 
 from gridplayer.dialogs.input_dialog import (
     QCustomSpinboxTimeInput,
@@ -28,18 +28,22 @@ from gridplayer.models.seek_mark import SeekMark, SeekMarkKind
 from gridplayer.models.stream import (
     Streams,
 )
+from gridplayer.models.subtitle_style import STYLE_FIELDS, style_of
 from gridplayer.models.video import (
     Video,
     VideoBlockMime,
+    is_http_url,
 )
-from gridplayer.params import env
+from gridplayer.models.video_picture import VideoPicture
 from gridplayer.params.static import (
-    CHROME_MIN_SIZE,
+    LIST_STEP_END_ACTIONS,
     MAX_RATE,
     MIN_RATE,
     OVERLAY_ACTIVITY_EVENT,
     OWN_ASPECT_RATIO,
     PLAYER_ID_LENGTH,
+    SeekAim,
+    SeekSyncMode,
     VideoCrop,
     VideoDeinterlace,
     VideoDeinterlaceMode,
@@ -49,6 +53,7 @@ from gridplayer.params.static import (
 )
 from gridplayer.settings import Settings
 from gridplayer.utils.drop_zone import DropIndicator
+from gridplayer.utils.gl_window_size import repaint_now
 from gridplayer.utils.libvlc_options_parser import (
     get_vlc_options,
     is_deinterlace_reload_needed,
@@ -59,17 +64,20 @@ from gridplayer.utils.sponsorblock import (
     segment_mark,
 )
 from gridplayer.utils.step_sizes import seek_step_ms
+from gridplayer.utils.strm import is_strm_file
 from gridplayer.utils.url_resolve.static import ResolvedVideo
 from gridplayer.utils.url_resolve.url_resolve import VideoURLResolver
 from gridplayer.vlc_player.static import (
     DISABLED_TRACK,
     SEEK_ARRIVAL_MS,
+    SEEK_LANDING_MS,
     MediaInput,
     SeekLanding,
     arriving_time,
     is_loop_wrapped,
     seek_landing,
 )
+from gridplayer.widgets.canvas import take_canvas_color
 from gridplayer.widgets.cell_chrome import (
     chrome_color_on_cell,
     paint_idle_disc,
@@ -78,6 +86,7 @@ from gridplayer.widgets.cell_chrome import (
 from gridplayer.widgets.stacked_layout_floating import QStackedLayoutFloating
 from gridplayer.widgets.video_block_audio import AudioControl
 from gridplayer.widgets.video_block_bookmarker import Bookmarker
+from gridplayer.widgets.video_block_cell_size import CellSizeControl
 from gridplayer.widgets.video_block_chapters import ChapterControl
 from gridplayer.widgets.video_block_cover import CoverControl
 from gridplayer.widgets.video_block_guards import (
@@ -86,7 +95,9 @@ from gridplayer.widgets.video_block_guards import (
     only_with_video_tacks,
 )
 from gridplayer.widgets.video_block_loop import LoopControl
+from gridplayer.widgets.video_block_marks import CellMarks
 from gridplayer.widgets.video_block_navigation import NavigationControl
+from gridplayer.widgets.video_block_picture import PictureControl
 from gridplayer.widgets.video_block_preview import PreviewControl
 from gridplayer.widgets.video_block_recovery import RecoveryControl
 from gridplayer.widgets.video_block_screenshot import ScreenshotControl
@@ -94,6 +105,7 @@ from gridplayer.widgets.video_block_sponsorblock import SponsorBlockControl
 from gridplayer.widgets.video_block_status import StatusControl
 from gridplayer.widgets.video_block_stream import StreamControl
 from gridplayer.widgets.video_block_subtitles import SubtitleControl
+from gridplayer.widgets.video_block_time_ahead import TimeAhead
 from gridplayer.widgets.video_block_view import ViewControl
 from gridplayer.widgets.video_frame_vlc_base import VideoFrameVLC
 from gridplayer.widgets.video_overlay import (
@@ -110,11 +122,41 @@ from gridplayer.widgets.video_status import (
 
 IN_PROGRESS_THRESHOLD_MS = 500
 
+# the video's fields of its subtitle style
+_STYLE_FIELDS = frozenset(STYLE_FIELDS.values())
+
 # A seek sends the time backwards the same way the end of a pass does, and the
 # player takes a few time updates to settle on the new position. Loop detection
 # stays off for this long after one, so an update sent before the seek landed
 # is not mistaken for the video wrapping around.
 SEEK_SETTLE_MS = 500
+
+# On VLC, a seek of the viewer's made while the one before is still landing
+# waits for it, the newest taking the place of any waiting, as mpv does of
+# itself: VLC makes every seek asked (VLCVideoDriver.makes_every_seek). A
+# drag shows more of where it goes, 17 pictures against 4 for one of 60
+# moves, and on a machine short of CPU 6 seeks of 20 are made. One that never
+# says it landed -- VLC says no time while paused -- is given up on after
+# this long, playing or paused.
+SEEK_HOLD_MAX_MS = 1000
+SEEK_HOLD_PAUSED_MS = 300
+
+# The seek waited for counts as made once the time is about where it went: VLC
+# says the old place's until it gets to it. Exact, it lands a frame or so
+# short on a file, seconds short on a stream (SEEK_LANDING_MS).
+SEEK_MADE_SHORT_MS = 1000
+
+# what the viewer's seeks are for, by the command that makes them; any other is exact
+_MANUAL_SEEK_AIMS = {
+    "seek_percent": SeekAim.HAND,
+    "seek_shift_percent": SeekAim.HAND,
+    "seek_step": SeekAim.HAND,
+    "seek_random": SeekAim.HAND,
+    # a time typed in
+    "seek": SeekAim.MARK,
+}
+
+_FRAME_STEP_COMMANDS = {"next_frame", "previous_frame"}
 
 # VLC's adaptive demuxer turns a seek down while it is still restarting its
 # streams for the one before -- "not seekable" in its own log, and nothing
@@ -138,6 +180,37 @@ LEAVING_END_ACTIONS = frozenset(
 TIME_GUESS_MAX_MS = 1000
 
 
+def _needs_deinterlace_reload(
+    block, params: Video, deinterlace: VideoDeinterlace, mode: VideoDeinterlaceMode
+) -> bool:
+    return (
+        is_deinterlace_reload_needed(params, deinterlace, mode)
+        and block.video_driver.must_reload_for_automatic_deinterlace
+    )
+
+
+# When finished's choices for one that isn't live, and for one with other
+# files to go on to: of its folder, or of its list, live or not
+_ENDING_HERE = frozenset(
+    {
+        VideoEndAction.LOOP_FILE,
+        VideoEndAction.PAUSE,
+        VideoEndAction.STOP,
+        VideoEndAction.CLOSE,
+    }
+)
+
+
+def end_actions_for(block) -> frozenset:
+    """When finished's choices for a video, as the menu offers them: none
+    for a live stream off a list, which never ends that way."""
+
+    actions = frozenset() if block.is_live else _ENDING_HERE
+    if block.is_navigable:
+        actions |= LIST_STEP_END_ACTIONS
+    return actions
+
+
 class VideoBlock(QWidget):
     load_video = pyqtSignal(MediaInput)
 
@@ -149,6 +222,9 @@ class VideoBlock(QWidget):
     sync_time = pyqtSignal(MILLISECONDS)
     # the others paused for a step to the next or the previous frame
     sync_paused = pyqtSignal(bool)
+    # A step to the next or the previous frame by the player's own frames
+    # landed, for the others to go where it did (see step_frame)
+    sync_stepped = pyqtSignal()
     # what the viewer had this one do, for the others to follow where that
     # is synced: played or paused, zoomed or moved (a SyncedView), the speed
     sync_pause = pyqtSignal(bool)
@@ -158,7 +234,8 @@ class VideoBlock(QWidget):
     sync_view_single = pyqtSignal(object)
 
     time_change = pyqtSignal(MILLISECONDS, MILLISECONDS)
-    volume_change = pyqtSignal(float)
+    # the volume as it plays, and the most it may be set to (1.0 for 100%)
+    volume_change = pyqtSignal(float, float)
     label_change = pyqtSignal(str)
     # the cell is closing, for a window open on it to close with it
     closing = pyqtSignal()
@@ -179,9 +256,23 @@ class VideoBlock(QWidget):
     is_active_change = pyqtSignal(bool)
     is_selected_change = pyqtSignal(bool)
     is_audio_present_change = pyqtSignal(bool)
+    # picture_shape is known now, or changed
+    picture_shape_change = pyqtSignal()
+
+    # How wide the picture is for its height on screen, the last its video
+    # said (see VideoFrameVLC.picture_shape): kept through a reload, and
+    # until the next video says, None before any has.
+    picture_shape: float | None = None
+
+    # stopped, in the colour picked for behind the videos (see
+    # widgets/canvas.py); what it says loading or failed is its
+    # VideoStatus's, which is too
+    is_on_canvas = True
 
     def __init__(self, video_driver, context, **kwargs):
         super().__init__(**kwargs)
+
+        take_canvas_color(self)
 
         self._log = logging.getLogger(self.__class__.__name__)
 
@@ -198,10 +289,9 @@ class VideoBlock(QWidget):
         self._is_active = False
         # picked out with others, to be moved to a new window with them
         self._is_selected = False
-        # the controls faded out on their timeout, the overlay kept for the
-        # selection mark alone
-        self._is_overlay_faded = False
         self._is_closing = False
+        # once closing, whether Reopen Closed Video can open it again
+        self.can_reopen = True
         self._drop_indicator = DropIndicator.NONE
 
         self._title = None
@@ -221,6 +311,11 @@ class VideoBlock(QWidget):
         self._site_length_ms = 0
         self._youtube_id: str | None = None
 
+        # what is played: the link in a .strm file the cell is on, read
+        # each time it loads; else the file or link itself. None until
+        # the load knows
+        self._played_uri: Path | str | None = None
+
         # what the seek bar was last told to mark
         self._seek_marks: tuple[SeekMark, ...] = ()
 
@@ -232,6 +327,14 @@ class VideoBlock(QWidget):
         self._ctx.bookmarks.changed.connect(self.update_seek_marks)
 
         # Components
+        # a tile, or a line between cells, dragged; the overlay hidden
+        # for it, to be shown again after
+        self._is_layout_drag = False
+        # the picture the video was opened with: one changed while it loads
+        # is sent once it's up (load_video_finish)
+        self._picture_opened_with: VideoPicture | None = None
+        self._transform_opened_with: VideoTransform | None = None
+        self._is_overlay_held_back = False
         self.overlay_hide_timer = QTimer(self)
         self.overlay_hide_timer.setSingleShot(True)
         self.overlay_hide_timer.timeout.connect(self.hide_overlay)
@@ -245,6 +348,19 @@ class VideoBlock(QWidget):
         self._seek_settle_timer.setSingleShot(True)
         self._seek_settle_timer.setInterval(SEEK_SETTLE_MS)
 
+        # running while the last seek made has yet to land; a seek of the
+        # viewer's made meanwhile waits, see SEEK_HOLD_MAX_MS
+        self._seek_hold_timer = QTimer(self)
+        self._seek_hold_timer.setSingleShot(True)
+        self._seek_hold_timer.timeout.connect(self._make_held_seek)
+        self._held_seek: tuple[int, bool, SeekAim] | None = None
+        # where the last seek made went, and where the player said it was as
+        # it was made, for telling when it is made
+        self._seek_made_ms: int | None = None
+        self._seek_from_ms: int | None = None
+        self._reported_ms: int | None = None
+        self._is_stepping = False
+
         # where the last seek was aimed, until the video is seen to get there;
         # the first time reported short of it; and how many more times it may
         # be made again. See _follow_seek
@@ -254,6 +370,10 @@ class VideoBlock(QWidget):
 
         # the seek before the last, when the last was made before it landed
         self._seek_behind: int | None = None
+
+        # a step by the player's own frames on its way, for the others to
+        # follow once it lands
+        self._is_step_sync_due = False
 
         self.video_driver: VideoFrameVLC | None = None
 
@@ -272,6 +392,10 @@ class VideoBlock(QWidget):
         self.navigation = NavigationControl(self)
         self.preview = PreviewControl(self)
         self.cover = CoverControl(self)
+        self.cell_size = CellSizeControl(self)
+        self.time_ahead = TimeAhead(self)
+        self.picture = PictureControl(self)
+        self.marks = CellMarks(self)
 
         self.url_resolver = self.init_url_resolver()
 
@@ -288,11 +412,23 @@ class VideoBlock(QWidget):
         self.video_status.show()
         self.overlay.hide()
 
-    def _driver_has_native_surface(self) -> bool:
+        # its overlay kept up for the cell's marks alone, its controls out
+        # of sight: see put_overlay_away
+        self._is_overlay_marks_only = False
+
+    @property
+    def driver_class(self):
+        """What it plays with, there being a driver at the moment or not."""
+
         cls = self.video_driver_cls
-        if isinstance(cls, partial):
-            cls = cls.func
-        return bool(getattr(cls, "is_native_surface", False))
+
+        return cls.func if isinstance(cls, partial) else cls
+
+    def has_native_surface(self) -> bool:
+        """Its video is drawn by the player into a window of its own (VLC's
+        Hardware, MPV's Direct)."""
+
+        return bool(getattr(self.driver_class, "is_native_surface", False))
 
     def init_video_driver(self) -> VideoFrameVLC:
         vlc_options = get_vlc_options(self.video_params)
@@ -303,10 +439,13 @@ class VideoBlock(QWidget):
         qt_connect(
             (video_driver.video_ready, self.load_video_finish),
             (video_driver.picture_shown, self._picture_shown),
-            (video_driver.view_followed, self.view.remember_followed),
+            (video_driver.view_followed, self.view.take_followed),
+            (video_driver.picture_shape_changed, self._picture_shape_changed),
             (video_driver.tracks_changed, self.audio.tracks_changed),
+            (video_driver.tracks_changed, self.subtitles.tracks_changed),
             (video_driver.chapters_changed, self.chapters.update),
             (video_driver.time_changed, self.time_changed),
+            (video_driver.frame_stepped, self._frame_stepped),
             (video_driver.playback_status_changed, self.playback_status_changed),
             (video_driver.error, self.video_driver_error),
             (video_driver.crash, self.crash),
@@ -343,11 +482,7 @@ class VideoBlock(QWidget):
         if self.video_driver is None:
             return
 
-        # Don't hide VLC HW frame widget, otherwise first frame comes out glitchy and takes time to normalize
-        # Happens only on Windows
-        # Possibly related issue - short ~100-300ms "freeze-frame" lag before video starts actually playing
-        # especially noticeable on streaming vids, also happens on Linux
-        if env.IS_WINDOWS and self._driver_has_native_surface():
+        if self.driver_class.is_shown_while_loading:
             return
 
         self.video_driver.hide()
@@ -355,6 +490,7 @@ class VideoBlock(QWidget):
     def _destroy_video_driver(self):
         self._is_state_change_in_progress = False
         self._in_progress_timer.stop()
+        self.time_ahead.forget_reports()
 
         # what SponsorBlock found is only marked again once something is
         # playing
@@ -363,6 +499,10 @@ class VideoBlock(QWidget):
         # a seek made on it has nothing left to land on
         self._seek_target = None
         self._seek_behind = None
+        self._held_seek = None
+        self._seek_hold_timer.stop()
+        self._reported_ms = None
+        self._is_step_sync_due = False
 
         self._release_video_driver()
 
@@ -380,7 +520,9 @@ class VideoBlock(QWidget):
         self.video_driver.video_ready.disconnect()
         self.video_driver.picture_shown.disconnect()
         self.video_driver.view_followed.disconnect()
+        self.video_driver.picture_shape_changed.disconnect()
         self.video_driver.time_changed.disconnect()
+        self.video_driver.frame_stepped.disconnect()
         self.video_driver.playback_status_changed.disconnect()
         self.video_driver.error.disconnect()
         self.video_driver.crash.disconnect()
@@ -395,7 +537,7 @@ class VideoBlock(QWidget):
         # video's window, gone, shows what was painted under it before its
         # picture came, the loading status, until the cell is painted again
         if self.isVisible():
-            self.repaint()
+            repaint_now(self)
 
         old_driver.cleanup()
         old_driver.deleteLater()
@@ -403,6 +545,8 @@ class VideoBlock(QWidget):
     def init_url_resolver(self):
         url_resolver = VideoURLResolver(parent=self)
         url_resolver.error.connect(self.network_error)
+        url_resolver.link_read.connect(self._link_read)
+        url_resolver.unplayable.connect(self.error)
         url_resolver.url_resolved.connect(self.set_video_url)
         url_resolver.list_resolved.connect(self.navigation.link_was_a_list)
         url_resolver.resolving.connect(self.status.on_resolving)
@@ -415,6 +559,8 @@ class VideoBlock(QWidget):
         self.url_resolver.error.disconnect()
         self.url_resolver.url_resolved.disconnect()
         self.url_resolver.list_resolved.disconnect()
+        self.url_resolver.link_read.disconnect()
+        self.url_resolver.unplayable.disconnect()
 
         self.url_resolver.cleanup()
 
@@ -443,7 +589,7 @@ class VideoBlock(QWidget):
         self.reset_url_resolver()
 
     def init_overlay(self):
-        if not self._driver_has_native_surface():
+        if not self.has_native_surface():
             overlay = OverlayBlock(self)
         elif is_layered_child_supported():
             overlay = OverlayBlockChild(self)
@@ -470,6 +616,19 @@ class VideoBlock(QWidget):
                 lambda: self._ctx.commands.toggle_show_bookmark_list(),
             ),
             (overlay.list_place_clicked, self.navigation.show_list_window),
+            (overlay.cell_bigger_clicked, partial(self.cell_size.step, "bigger")),
+            (overlay.cell_smaller_clicked, partial(self.cell_size.step, "smaller")),
+            (overlay.cell_size_clicked, self.cell_size.pick),
+            (
+                overlay.fill_space_clicked,
+                partial(self.cell_size.tile, "fill_tile_space"),
+            ),
+            (
+                overlay.fit_video_clicked,
+                partial(self.cell_size.tile, "fit_tile_to_video"),
+            ),
+            (overlay.lock_tile_clicked, partial(self.cell_size.tile, "lock_tile")),
+            (overlay.parameters_clicked, self.open_parameters),
             (overlay.stop_clicked, self.stop_playback),
             (overlay.retry_clicked, self.reload),
             (overlay.next_clicked, self.recovery.skip_now),
@@ -508,11 +667,11 @@ class VideoBlock(QWidget):
 
         self.layout_main.setSpacing(0)
         self.layout_main.setContentsMargins(0, 0, 0, 0)
-        self.layout_main.setStackingMode(QStackedLayout.StackAll)
+        self.layout_main.setStackingMode(QStackedLayout.StackingMode.StackAll)
 
         self.video_status = VideoStatus(parent=self, is_framed=True)
         self.video_status.setMouseTracking(True)
-        self.video_status.setWindowFlags(Qt.WindowTransparentForInput)
+        self.video_status.setWindowFlags(Qt.WindowType.WindowTransparentForInput)
 
         self.layout_main.addWidget(self.video_status)
         self.layout_main.addWidget(self.overlay)
@@ -535,6 +694,7 @@ class VideoBlock(QWidget):
     def cleanup(self):
         self.overlay_hide_timer.stop()
         self._in_progress_timer.stop()
+        self.time_ahead.forget_reports()
         self.stream.stop_adapting()
         self.recovery.stop()
 
@@ -542,6 +702,7 @@ class VideoBlock(QWidget):
         self.url_resolver.cleanup()
 
         self.sponsorblock.stop_listening()
+        self.subtitles.stop_listening()
 
         self.navigation.close()
 
@@ -560,7 +721,7 @@ class VideoBlock(QWidget):
         self.status.last_error = self.status.player_error(message, vlc_lines)
         self.status.set_text(message)
 
-        if not self.video_params.is_local_file:
+        if not self.is_playing_file:
             return self.network_error()
 
         return self.error()
@@ -624,13 +785,24 @@ class VideoBlock(QWidget):
     def close_silently(self):
         self.close(notify=False)
 
-    def close(self, notify=True):
+    def open_parameters(self):
+        """The Video Parameters window, for this video: turned to it, if it
+        is open for others."""
+
+        self._ctx.commands.open_video_parameters_for(self.video_id)
+
+    def close(self, notify=True, can_reopen=True):
+        """Closed, and with notify, the player told: for Reopen Closed Video
+        to open it again, unless it cannot be (see ClosedVideosManager)."""
+
         if self._is_closing:
             return
 
         self._is_closing = True
+        self.can_reopen = can_reopen
 
         self.bookmarker.close_manager()
+        self.navigation.stop_listening()
 
         self.closing.emit()
 
@@ -658,7 +830,7 @@ class VideoBlock(QWidget):
             self.hide()
 
             if self.parentWidget() is not None:
-                self.parentWidget().repaint()
+                repaint_now(self.parentWidget())
 
         super().close()
 
@@ -721,6 +893,57 @@ class VideoBlock(QWidget):
             return False
         return actions_manager.handle_mouse_event(event)
 
+    def _sync_overlay_chrome(self):
+        """The overlay's controls in sight, but while something else is
+        shown on it alone: a drag, a selection to zoom to, the marks."""
+
+        self.overlay.set_is_chrome_visible(
+            not self._ctx.is_drag_ui
+            and not self.view.is_zoom_ui()
+            and not self._is_overlay_marks_only
+        )
+
+    def _set_overlay_marks_only(self, is_marks_only: bool):
+        if is_marks_only != self._is_overlay_marks_only:
+            self._is_overlay_marks_only = is_marks_only
+            self._sync_overlay_chrome()
+
+    def put_overlay_away(self):
+        """The overlay hidden, or, for a cell with marks, kept up with them
+        alone (see video_block_marks.py): the Video Parameters window's, or
+        the mark of a selected cell, for what is picked to stay marked while
+        the mouse is elsewhere."""
+
+        is_kept = (
+            (self.marks.is_kept or self._is_selected)
+            and self.isVisible()
+            and not self._ctx.is_drag_ui
+            and not self._ctx.is_disable_overlay
+            and not self._is_layout_drag
+        )
+
+        if not is_kept:
+            self.overlay.hide()
+            return
+
+        self.overlay_hide_timer.stop()
+        self._set_overlay_marks_only(True)
+        self.overlay.show()
+
+    def keep_overlay_marks(self):
+        """The marks changed: the overlay up for them, or put away with
+        none left. One with its controls shown has them already. Left as it
+        is during a drag: hiding the window that got the press ends it, and
+        the drag's end puts it away (set_layout_drag, set_drag_ui)."""
+
+        if self.overlay.is_shown and not self._is_overlay_marks_only:
+            return
+
+        if self._is_layout_drag or self._ctx.is_drag_ui:
+            return
+
+        self.put_overlay_away()
+
     def hideEvent(self, event):
         # The overlay of a hardware video is a window of its own, floating
         # or a child one, so hiding this cell does not hide it as far as Qt
@@ -745,31 +968,15 @@ class VideoBlock(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._apply_overlay_size_policy()
         self.stream.schedule_adapt()
-
-    @property
-    def is_overlay_fits(self) -> bool:
-        return (
-            self.width() >= CHROME_MIN_SIZE[0] and self.height() >= CHROME_MIN_SIZE[1]
-        )
-
-    def _apply_overlay_size_policy(self):
-        if not self.is_overlay_fits:
-            self.overlay_hide_timer.stop()
-            self.overlay.hide()
-            return
-
-        if not self._ctx.is_overlay_hide_on_timeout:
-            self.show_overlay()
 
     def showEvent(self, event):
         if not self._ctx.is_overlay_hide_on_timeout:
             self.show_overlay()
-        elif self._is_selected:
-            # back from being minimized, or from behind another in single
-            # mode: hideEvent took its overlay away, the mark with it
-            self._show_mark_only()
+            return
+
+        # out of sight meanwhile, in Single Mode: its marks back
+        self.marks.sync()
 
     def customEvent(self, event):
         if event.type() == OVERLAY_ACTIVITY_EVENT:
@@ -778,8 +985,20 @@ class VideoBlock(QWidget):
     @only_initialized
     @only_seekable
     def manual_seek(self, command, *args):
+        seek = attrgetter(command)(self)
+        aim = _MANUAL_SEEK_AIMS.get(command)
+
+        # a step still on its way is left behind
+        self._is_step_sync_due = False
+
+        # the others go exactly where this one is said to be, so it has to be there
+        if aim is not None and self._ctx.seek_sync_mode == SeekSyncMode.DISABLED:
+            is_done = seek(*args, aim=aim)
+        else:
+            is_done = seek(*args)
+
         # one that went nowhere leaves the others nothing to follow
-        if attrgetter(command)(self)(*args) is False:
+        if is_done is False:
             return
 
         # a seek past the end is the end arriving early, and the end action
@@ -788,8 +1007,16 @@ class VideoBlock(QWidget):
         if not self.is_video_initialized:
             return
 
-        if command in {"next_frame", "previous_frame"} and self.video_tracks:
-            self.sync_paused.emit(True)
+        if command in _FRAME_STEP_COMMANDS:
+            if self.video_tracks:
+                self.sync_paused.emit(True)
+
+            # a step by the player's own frames, which lands who knows where
+            if is_done:
+                self._is_step_sync_due = (
+                    self._ctx.seek_sync_mode != SeekSyncMode.DISABLED
+                )
+                return
 
         self.sync_percent.emit(self.position)
         self.sync_time.emit(int(self.video_driver.length * self.position))
@@ -847,12 +1074,9 @@ class VideoBlock(QWidget):
         self._is_selected = is_selected
         self.is_selected_change.emit(is_selected)
 
-        # the mark shown while the controls are faded out too, and gone
-        # with them once it is let go
-        if is_selected and not self.overlay.isVisible():
-            self._show_mark_only()
-        elif not is_selected and self._is_overlay_faded:
-            self._fade_overlay()
+        # the mark kept up, with the marks alone, while the controls are
+        # out of sight, and put away with them once it is let go
+        self.keep_overlay_marks()
 
     def refresh_overlay_border(self):
         self.is_active_change.emit(self.is_active_shown)
@@ -898,6 +1122,36 @@ class VideoBlock(QWidget):
     @property
     def is_local_file(self):
         return isinstance(self.video_params.uri, Path)
+
+    @property
+    def played_uri(self) -> Path | str:
+        """The file or link played: for a .strm file, the link in it, once
+        read for the load."""
+
+        if self._played_uri is not None:
+            return self._played_uri
+
+        return self.video_params.uri
+
+    @property
+    def is_playing_file(self) -> bool:
+        """Whether what is played is a file, not a link: one a .strm file
+        links to is a link, and one not read yet may be: a share out of
+        reach is tried again, as a link down is."""
+
+        if self._played_uri is None and is_strm_file(self.video_params.uri):
+            return False
+
+        return isinstance(self.played_uri, Path)
+
+    @property
+    def is_resolved_first(self) -> bool:
+        """Whether a load begins with resolving: a link, and a .strm file
+        read for the link in it."""
+
+        uri = self.video_params.uri
+
+        return is_http_url(uri) or is_strm_file(uri)
 
     @property
     def media_list(self) -> MediaList | None:
@@ -1206,7 +1460,7 @@ class VideoBlock(QWidget):
         if is_drag_ui and getattr(self.overlay, "is_opaque", False):
             if self._drop_indicator == DropIndicator.NONE:
                 self.overlay.hide()
-        self.overlay.set_is_chrome_visible(not is_drag_ui)
+        self._sync_overlay_chrome()
         if self.is_stopped:
             self.update()
         if is_drag_ui:
@@ -1220,9 +1474,34 @@ class VideoBlock(QWidget):
             return
         if self._ctx.is_overlay_hide_on_timeout:
             self.overlay_hide_timer.stop()
-            self._fade_overlay()
+            self.put_overlay_away()
             return
         self.show_overlay()
+
+    def set_layout_drag(self, is_layout_drag: bool):
+        """A tile, or a line between cells, dragged: no overlay shown, for
+        the pointer to go over on its way, nor drawn anew under it (see
+        LayoutDragManager); shown again after, if it was."""
+
+        self._is_layout_drag = is_layout_drag
+        if is_layout_drag:
+            self._is_overlay_held_back = (
+                self.overlay.is_shown and not self._is_overlay_marks_only
+            )
+            self.overlay_hide_timer.stop()
+            self.overlay.set_out_of_sight(True)
+            return
+
+        # shown again while still out of sight, or hidden, if it is not
+        # to be now: not seen a moment at the drag's end, either way; or
+        # with its marks alone
+        if self._is_overlay_held_back:
+            self._is_overlay_held_back = False
+            if not self.show_overlay():
+                self.put_overlay_away()
+        else:
+            self.put_overlay_away()
+        self.overlay.set_out_of_sight(False)
 
     @property
     def is_stopped(self) -> bool:
@@ -1232,7 +1511,7 @@ class VideoBlock(QWidget):
         # HW vout is a native child. Filling this widget on expose paints
         # QPalette.Window (white) over the whole cell.
         fill = self.is_stopped
-        self.setAttribute(Qt.WA_StyledBackground, fill)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, fill)
         self.setAutoFillBackground(fill)
 
     @property
@@ -1252,56 +1531,30 @@ class VideoBlock(QWidget):
 
         return self.video_params is not None and not self.is_stopped
 
-    def show_overlay(self):
+    def show_overlay(self) -> bool:
+        """Its overlay shown, unless it is not to be now. Returns whether it
+        was."""
+
         # shown while loading too, and once it failed: for what it shows.
         # Kept in step even while it stays hidden: dragging shows it, and
         # its drop disc is solid over a cell with no picture, see-through
         # over a playing one
         self.status.sync_overlay_mode()
         if self._ctx.is_drag_ui or self._ctx.is_disable_overlay:
-            return
+            return False
+        if self._is_layout_drag:
+            return False
         # Hardware overlays are windows of their own; do not remap them while
         # this cell is hidden (single-mode background, minimized, etc.).
         if not self.isVisible():
-            return
-        if not self.is_overlay_fits:
-            return
+            return False
 
-        if self._is_overlay_faded:
-            self._is_overlay_faded = False
-            self.overlay.set_is_chrome_visible(True)
-
+        self._set_overlay_marks_only(False)
         self.overlay.show()
+        self.cell_size.sync_steps()
         if self._ctx.is_overlay_hide_on_timeout:
             self.overlay_hide_timer.start(1000 * self._ctx.overlay_timeout)
-
-    def _fade_overlay(self):
-        """The controls out of sight, as their timeout has it; a selected
-        cell's overlay kept, with its selection mark alone, for what is
-        picked to stay marked while the mouse is elsewhere."""
-
-        if self._is_selected:
-            self._show_mark_only()
-            return
-
-        self.overlay.hide()
-
-        if self._is_overlay_faded:
-            self._is_overlay_faded = False
-            self.overlay.set_is_chrome_visible(True)
-
-    def _show_mark_only(self):
-        if (
-            self._ctx.is_drag_ui
-            or self._ctx.is_disable_overlay
-            or not self.isVisible()
-            or not self.is_overlay_fits
-        ):
-            return
-
-        self._is_overlay_faded = True
-        self.overlay.set_is_chrome_visible(False)
-        self.overlay.show()
+        return True
 
     def hide_overlay(self):
         if self._ctx.is_drag_ui:
@@ -1327,16 +1580,37 @@ class VideoBlock(QWidget):
         if not self._ctx.is_overlay_hide_on_timeout:
             return
 
-        self._fade_overlay()
+        self.put_overlay_away()
 
     @only_initialized
     def time_changed(self, new_time):
+        # each report says afresh what's coming: see TimeAhead
+        self.time_ahead.note_report()
+
+        self.recovery.note_time(new_time)
+
         is_wrapped = self._is_loop_wrapped(new_time)
 
         self.time = new_time
         self._time_seen_at = monotonic()
 
         is_seek_on_its_way = self._follow_seek(new_time)
+
+        # VLC says a seek back as it is asked of it, before it is made
+        if new_time != self._seek_made_ms:
+            self._reported_ms = new_time
+
+        # the seek waiting for it goes now, not from inside the driver's report
+        if self._seek_hold_timer.isActive() and self._is_seek_made(new_time):
+            self._seek_hold_timer.stop()
+            QTimer.singleShot(0, self._make_held_seek)
+
+        # Where the viewer's seek waiting goes is the time meanwhile, for the
+        # bar not to jump back; where the one before lands says nothing about
+        # the loop.
+        if self._held_seek is not None:
+            self.time = self._held_seek[0]
+            return
 
         if self.is_live:
             return
@@ -1368,6 +1642,25 @@ class VideoBlock(QWidget):
 
         else:
             self.sponsorblock.skip_if_played_into()
+            self.time_ahead.aim()
+
+    def reach_time(self, time_ms: int) -> None:
+        """A mark reached between reports, the loop's end or a skip's start
+        (see TimeAhead): what a report of the time would set off there, and
+        nothing else of one. The time stays the player's, unless it seeks."""
+
+        if self.is_live or self.is_stopped or self.is_seek_on_its_way:
+            return
+
+        reported, self.time = self.time, time_ms
+
+        if self.time > self.loop_end:
+            self.loop_end_action()
+        else:
+            self.sponsorblock.skip_if_played_into()
+
+        if not self.is_seek_on_its_way:
+            self.time = reported
 
     def _is_loop_wrapped(self, new_time) -> bool:
         """Has the video begun another pass since the last time update?"""
@@ -1507,7 +1800,13 @@ class VideoBlock(QWidget):
         elif end_action == VideoEndAction.STOP:
             self.stop_playback()
         elif end_action == VideoEndAction.CLOSE:
-            QTimer.singleShot(0, self.close)
+            QTimer.singleShot(0, self._close_at_end)
+
+    def _close_at_end(self):
+        # opened again, from its start rather than its end, where it would
+        # close at once
+        self.video_params.current_position = 0
+        self.close()
 
     def _step_at_end(self, end_action: VideoEndAction) -> bool:
         """On to another file, or item of the list, if that is what the
@@ -1540,7 +1839,8 @@ class VideoBlock(QWidget):
         pass as it was on the first.
         """
 
-        self.seek(self.loop_start, is_viewers=self.is_loop_set)
+        # going round on time, not waiting for the seek before it
+        self.seek(self.loop_start, is_viewers=self.is_loop_set, can_wait=False)
 
     def _pause_at_start(self):
         self._seek_loop_start()
@@ -1573,6 +1873,7 @@ class VideoBlock(QWidget):
         # it again by itself: a reconnect counting down, a link still being
         # resolved, a list being read, the next item of its list (below)
         self.recovery.drop_retries()
+        self.time_ahead.cancel()
         self.navigation.is_waiting_for_list_read = False
 
         if self.url_resolver is not None and self.url_resolver.is_busy:
@@ -1644,8 +1945,11 @@ class VideoBlock(QWidget):
             self._start_load()
             return
 
-        if self.video_tracks and is_deinterlace_reload_needed(
-            self.video_params, snapshot.deinterlace, snapshot.deinterlace_mode
+        if self.video_tracks and _needs_deinterlace_reload(
+            self,
+            self.video_params,
+            snapshot.deinterlace,
+            snapshot.deinterlace_mode,
         ):
             self._take_snapshot_params(snapshot)
             self.reload()
@@ -1656,13 +1960,17 @@ class VideoBlock(QWidget):
 
         self.audio.set_channel_mode(snapshot.audio_channel_mode)
         self.audio.set_delay(snapshot.audio_delay_ms, is_silent=True)
+        self.audio.set_effects(snapshot.audio_effects)
 
         self.subtitles.restore_selection(snapshot.subtitle_selection)
         self.subtitles.set_delay(snapshot.subtitle_delay_ms, is_silent=True)
+        self.subtitles.set_style(style_of(snapshot))
 
         self.view.set_cell_view_mode(snapshot.cell_view_mode)
         self.view.set_aspect_ratio(snapshot.aspect_ratio, is_silent=True)
         self.set_deinterlace_params(snapshot.deinterlace, snapshot.deinterlace_mode)
+        self.set_picture(snapshot.picture)
+        self.set_transform(snapshot.transform)
         self.audio.set_muted(snapshot.is_muted)
         self.set_pause(snapshot.is_paused)
         self.view.set_scale(snapshot.scale, is_silent=True)
@@ -1674,6 +1982,8 @@ class VideoBlock(QWidget):
         self.view.set_anchor(snapshot.anchor)
         self.view.set_shift_past_edges(snapshot.is_shift_past_edges)
         self.view.set_shift(snapshot.shift, is_silent=True)
+        # its maximum first, which the volume is played to
+        self.video_params.volume_max = snapshot.volume_max
         self.audio.set_volume(snapshot.volume)
 
         self.seek(snapshot.current_position)
@@ -1715,14 +2025,10 @@ class VideoBlock(QWidget):
             self.video_params = new
             return
 
-        if (
-            is_reopen_needed(params, new)
-            or new.transform != params.transform
-            or (
-                self.video_tracks
-                and is_deinterlace_reload_needed(
-                    params, new.deinterlace, new.deinterlace_mode
-                )
+        if is_reopen_needed(params, new) or (
+            self.video_tracks
+            and _needs_deinterlace_reload(
+                self, params, new.deinterlace, new.deinterlace_mode
             )
         ):
             self.video_params = new
@@ -1736,11 +2042,14 @@ class VideoBlock(QWidget):
             ),
             "is_muted": self.audio.set_muted,
             "volume": self.audio.set_volume,
+            "volume_max": self.audio.set_volume_max,
             "audio_channel_mode": self.audio.set_channel_mode,
+            "audio_effects": self.audio.set_effects,
             "audio_selection": self.audio.restore_selection,
             "subtitle_selection": self.subtitles.restore_selection,
             "scale": lambda scale: self.view.set_scale(scale, is_silent=True),
             "is_zoom_to_cursor": self.view.set_zoom_to_cursor,
+            "transform": self.set_transform,
             # a shape or margins, whichever is the new one's: a crop comes
             # with its ratio, as above
             "crop_ratio": lambda ratio: (
@@ -1765,11 +2074,15 @@ class VideoBlock(QWidget):
             # what a setter turned away, as one with no tracks to set it on
             setattr(self.video_params, field, getattr(new, field))
 
+        if not _STYLE_FIELDS.isdisjoint(update):
+            self.subtitles.send_style()
+
     def _take_snapshot_params(self, snapshot: Video):
         """The snapshot's video in place of the cell's, and named as it
         was then."""
 
         self.video_params = snapshot.model_copy()
+        self.marks.sync()
 
         self.title = self._custom_title or self._default_title
 
@@ -1789,6 +2102,9 @@ class VideoBlock(QWidget):
         self.set_video(snapshot.model_copy())
 
     def set_video(self, video_params: Video):
+        # what was coming was the old one's, even played anew
+        self.time_ahead.forget_reports()
+
         is_first_video = self.video_params is None
         is_reopen = is_reopen_needed(self.video_params, video_params)
 
@@ -1802,6 +2118,10 @@ class VideoBlock(QWidget):
             video_params.list_index = None
 
         self.video_params = video_params
+        self._played_uri = None
+
+        # its picture's mark, for one changed
+        self.marks.sync()
 
         if video_params.list_id is not None:
             self._ctx.lists.take_up(video_params.list_id)
@@ -1884,6 +2204,10 @@ class VideoBlock(QWidget):
         if self.recovery.retries == 0:
             self.status.last_error = None
 
+        # a failed load let go of what it was told, see cleanup
+        self.sponsorblock.listen()
+        self.subtitles.listen()
+
         self.recovery.stop_skip_note()
 
         # named from the start, on the overlay shown while it loads: a link
@@ -1918,15 +2242,17 @@ class VideoBlock(QWidget):
         was_listed = self.status.load_stage is LoadStage.LIST
         self.status.load_steps = (
             *((LoadStage.LIST,) if was_listed else ()),
-            *((LoadStage.LINK,) if self.video_params.is_http_url else ()),
+            *((LoadStage.LINK,) if self.is_resolved_first else ()),
             LoadStage.VIDEO,
         )
+
+        # the video may not be the one that was here, whatever else stays;
+        # a URL is resolved again and brings the site's lists back with it
+        self.subtitles.set_site_offers(())
 
         self.audio.take_file_for_load()
         self.subtitles.take_files_for_load()
 
-        # the video may not be the one that was here, whatever else stays;
-        # a URL is resolved again and brings the site's list back with it
         self.chapters.set_site_chapters(())
         self._site_length_ms = 0
 
@@ -1937,24 +2263,52 @@ class VideoBlock(QWidget):
         # a file is never adaptive; a URL says so once its stream is picked
         self.stream.is_adaptive = False
 
-        if self.video_params.is_http_url:
+        # read anew each time, for the link the library put in it last
+        self._played_uri = None
+
+        if self.is_resolved_first:
             self.status.show_resolving_link()
-            self.url_resolver.resolve(self.video_params.uri, self._item_headers)
+            self.url_resolver.resolve(str(self.video_params.uri), self._item_headers)
         else:
-            self.status.show_opening()
-            self.load_video.emit(
-                MediaInput(
-                    uri=str(self.video_params.uri),
-                    is_live=False,
-                    is_audio_only=False,
-                    size=self.size_tuple,
-                    video=self.video_params,
-                    selected_audio_slave=self.audio.selected_slave_uri,
-                    selected_subtitle_slaves=self.subtitles.selected_slave_uris,
-                    list_aspect_ratio=self.list_aspect_ratio,
-                    list_crop_ratio=self.list_crop_ratio,
-                )
+            self._open(self.video_params.uri)
+
+    def _link_read(self, link: Path | str):
+        """The link in the .strm file the cell is on: resolved on, or, for
+        a file or a stream played as it is, opened."""
+
+        self._played_uri = link
+
+        if not is_http_url(link):
+            self.status.load_steps = tuple(
+                stage for stage in self.status.load_steps if stage is not LoadStage.LINK
             )
+            self._open(link)
+
+    def _open(self, uri: Path | str):
+        self.status.show_opening()
+        self.send_load(
+            MediaInput(
+                uri=str(uri),
+                is_live=False,
+                is_audio_only=False,
+                size=self.size_tuple,
+                video=self.video_params,
+                selected_audio_slave=self.audio.selected_slave_uri,
+                selected_subtitle_slaves=self.subtitles.selected_slave_uris,
+                list_aspect_ratio=self.list_aspect_ratio,
+                list_crop_ratio=self.list_crop_ratio,
+                fill_limit=self.view.fill_limit,
+            )
+        )
+
+    def send_load(self, media_input: MediaInput):
+        """The video opened by the player, a file or a stream, with the
+        picture and transform it has now: one changed while it loads is sent
+        once it's up (load_video_finish)."""
+
+        self._picture_opened_with = media_input.video.picture
+        self._transform_opened_with = media_input.video.transform
+        self.load_video.emit(media_input)
 
     def _load_and_play(self):
         if self._is_error or self._is_state_change_in_progress:
@@ -1967,16 +2321,20 @@ class VideoBlock(QWidget):
         self._start_load()
 
     def set_video_url(self, video: ResolvedVideo):
-        self._default_title = video.title
+        # a .strm by the file's name, as a library of them names it: a
+        # cloud drive's link may be named anyhow
+        if not is_strm_file(self.video_params.uri):
+            self._default_title = video.title
 
-        if self._custom_title is None:
-            self.title = video.title
+            if self._custom_title is None:
+                self.title = video.title
 
         self.streams = video.streams
         self.is_live = video.is_live
 
         # kept, like the streams, through a switch of quality or of dub
         self.chapters.set_site_chapters(video.chapters)
+        self.subtitles.set_site_offers(video.subtitles)
         self._site_length_ms = video.duration_ms
 
         self._youtube_id = video.youtube_id
@@ -1989,6 +2347,7 @@ class VideoBlock(QWidget):
     def load_video_finish(self):
         # the video is playing, so whatever went wrong before is behind us
         self.recovery.note_played()
+        self.recovery.watch_stalls()
         self.status.last_error = None
 
         # a fresh player has no pass behind it to compare times against
@@ -2011,6 +2370,8 @@ class VideoBlock(QWidget):
 
         self.audio.set_channel_mode(self.video_params.audio_channel_mode)
         self.audio.set_delay(self.video_params.audio_delay_ms, is_silent=True)
+        # set as it loaded (pasted, undone): the player took what it had
+        self.audio.send_effects()
 
         self.audio.set_volume(self.video_params.volume)
         self.audio.set_muted(self.video_params.is_muted)
@@ -2022,6 +2383,8 @@ class VideoBlock(QWidget):
 
         self.video_params.video_track_id = self.video_driver.cur_video_track_id
 
+        self._send_picture_changed_while_opening()
+
         # a fresh player shows the picture, loaded in the tray it is not to
         self._is_video_stopped_in_tray = False
         if getattr(self._ctx, "is_video_decoding_stopped", False):
@@ -2030,6 +2393,7 @@ class VideoBlock(QWidget):
         self.chapters.update()
         self.sponsorblock.update()
         self.preview.warm_up()
+        self.subtitles.load_finished()
 
         self.is_audio_present_change.emit(bool(self.audio.tracks))
 
@@ -2054,6 +2418,16 @@ class VideoBlock(QWidget):
 
         self.video_driver.adjust_view()
 
+    def _picture_shape_changed(self, shape: float):
+        if shape == self.picture_shape:
+            return
+
+        self.picture_shape = shape
+        self.picture_shape_change.emit()
+        # whether its tile is its shape, on its button, though the grid may
+        # not be laid out again for it
+        self.cell_size.forget_steps()
+
     def _picture_shown(self):
         """Take the loading status off the video, now there is a picture.
 
@@ -2074,11 +2448,63 @@ class VideoBlock(QWidget):
         self.video_status.hide()
         self.show_overlay()
 
-    @only_with_video_tacks
     def set_transform(self, transform: VideoTransform):
+        """Turned or flipped as it plays, on every driver. Kept on a video
+        not playing, for when it is."""
+
+        if transform == self.video_params.transform:
+            return
+
         self.video_params.transform = transform
 
-        self.reload()
+        if not self.is_video_initialized or not self.video_tracks:
+            return
+
+        # Stopped, with the picture it paused on over it: a picture of the
+        # old shape. Opened again instead, as before turns were live.
+        if self.is_live and self.video_params.is_paused:
+            self.reload()
+            return
+
+        self._send_transform(transform)
+
+    def _send_transform(self, transform: VideoTransform):
+        self.video_driver.set_transform(transform)
+
+        # the view synced to, worked out again for the picture turned, as it
+        # is for one opened
+        self.view.follow_synced()
+
+    def _send_picture_changed_while_opening(self):
+        """The player has the picture and the transform the video was opened
+        with."""
+
+        if not self.video_tracks:
+            return
+
+        picture = self.video_params.picture
+        if picture != self._picture_opened_with:
+            self.video_driver.set_picture(picture)
+
+        transform = self.video_params.transform
+        if transform != self._transform_opened_with:
+            self._send_transform(transform)
+
+    def set_picture(self, picture: VideoPicture):
+        """Brightness and the rest, changed as it plays. Kept on a video not
+        playing, for when it is."""
+
+        was = self.video_params.picture
+        if picture == was:
+            return
+
+        self.video_params.picture = picture
+
+        if self.is_video_initialized and self.video_tracks:
+            self.video_driver.set_picture(picture)
+
+        if picture.is_changed != was.is_changed:
+            self.marks.sync()
 
     @only_with_video_tacks
     def set_deinterlace(self, deinterlace: VideoDeinterlace):
@@ -2097,8 +2523,8 @@ class VideoBlock(QWidget):
     def set_deinterlace_params(
         self, deinterlace: VideoDeinterlace, mode: VideoDeinterlaceMode
     ):
-        is_reload_needed = is_deinterlace_reload_needed(
-            self.video_params, deinterlace, mode
+        is_reload_needed = _needs_deinterlace_reload(
+            self, self.video_params, deinterlace, mode
         )
 
         self.video_params.deinterlace = deinterlace
@@ -2154,22 +2580,28 @@ class VideoBlock(QWidget):
 
         return self._ctx.bookmarks.get(self.video_params.uri, self.video_params.id)
 
-    @only_seekable
     def set_end_action(self, end_action: VideoEndAction):
+        """What it does once finished. A live stream takes only what it is
+        offered: going on to its list's next, none off a list ([ALL]
+        When Finished keeps it as it is)."""
+
+        if self.is_live and end_action not in end_actions_for(self):
+            return
+
         self.navigation.cancel_steps()
 
         self.video_params.end_action = end_action
 
     @only_initialized
     @only_seekable
-    def seek_shift_percent(self, shift_percent):
+    def seek_shift_percent(self, shift_percent, aim=SeekAim.EXACT):
         seek_ms = int(shift_percent / 100 * self.video_driver.length)
 
-        self.seek_shift_ms(seek_ms)
+        self.seek_shift_ms(seek_ms, aim)
 
     @only_initialized
     @only_seekable
-    def seek_shift_ms(self, seek_ms):
+    def seek_shift_ms(self, seek_ms, aim=SeekAim.EXACT):
         seek_stretch = self.loop_end - self.loop_start
 
         if seek_ms > 0 and self.time + seek_ms > self.loop_end:
@@ -2217,39 +2649,43 @@ class VideoBlock(QWidget):
         else:
             new_time = self.time + seek_ms
 
-        self.seek(new_time)
+        self.seek(new_time, aim=aim)
 
     @only_initialized
     @only_seekable
-    def seek_step(self, slot, direction):
+    def seek_step(self, slot, direction, aim=SeekAim.EXACT):
         """Seek by one of the playlist's steps, "short", "medium" or "long",
         forwards (direction 1) or back (-1)."""
 
-        self.seek_shift_ms(direction * seek_step_ms(slot))
+        self.seek_shift_ms(direction * seek_step_ms(slot), aim)
 
     @only_initialized
     @only_seekable
-    def seek_random(self, is_viewers=True):
+    def seek_random(self, is_viewers=True, aim=SeekAim.EXACT):
         random_ms = random.randint(self.loop_start, self.loop_end)
 
-        self.seek(random_ms, is_viewers=is_viewers)
+        self.seek(random_ms, is_viewers=is_viewers, aim=aim)
 
     @only_initialized
     @only_seekable
-    def seek_percent(self, percent):
+    def seek_percent(self, percent, aim=SeekAim.EXACT):
         seek_ms = int(percent * self.video_driver.length)
 
-        self.seek(seek_ms)
+        self.seek(seek_ms, aim=aim)
 
     @only_initialized
     @only_seekable
-    def seek(self, seek_ms, is_viewers=True):
-        """Go to a time, for the viewer or for the player itself.
+    def seek(self, seek_ms, is_viewers=True, aim=SeekAim.EXACT, can_wait=True):
+        """Go to a time, for the viewer or for the player itself, as exactly as
+        what it's for needs: see SeekAim.
 
         A stretch to be skipped that a seek of the viewer's lands in is left
         to play, the viewer having gone there. One the player lands in, going
         round to the start or past another, is skipped as it would be if it
         were played into.
+
+        One of the viewer's may wait for the one before (SEEK_HOLD_MAX_MS),
+        unless it can't: a loop going round to a start the viewer set.
         """
 
         # the viewer going to another of the loops plays that one from there
@@ -2259,6 +2695,63 @@ class VideoBlock(QWidget):
         if seek_ms < self.loop_floor or seek_ms > self.loop_end:
             seek_ms = self.loop_start
 
+        # a step this takes the place of lands nowhere, for the others to follow
+        if aim not in {SeekAim.NEXT_FRAME, SeekAim.PREVIOUS_FRAME}:
+            self._is_step_sync_due = False
+
+        # Made while the one before is landing, the viewer's waits for it.
+        # Where it goes is the time already, for the bar and for the others
+        # following this one. Not a frame step: every frame is to be seen.
+        if (
+            is_viewers
+            and can_wait
+            and not self._is_stepping
+            and self._seek_hold_timer.isActive()
+            and self.video_driver.makes_every_seek()
+        ):
+            self._held_seek = (seek_ms, is_viewers, aim)
+            self.time = seek_ms
+            return
+
+        self._held_seek = None
+        self._make_seek(seek_ms, is_viewers, aim)
+
+    def _is_seek_made(self, new_time) -> bool:
+        """Whether the player has got round to the last seek made, by a time
+        it reported."""
+
+        # VLC says it back as the seek is asked of it
+        if new_time == self._seek_made_ms:
+            return False
+
+        if self._seek_made_ms is None:
+            return True
+
+        # played on, from where it was or from where it went, for as long as
+        # a seek is waited on at most
+        played_ms = SEEK_HOLD_MAX_MS * max(self.video_params.rate, 1)
+
+        # still where it was: a drag's seek can go no further than that
+        if (
+            self._seek_from_ms is not None
+            and 0 <= new_time - self._seek_from_ms <= played_ms
+        ):
+            return False
+
+        short_ms = SEEK_LANDING_MS if self.stream.is_adaptive else SEEK_MADE_SHORT_MS
+
+        return -short_ms <= new_time - self._seek_made_ms <= played_ms
+
+    def _make_held_seek(self) -> None:
+        """The seek of the viewer's that waited, if one did, checked again:
+        the video, or its loop, may have changed meanwhile."""
+
+        held, self._held_seek = self._held_seek, None
+
+        if held is not None:
+            self.seek(*held)
+
+    def _make_seek(self, seek_ms, is_viewers, aim) -> None:
         # the viewer going back into the video stays in it, whatever file
         # its end was looking for
         if is_viewers:
@@ -2290,9 +2783,17 @@ class VideoBlock(QWidget):
         self._seek_behind = behind if is_behind and self._seek_retries else None
 
         self.sponsorblock.note_seek(seek_ms, is_viewers)
+        self.time_ahead.cancel()
 
         self.time = seek_ms
-        self.video_driver.set_time(seek_ms)
+
+        self._seek_made_ms = seek_ms
+        self._seek_from_ms = self._reported_ms
+        self._seek_hold_timer.start(
+            SEEK_HOLD_PAUSED_MS if self.video_params.is_paused else SEEK_HOLD_MAX_MS
+        )
+
+        self.video_driver.set_time(seek_ms, aim)
 
     @property
     def arriving_time(self) -> int:
@@ -2302,6 +2803,9 @@ class VideoBlock(QWidget):
         was aimed for a second or so: a jump to a chapter reads as still in
         the one before, so a press of next jumps to the same one again.
         """
+
+        if self._held_seek is not None:
+            return self._held_seek[0]
 
         return arriving_time(self.time, self._seek_target)
 
@@ -2331,29 +2835,33 @@ class VideoBlock(QWidget):
 
     @property
     def is_seek_on_its_way(self) -> bool:
-        """Whether the last seek has yet to be seen to land."""
+        """Whether the last seek has yet to be seen to land, or to be made."""
 
-        return self._seek_target is not None
+        return self._seek_target is not None or self._held_seek is not None
 
     @only_with_video_tacks
     @only_seekable
     @only_initialized
     def next_frame(self):
-        self.step_frame(1)
+        return self.step_frame(1)
 
     @only_with_video_tacks
     @only_seekable
     @only_initialized
     def previous_frame(self):
-        self.step_frame(-1)
+        return self.step_frame(-1)
 
     @only_with_video_tacks
     @only_seekable
     @only_initialized
     def step_frame(self, frames):
+        """Pause, or go a frame on (1) or back (-1) when paused. True where the
+        player goes by the video's own frames, which can come at any rate: it
+        says once it has landed (_frame_stepped)."""
+
         if not self.video_params.is_paused:
             self.set_pause(True)
-            return
+            return None
 
         ms_per_frame = self.video_driver.get_ms_per_frame()
 
@@ -2365,7 +2873,43 @@ class VideoBlock(QWidget):
         frame_no = int(self.time // ms_per_frame)
         new_time = round((frame_no + frames + 0.5) * ms_per_frame)
 
-        self.seek_shift_ms(new_time - self.time)
+        # A step that leaves the loop goes round it or ends it, by the time.
+        # Otherwise the time is the player's to go by where it has nothing
+        # better, the frame rate being only an average.
+        is_own = (
+            abs(frames) == 1
+            and self.loop_start <= new_time <= self.loop_end
+            and self.video_driver.steps_own_frames()
+        )
+
+        if is_own:
+            aim = SeekAim.NEXT_FRAME if frames > 0 else SeekAim.PREVIOUS_FRAME
+        else:
+            aim = SeekAim.EXACT
+
+        self._is_stepping = True
+        try:
+            self.seek_shift_ms(new_time - self.time, aim)
+        finally:
+            self._is_stepping = False
+
+        # not False, which manual_seek takes for a seek that went nowhere
+        return True if is_own else None
+
+    def _frame_stepped(self):
+        """A step by the player's own frames landed, at the time it said last."""
+
+        # where it landed is where the step went, nowhere near the time guessed
+        self._seek_target = None
+        self._seek_landed_at = None
+
+        if self._seek_hold_timer.isActive():
+            self._seek_hold_timer.stop()
+            QTimer.singleShot(0, self._make_held_seek)
+
+        if self._is_step_sync_due:
+            self._is_step_sync_due = False
+            self.sync_stepped.emit()
 
     def manual_view(self, command, *args):
         """Zoom or move the picture as the viewer asked, for the others to
@@ -2385,11 +2929,11 @@ class VideoBlock(QWidget):
 
         return result
 
-    def manual_rate(self, command):
+    def manual_rate(self, command, *args):
         """Change the speed as the viewer asked, for the others to follow
         where speeds are synced (see VideoBlocksManager)."""
 
-        attrgetter(command)(self)()
+        attrgetter(command)(self)(*args)
 
         if self.is_video_initialized and not self.is_live:
             self.sync_rate.emit(self.video_params.rate)
@@ -2430,6 +2974,7 @@ class VideoBlock(QWidget):
     @only_seekable
     def set_rate(self, rate, is_silent=False):
         self.video_params.rate = rate
+        self.time_ahead.cancel()
 
         self.video_driver.set_playback_rate(rate)
 
@@ -2455,6 +3000,8 @@ class VideoBlock(QWidget):
         self._is_state_change_in_progress = True
         self._in_progress_timer.start()
 
+        # reports stop while it's paused, and come again from scratch
+        self.time_ahead.forget_reports()
         self.video_driver.set_pause(paused)
 
     def play_pause(self):

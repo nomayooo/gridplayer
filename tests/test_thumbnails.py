@@ -5,9 +5,9 @@ import threading
 import time
 
 import pytest
-from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt
-from PyQt5.QtGui import QColor, QImage
-from PyQt5.QtTest import QTest
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt
+from PyQt6.QtGui import QColor, QImage
+from PyQt6.QtTest import QTest
 
 from gridplayer.params.static import CacheMode
 from gridplayer.utils import cache, thumbnails
@@ -20,13 +20,13 @@ from gridplayer.utils.thumbnails import (
 URL = "https://i.ytimg.com/vi/a/mqdefault.jpg"
 
 
-def _jpeg(width=320, height=180, color=Qt.red) -> bytes:
-    image = QImage(width, height, QImage.Format_RGB32)
+def _jpeg(width=320, height=180, color=Qt.GlobalColor.red) -> bytes:
+    image = QImage(width, height, QImage.Format.Format_RGB32)
     image.fill(QColor(color))
 
     data = QByteArray()
     buffer = QBuffer(data)
-    buffer.open(QIODevice.WriteOnly)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "JPG")
 
     return bytes(data)
@@ -88,7 +88,7 @@ class TestFetched:
         mocker.patch(
             "gridplayer.utils.network.fetch_capped", return_value=(404, b"Not Found")
         )
-        mocker.patch.object(thumbnails, "_session")
+        mocker.patch("gridplayer.utils.network.thread_session")
 
         with pytest.raises(OSError, match="404"):
             thumbnails._download(URL)
@@ -98,7 +98,7 @@ class TestFetched:
             "gridplayer.utils.network.fetch_capped",
             return_value=(200, b"<!doctype html><p>Sign in</p>"),
         )
-        mocker.patch.object(thumbnails, "_session")
+        mocker.patch("gridplayer.utils.network.thread_session")
 
         with pytest.raises(ValueError, match="picture"):
             thumbnails._download(URL)
@@ -108,7 +108,7 @@ class TestFetched:
         mocker.patch(
             "gridplayer.utils.network.fetch_capped", return_value=(200, too_large)
         )
-        mocker.patch.object(thumbnails, "_session")
+        mocker.patch("gridplayer.utils.network.thread_session")
 
         with pytest.raises(ValueError, match="large"):
             thumbnails._download(URL)
@@ -116,19 +116,19 @@ class TestFetched:
 
 class TestMadeTheSizeShown:
     def test_a_wider_one_cut_at_the_sides(self):
-        image = QImage(400, 180, QImage.Format_RGB32)
-        image.fill(Qt.white)
+        image = QImage(400, 180, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.white)
 
         assert fitted(image, QSize(160, 90)).size() == QSize(160, 90)
 
     def test_a_4_3_one_loses_its_top_and_bottom(self):
-        image = QImage(480, 360, QImage.Format_RGB32)
-        image.fill(Qt.black)
+        image = QImage(480, 360, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.black)
         # bars, as a 4:3 picture of a 16:9 video has them
         for y in range(45):
             for x in range(480):
-                image.setPixelColor(x, y, QColor(Qt.white))
-                image.setPixelColor(x, 359 - y, QColor(Qt.white))
+                image.setPixelColor(x, y, QColor(Qt.GlobalColor.white))
+                image.setPixelColor(x, 359 - y, QColor(Qt.GlobalColor.white))
 
         cut = fitted(image, QSize(160, 90))
 

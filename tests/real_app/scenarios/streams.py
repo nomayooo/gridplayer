@@ -1,7 +1,7 @@
 """A stream in three sizes, switched between; and a link that fails, tried
 again, shown with its Details and reloaded."""
 
-from PyQt5.QtWidgets import QLabel
+from PyQt6.QtWidgets import QLabel
 
 SETTINGS = {
     "video_defaults/network_retry_mode": "times",
@@ -26,6 +26,9 @@ def scenario(d):
         lambda: hls.stream.quality_playing == "180p" and hls.is_playable,
         "180p plays",
     )
+
+    # past the first of its segments, for a player that only finds the one
+    d.wait_until(lambda: hls.time > 5000, "it plays on past its first segments")
 
     dead = d.cell("dead.mp4")
     d.wait_until(lambda: dead.is_error, "the dead link gives up", timeout=40)

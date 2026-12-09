@@ -8,8 +8,9 @@ from threading import Thread
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QLocale, QObject, QPoint, QPointF, Qt, pyqtSignal
+from PyQt6.QtGui import QWheelEvent
+from PyQt6.QtWidgets import QApplication
 from requests.cookies import RequestsCookieJar
 
 from gridplayer.params.static import ProxyMode
@@ -61,10 +62,13 @@ def _block_parts():
 
     from gridplayer.widgets.video_block_audio import AudioControl
     from gridplayer.widgets.video_block_bookmarker import Bookmarker
+    from gridplayer.widgets.video_block_cell_size import CellSizeControl
     from gridplayer.widgets.video_block_chapters import ChapterControl
     from gridplayer.widgets.video_block_cover import CoverControl
     from gridplayer.widgets.video_block_loop import LoopControl
+    from gridplayer.widgets.video_block_marks import CellMarks
     from gridplayer.widgets.video_block_navigation import NavigationControl
+    from gridplayer.widgets.video_block_picture import PictureControl
     from gridplayer.widgets.video_block_preview import PreviewControl
     from gridplayer.widgets.video_block_recovery import RecoveryControl
     from gridplayer.widgets.video_block_screenshot import ScreenshotControl
@@ -72,24 +76,44 @@ def _block_parts():
     from gridplayer.widgets.video_block_status import StatusControl
     from gridplayer.widgets.video_block_stream import StreamControl
     from gridplayer.widgets.video_block_subtitles import SubtitleControl
+    from gridplayer.widgets.video_block_time_ahead import TimeAhead
     from gridplayer.widgets.video_block_view import ViewControl
 
     return {
         "audio": AudioControl,
         "bookmarker": Bookmarker,
+        "cell_size": CellSizeControl,
         "chapters": ChapterControl,
         "cover": CoverControl,
         "loop": LoopControl,
+        "marks": CellMarks,
         "navigation": NavigationControl,
         "preview": PreviewControl,
+        "picture": PictureControl,
         "recovery": RecoveryControl,
         "screenshot": ScreenshotControl,
         "sponsorblock": SponsorBlockControl,
         "status": StatusControl,
         "stream": StreamControl,
         "subtitles": SubtitleControl,
+        "time_ahead": TimeAhead,
         "view": ViewControl,
     }
+
+
+def menu_item_names() -> set[str]:
+    """Every action the menus offer, by name, submenus' too."""
+
+    from gridplayer.params.menu import SECTIONS
+
+    def items(menu):
+        for item in menu:
+            if isinstance(item, tuple):
+                yield from items(item)
+            else:
+                yield item
+
+    return {name for section in SECTIONS.values() for name in items(section)}
 
 
 def is_block_command(command: str) -> bool:
@@ -178,7 +202,14 @@ def _qapp_session():
     application.
     """
 
-    return QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
+
+    # Numbers as the tests write them (1,200), whatever the machine's
+    # language is. Qt 6's C locale, which a container or CI runner often
+    # has, writes them without the comma.
+    QLocale.setDefault(QLocale("en_US"))
+
+    return app
 
 
 @pytest.fixture(autouse=True)
@@ -414,3 +445,23 @@ def _playlist_title_timers_stopped(monkeypatch):
         # one whose C++ side is gone already has no timer left
         with suppress(RuntimeError):
             manager._title_timer.stop()
+
+
+def wheel_over(widget, turn: int, pos: QPointF | None = None) -> QWheelEvent:
+    """The wheel turned over a widget, in its middle or at pos, as Qt gives
+    it: its filters first. The event, to see whether it was taken."""
+
+    if pos is None:
+        pos = QPointF(widget.rect().center())
+    wheel = QWheelEvent(
+        pos,
+        QPointF(widget.mapToGlobal(pos)),
+        QPoint(),
+        QPoint(0, turn),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(widget, wheel)
+    return wheel

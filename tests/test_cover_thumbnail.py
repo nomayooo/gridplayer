@@ -5,8 +5,8 @@ and gone again while it plays."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QRect, QSize
-from PyQt5.QtGui import QImage
+from PyQt6.QtCore import QRect, QSize
+from PyQt6.QtGui import QImage
 
 from gridplayer.params.static import CellCorner
 from gridplayer.utils import covers

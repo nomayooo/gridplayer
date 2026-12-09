@@ -162,7 +162,7 @@ def ensure_running(endpoint: str, program: str) -> bool:
         _log.warning(f"FlareSolverr program not found: {program_path}")
         return False
 
-    from PyQt5.QtCore import QLockFile
+    from PyQt6.QtCore import QLockFile
 
     # one GridPlayer starting it at a time; the others wait for it
     starting = QLockFile(str(_data_dir() / STARTING_LOCK))
@@ -235,7 +235,7 @@ def register_instance():
 
     global _own_lock
 
-    from PyQt5.QtCore import QLockFile
+    from PyQt6.QtCore import QLockFile
 
     folder = _data_dir() / RUNNING_DIR
     folder.mkdir(parents=True, exist_ok=True)
@@ -251,7 +251,7 @@ def others_running() -> bool:
     """Whether another GridPlayer is running: those gone, whose locks are
     stale, cleared away on the way."""
 
-    from PyQt5.QtCore import QLockFile
+    from PyQt6.QtCore import QLockFile
 
     folder = _data_dir() / RUNNING_DIR
     own = f"{os.getpid()}.lock"
@@ -268,7 +268,7 @@ def others_running() -> bool:
             other.unlock()
             continue
 
-        if other.error() == QLockFile.LockFailedError:
+        if other.error() == QLockFile.LockError.LockFailedError:
             return True
 
     return False

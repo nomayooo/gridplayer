@@ -42,13 +42,19 @@ def init_cli_args(argv=None):
             "--platform",
             choices=QT_PLATFORMS,
             default="auto",
-            help="display server to run on: auto picks xcb (X11 or Xwayland)"
-            " when there is one, wayland otherwise; hardware video needs xcb",
+            help="display server to run on, in place of the Window system setting:"
+            " xcb (X11 or Xwayland) or wayland; VLC hardware video needs xcb",
         )
     # not for people: how a player hands cells to the new window it opens
     parser.add_argument(MOVED_CELLS_ARG, metavar="PATH", help=argparse.SUPPRESS)
     # and how it opens files in a new window of their own
     parser.add_argument(NEW_WINDOW_ARG, action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--self-check",
+        action="store_true",
+        help="check that GridPlayer can play FILEs with VLC and MPV, showing and"
+        " sounding nothing, print what was found and exit",
+    )
     parser.add_argument(
         "--version",
         action="version",
@@ -79,3 +85,5 @@ def init_cli_args(argv=None):
 
     if getattr(args, "platform", "auto") != "auto":
         env.QT_PLATFORM = args.platform
+
+    return args

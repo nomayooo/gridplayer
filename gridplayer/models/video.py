@@ -6,6 +6,7 @@ from pydantic import UUID4, BaseModel, Field, field_validator, model_validator
 from pydantic_extra_types.color import Color
 
 from gridplayer.models.audio_device import AudioDevice
+from gridplayer.models.audio_effects import AudioEffects, Levelling
 from gridplayer.models.audio_selection import (
     AudioDefault,
     AudioDisabled,
@@ -13,13 +14,14 @@ from gridplayer.models.audio_selection import (
     AudioSelection,
 )
 from gridplayer.models.bookmark import Bookmark
-from gridplayer.models.media_list import HttpHeaders
+from gridplayer.models.media_list import HttpHeaders, file_name_of
 from gridplayer.models.subtitle_selection import (
     SubtitleDefault,
     SubtitleDisabled,
     SubtitlePreferred,
     SubtitleSelection,
 )
+from gridplayer.models.video_picture import VideoPicture
 from gridplayer.models.video_uri import VideoURI
 from gridplayer.params.static import (
     LEGACY_VIEW_MODES,
@@ -33,11 +35,14 @@ from gridplayer.params.static import (
     MIN_SUBTITLE_DELAY_MS,
     NO_CROP_RATIO,
     OWN_ASPECT_RATIO,
+    VOLUME_MAXIMUMS,
+    VOLUME_PERCENT,
     AudioChannelMode,
     AudioTrackMode,
     ListEndAction,
     ListFailAction,
     NetworkRetryMode,
+    SubtitleOutline,
     SubtitleTrackMode,
     VideoAnchor,
     VideoCellViewMode,
@@ -104,8 +109,8 @@ def default_audio_selection() -> AudioSelection:
     return _DEFAULT_AUDIO_SELECTION.get(mode, AudioDefault)()
 
 
-# The same three of the six for subtitles. The others name a track, a
-# language or a file, none of which mean anything until there is a video.
+# The same three for subtitles. The others name a track, a language, a file
+# or one of the site's, none of which mean anything until there is a video.
 _DEFAULT_SUBTITLE_SELECTION = {
     SubtitleTrackMode.DISABLED: SubtitleDisabled,
     SubtitleTrackMode.PREFERRED: SubtitlePreferred,
@@ -163,6 +168,17 @@ def _playback_state_from_legacy(data: dict):
             return VideoInitialState.PAUSED
         return VideoInitialState.PLAYING
     return None
+
+
+def new_video_effects() -> AudioEffects:
+    """A new video's effects: the defaults for new videos."""
+
+    settings = PlaylistSettings()
+
+    return AudioEffects(
+        levelling=Levelling(settings.get("video_defaults/audio_levelling")),
+        is_night_mode=settings.get("video_defaults/night_mode"),
+    ).with_setting("eq_preset", settings.get("video_defaults/equalizer"))
 
 
 class Video(BaseModel):
@@ -252,11 +268,17 @@ class Video(BaseModel):
     shift: VideoShift = VideoShift(0, 0)
     is_shift_past_edges: bool = session_field("video_defaults/shift_past_edges")
     volume: float = session_field("video_defaults/volume")
+    # how loud it may be set, in percent (VOLUME_MAXIMUMS); one lowered
+    # below its volume holds it there as it plays, its volume kept
+    volume_max: int = session_field("video_defaults/volume_max")
     transform: VideoTransform = session_field("video_defaults/transform")
     deinterlace: VideoDeinterlace = session_field("video_defaults/deinterlace")
     deinterlace_mode: VideoDeinterlaceMode = session_field(
         "video_defaults/deinterlace_mode"
     )
+    # brightness and the rest; the video's own, with no default for new
+    # ones (see models/video_picture.py)
+    picture: VideoPicture = Field(default_factory=VideoPicture)
 
     # Streamable
     stream_quality: str = session_field("video_defaults/stream_quality")
@@ -283,6 +305,11 @@ class Video(BaseModel):
         int, Field(ge=MIN_AUDIO_DELAY_MS, le=MAX_AUDIO_DELAY_MS)
     ] = 0
 
+    # its volume evened out, night mode and the equalizer; the video's own,
+    # the defaults for new videos' to start with (see
+    # models/audio_effects.py)
+    audio_effects: AudioEffects = Field(default_factory=new_video_effects)
+
     # the languages to go by where nothing was picked by hand, which is a
     # standing preference rather than a choice of track
     audio_languages: str = session_field("video_defaults/audio_languages")
@@ -303,7 +330,7 @@ class Video(BaseModel):
     )
 
     # Subtitles
-    # what this video's subtitles were chosen to be, whichever of the six
+    # what this video's subtitles were chosen to be, whichever of the seven
     # ways they were chosen; see models/subtitle_selection.py
     subtitle_selection: SubtitleSelection = Field(
         default_factory=default_subtitle_selection
@@ -315,6 +342,22 @@ class Video(BaseModel):
     subtitle_delay_ms: Annotated[
         int, Field(ge=MIN_SUBTITLE_DELAY_MS, le=MAX_SUBTITLE_DELAY_MS)
     ] = 0
+
+    # how its text subtitles look (models/subtitle_style.py): the Look card
+    subtitle_size: int = session_field("video_defaults/subtitle_size")
+    subtitle_margin: int = session_field("video_defaults/subtitle_margin")
+    subtitle_color: str = session_field("video_defaults/subtitle_color")
+    subtitle_font: str = session_field("video_defaults/subtitle_font")
+    subtitle_bold: bool = session_field("video_defaults/subtitle_bold")
+    # ...and the Effects card
+    subtitle_outline: SubtitleOutline = session_field("video_defaults/subtitle_outline")
+    subtitle_outline_color: str = session_field("video_defaults/subtitle_outline_color")
+    subtitle_shadow: bool = session_field("video_defaults/subtitle_shadow")
+    subtitle_shadow_color: str = session_field("video_defaults/subtitle_shadow_color")
+    subtitle_background: bool = session_field("video_defaults/subtitle_background")
+    subtitle_background_color: str = session_field(
+        "video_defaults/subtitle_background_color"
+    )
 
     # the languages to go by where nothing was picked by hand
     subtitle_languages: str = session_field("video_defaults/subtitle_languages")
@@ -339,6 +382,13 @@ class Video(BaseModel):
             return value
 
         return value if parse_aspect_ratio(value) is not None else ""
+
+    @field_validator("volume_max")
+    @classmethod
+    def _known_volume_max(cls, value: int) -> int:
+        """One edited by hand to another: the nearest offered."""
+
+        return min(VOLUME_MAXIMUMS, key=lambda known: abs(known - value))
 
     @field_validator("crop_ratio")
     @classmethod
@@ -435,6 +485,18 @@ class Video(BaseModel):
         return data
 
     @property
+    def volume_limit(self) -> float:
+        """Its maximum as a volume: 1.0 for 100%."""
+
+        return self.volume_max / VOLUME_PERCENT
+
+    @property
+    def played_volume(self) -> float:
+        """Its volume as it plays: held to its maximum."""
+
+        return min(self.volume, self.volume_limit)
+
+    @property
     def is_paused(self) -> bool:
         return self.playback_state != VideoInitialState.PLAYING
 
@@ -445,7 +507,7 @@ class Video(BaseModel):
     @property
     def uri_name(self) -> str:
         if isinstance(self.uri, Path):
-            return self.uri.name
+            return file_name_of(self.uri)
 
         return str(self.uri)
 
@@ -455,7 +517,14 @@ class Video(BaseModel):
 
     @property
     def is_http_url(self):
-        return isinstance(self.uri, str) and self.uri.startswith(("http", "https"))
+        return is_http_url(self.uri)
+
+
+def is_http_url(uri) -> bool:
+    """A link to resolve: one of the web, not a file or a stream such as
+    RTSP that the player opens itself."""
+
+    return isinstance(uri, str) and uri.startswith("http")
 
 
 class VideoBlockMime(BaseModel):

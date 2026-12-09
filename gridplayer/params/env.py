@@ -1,4 +1,5 @@
 import os
+import platform
 import sys
 from pathlib import Path
 
@@ -7,6 +8,13 @@ from pathlib import Path
 IS_LINUX = sys.platform.startswith("linux")
 IS_MACOS = sys.platform == "darwin"
 IS_WINDOWS = sys.platform == "win32"
+# where a window's title bar can be given a colour (DWMWA_CAPTION_COLOR)
+IS_WINDOWS_11 = IS_WINDOWS and sys.getwindowsversion().build >= 22000
+
+# The macOS package's libmpv is made for 12 and up, and won't load before
+IS_MACOS_BEFORE_12 = (
+    IS_MACOS and int((platform.mac_ver()[0] or "12").split(".")[0]) < 12
+)
 
 
 def _is_kde() -> bool:
@@ -23,32 +31,33 @@ def _is_kde() -> bool:
     return "kde" in blob or "plasma" in blob
 
 
-def _detect_qt_platform() -> str | None:
-    """The Qt platform plugin to force, None to leave it to Qt.
+def has_x_server() -> bool:
+    """Linux: an X server to run on, Xwayland on a Wayland desktop."""
 
-    Hardware video needs an X11 window to draw into, so xcb (Xwayland on
-    Wayland) whenever there is an X server, and Wayland natively only
-    when there is none. QT_QPA_PLATFORM is not asked: it is often set to
-    wayland for the whole desktop, which is no pick against Hardware.
-    """
+    return bool(os.environ.get("DISPLAY"))
 
-    if not IS_LINUX:
-        return None
 
-    if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
-        return "wayland"
-
-    return "xcb"
+def has_wayland() -> bool:
+    return bool(os.environ.get("WAYLAND_DISPLAY"))
 
 
 IS_PYINSTALLER = getattr(sys, "frozen", False)
 IS_SNAP = IS_LINUX and "SNAP" in os.environ
-IS_APPIMAGE = IS_LINUX and "APPIMAGE" in os.environ
+# APPDIR, not APPIMAGE: the AppRun sets it to an AppImage unpacked and run as
+# it is too, where there is no AppImage file
+IS_APPIMAGE = IS_LINUX and "APPDIR" in os.environ
 IS_FLATPAK = IS_LINUX and "FLATPAK_ID" in os.environ
 IS_KDE = _is_kde()
 
-# --platform on the command line replaces it
-QT_PLATFORM = _detect_qt_platform()
+# Qt set up for MPV's frames drawn by GL, as the app started: see
+# init_app_env
+MPV_GL_OUTPUT = False
+
+# The Qt platform plugin to run on, None to leave it to Qt. Given by
+# --platform, or else picked by init_app_env from the settings, on Linux
+QT_PLATFORM = None
+# picked from the settings, not given: changing them can call for another
+IS_QT_PLATFORM_PICKED = False
 
 PYINSTALLER_LIB_ROOT = Path(sys._MEIPASS) if IS_PYINSTALLER else Path.cwd()
 
@@ -70,6 +79,8 @@ RESOURCES_DIR = _resolve_resources_dir()
 
 VLC_VERSION = None
 VLC_PYTHON_VERSION = None
+MPV_VERSION = None
+MPV_PYTHON_VERSION = None
 
 # the cells another player moved into this one, a new window of its own; see
 # player.managers.new_window. --moved-cells on the command line sets it

@@ -1,8 +1,13 @@
 from abc import ABCMeta
 
-from PyQt5.QtCore import QCoreApplication, QLocale, QObject, Qt
-from PyQt5.QtGui import QGuiApplication
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QCoreApplication, QLocale, QObject, Qt
+from PyQt6.QtGui import QGuiApplication, QScreen
+from PyQt6.QtWidgets import QApplication, QWidget
+
+# what a screen saying nothing of its refresh, or too little, is taken to do
+MIN_REFRESH_HZ = 30
+# see paint_interval_s: 120 swaps a second at 120 Hz with it, 105 without
+PAINT_SLACK_S = 0.001
 
 QT_LOG_IGNORED = ("requestActivate() called for",)
 
@@ -17,6 +22,10 @@ MILLISECONDS = "qint64"
 # its QWindow. 1 is QXcbWindowFunctions::Normal.
 XCB_WM_WINDOW_TYPE = "_q_xcb_wm_window_type"
 XCB_WM_WINDOW_TYPE_NORMAL = 0x000001
+
+# a window's property: its title bar on Windows 11 the colour of its
+# background, as the player's is (utils/win32_window.py)
+CAPTION_AS_BACKGROUND = "caption_as_background"
 
 
 class QABC(type(QObject), ABCMeta):
@@ -52,7 +61,7 @@ def detach_modal_dialog(dialog: QWidget):
     window.setProperty(XCB_WM_WINDOW_TYPE, XCB_WM_WINDOW_TYPE_NORMAL)
 
     flags = window.flags()
-    window.setFlags(flags ^ Qt.WindowContextHelpButtonHint)
+    window.setFlags(flags ^ Qt.WindowType.WindowContextHelpButtonHint)
     window.setFlags(flags)
 
 
@@ -92,6 +101,44 @@ def bold(widget: QWidget) -> None:
     font = widget.font()
     font.setBold(True)
     widget.setFont(font)
+
+
+def stacking_order(widgets) -> list[QWidget]:
+    """These widgets, all of one parent, back to front: in the order of
+    their parent's children, which raise_() puts last."""
+
+    widgets = list(widgets)
+    parent = widgets[0].parent() if widgets else None
+    if parent is None:
+        return widgets
+
+    order = {id(child): at for at, child in enumerate(parent.children())}
+    return sorted(widgets, key=lambda widget: order.get(id(widget), -1))
+
+
+def topmost(widgets) -> QWidget | None:
+    """Of these widgets, all of one parent, the one in front of the
+    others."""
+
+    widgets = stacking_order(widgets)
+    return widgets[-1] if widgets else None
+
+
+def refresh_interval_s(screen: QScreen | None) -> float:
+    """How long a screen shows each picture, as long as at 30 Hz at most:
+    the screen may not say, or say something odd."""
+
+    rate = screen.refreshRate() if screen is not None else 0
+
+    return 1 / max(rate, MIN_REFRESH_HZ)
+
+
+def paint_interval_s(screen: QScreen | None) -> float:
+    """How long to wait between pictures sent to a screen: a refresh, short
+    by a little. A timer comes as late as early, and one waiting the whole
+    refresh misses one now and then, where a swap waits out the rest."""
+
+    return refresh_interval_s(screen) - PAINT_SLACK_S
 
 
 def is_qt_log_ignored(message):

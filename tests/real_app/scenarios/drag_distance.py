@@ -4,9 +4,9 @@ window's corner, where a cell's own coordinates and the window's agree."""
 
 
 def scenario(d):
-    from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
-    from PyQt5.QtGui import QCursor, QMouseEvent
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtGui import QCursor, QMouseEvent
+    from PyQt6.QtWidgets import QApplication
 
     clips = d.media.clips[:2]
     d.open(*clips)
@@ -35,19 +35,19 @@ def scenario(d):
                     kind,
                     QPointF(target.mapFromGlobal(at)),
                     QPointF(at),
-                    Qt.LeftButton,
+                    Qt.MouseButton.LeftButton,
                     buttons,
-                    Qt.NoModifier,
+                    Qt.KeyboardModifier.NoModifier,
                 ),
             )
 
-        send(QEvent.MouseButtonPress, centre, Qt.LeftButton)
-        send(QEvent.MouseMove, centre + by, Qt.LeftButton)
+        send(QEvent.Type.MouseButtonPress, centre, Qt.MouseButton.LeftButton)
+        send(QEvent.Type.MouseMove, centre + by, Qt.MouseButton.LeftButton)
         began = dnd._is_fake_drag_active
         if began:
             dnd._cancel_fake_drag()
         else:
-            send(QEvent.MouseButtonRelease, centre + by, Qt.NoButton)
+            send(QEvent.Type.MouseButtonRelease, centre + by, Qt.MouseButton.NoButton)
         d.pump()
         return began
 

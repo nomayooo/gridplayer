@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from PyQt5.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QMessageBox
 
 from gridplayer.models.video import Video
 from gridplayer.player.managers import delete_files
@@ -61,7 +61,7 @@ def manager(blocks, selected):
 def answered(monkeypatch):
     """Each "are you sure?" answered as set, and what it asked kept."""
 
-    asked = SimpleNamespace(answer=QMessageBox.Yes, questions=[])
+    asked = SimpleNamespace(answer=QMessageBox.StandardButton.Yes, questions=[])
 
     def question(_parent, _title, text, **_kwargs):
         asked.questions.append(text)
@@ -138,7 +138,7 @@ class TestWhich:
 
 class TestAsking:
     def test_kept_when_not_sure(self, manager, blocks, files, answered):
-        answered.answer = QMessageBox.No
+        answered.answer = QMessageBox.StandardButton.No
 
         manager.cmd_delete_files()
 

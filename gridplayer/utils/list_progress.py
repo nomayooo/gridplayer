@@ -3,7 +3,7 @@ interface, and how it is asked to stop."""
 
 import time
 
-from PyQt5.QtCore import QLocale
+from PyQt6.QtCore import QLocale
 
 from gridplayer.utils.qt import count_txt, translate
 
@@ -73,9 +73,11 @@ def reading_txt(what: str, count: int, of: int | None = None) -> tuple[str, int]
         size = _size_txt(count)
 
         if not of:
+            #: SIZE is as "2.4 MB"
             text = translate("Lists", "Downloading the list… {SIZE}").format(SIZE=size)
             return text, 0
 
+        #: SIZE and TOTAL are as "2.4 MB"
         text = translate("Lists", "Downloading the list… {SIZE} of {TOTAL}").format(
             SIZE=size, TOTAL=_size_txt(of)
         )
@@ -93,4 +95,4 @@ def reading_txt(what: str, count: int, of: int | None = None) -> tuple[str, int]
 
 
 def _size_txt(size: int) -> str:
-    return QLocale().formattedDataSize(size, 1, QLocale.DataSizeSIFormat)
+    return QLocale().formattedDataSize(size, 1, QLocale.DataSizeFormat.DataSizeSIFormat)

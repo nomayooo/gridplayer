@@ -1,14 +1,18 @@
 import logging
 from abc import abstractmethod
 
-from PyQt5.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal
 
+from gridplayer.params.static import SeekAim
 from gridplayer.utils.qt import MILLISECONDS, QABC
 from gridplayer.vlc_player.static import Media, MediaInput
 
 
 class VLCVideoDriver(QObject, metaclass=QABC):
     time_changed = pyqtSignal(MILLISECONDS)
+    # a frame step of the player's own landed, the time where said just before:
+    # see steps_own_frames
+    frame_stepped = pyqtSignal()
     playback_status_changed = pyqtSignal(int)
     load_finished = pyqtSignal(Media)
     tracks_changed = pyqtSignal(Media)
@@ -97,7 +101,26 @@ class VLCVideoDriver(QObject, metaclass=QABC):
     def set_pause(self, is_paused): ...
 
     @abstractmethod
-    def set_time(self, seek_ms): ...
+    def set_time(self, seek_ms, aim=SeekAim.EXACT):
+        """Go to a time, as exactly as what the seek is for needs where the driver
+        has a choice: see SeekPrecision. VLC has none."""
+
+    def steps_own_frames(self) -> bool:
+        """Whether a seek for a frame step goes to the video's next frame or the one
+        before by the player's own reckoning, the time given being left aside: then
+        frame_stepped says once it has landed.
+
+        Not VLC's: VLC 3 steps forwards only, and says no time with it."""
+
+        return False
+
+    def makes_every_seek(self) -> bool:
+        """Whether the player makes every seek asked of it, one after the
+        other, saying the time of where it was until it gets to each. VLC
+        does: a seek for every move of a drag came to the last one 5 s
+        late on a machine short of CPU. See VideoBlock.seek."""
+
+        return True
 
     @abstractmethod
     def set_playback_rate(self, rate): ...
@@ -133,10 +156,22 @@ class VLCVideoDriver(QObject, metaclass=QABC):
     def set_deinterlace(self, deinterlace, mode): ...
 
     @abstractmethod
+    def set_picture(self, picture): ...
+
+    @abstractmethod
+    def set_transform(self, transform): ...
+
+    @abstractmethod
     def set_audio_delay(self, delay_ms): ...
 
     @abstractmethod
     def set_subtitle_delay(self, delay_ms): ...
+
+    @abstractmethod
+    def set_subtitle_style(self, style): ...
+
+    @abstractmethod
+    def set_audio_effects(self, effects): ...
 
     def error_state(self, error, vlc_lines=()):
         self.error.emit(error, tuple(vlc_lines))

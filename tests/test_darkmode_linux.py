@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtDBus import QDBusMessage, QDBusVariant
+from PyQt6.QtDBus import QDBusMessage, QDBusVariant
 
 from gridplayer.utils import darkmode_linux
 
@@ -18,8 +18,8 @@ class _FakeReply:
 
     def type(self):
         if self._error:
-            return QDBusMessage.ErrorMessage
-        return QDBusMessage.ReplyMessage
+            return QDBusMessage.MessageType.ErrorMessage
+        return QDBusMessage.MessageType.ReplyMessage
 
     def errorName(self):
         return self._error or ""

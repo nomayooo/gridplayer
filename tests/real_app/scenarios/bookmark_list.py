@@ -12,8 +12,8 @@ def _at(d, a, ms, what):
 
 
 def scenario(d):
-    from PyQt5.QtCore import QPoint, Qt
-    from PyQt5.QtTest import QTest
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
 
     from gridplayer.models.bookmark import Bookmark
     from gridplayer.widgets import video_overlay_bookmark_list as list_module
@@ -56,7 +56,10 @@ def scenario(d):
     # the third row clicked
     row_height = shown.height() // 3
     QTest.mouseClick(
-        shown, Qt.LeftButton, Qt.NoModifier, QPoint(20, row_height * 2 + 3)
+        shown,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        QPoint(20, row_height * 2 + 3),
     )
     d.wait_until(lambda: abs(a.time - 13_000) < 400, "gone to the third")
     d.check("still paused", a.video_params.is_paused)
@@ -70,18 +73,18 @@ def scenario(d):
         len(shown.shown_rows) == list_module.MAX_ROWS,
         list(shown.shown_rows),
     )
-    from PyQt5.QtCore import QPointF
-    from PyQt5.QtGui import QWheelEvent
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import QPointF
+    from PyQt6.QtGui import QWheelEvent
+    from PyQt6.QtWidgets import QApplication
 
     event = QWheelEvent(
         QPointF(20, 20),
         QPointF(shown.mapToGlobal(QPoint(20, 20))),
         QPoint(0, 0),
         QPoint(0, -120),
-        Qt.NoButton,
-        Qt.NoModifier,
-        Qt.NoScrollPhase,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
         False,
     )
     QApplication.sendEvent(shown, event)
@@ -129,9 +132,13 @@ def scenario(d):
     button = a.overlay.bookmark_list_button
     d.check("its button there", button.isVisibleTo(a.overlay) and not button.is_off)
 
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
 
-    QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key_M, Qt.ShiftModifier)
+    QTest.keyClick(
+        QApplication.focusWidget() or d.player,
+        Qt.Key.Key_M,
+        Qt.KeyboardModifier.ShiftModifier,
+    )
     d.pump()
     d.check("hidden with Shift+M", not shown.isVisibleTo(a.overlay))
     d.check("kept hidden", not Settings().sync_get("player/show_bookmark_list"))
@@ -140,7 +147,7 @@ def scenario(d):
     )
     d.shot("hidden", a)
 
-    QTest.mouseClick(button, Qt.LeftButton)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     d.pump()
     d.check("shown by the button", shown.isVisibleTo(a.overlay))
     d.check(

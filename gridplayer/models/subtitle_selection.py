@@ -16,6 +16,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gridplayer.models.site_subtitle import SiteSubtitleKind
+from gridplayer.models.track_number import TrackNumber
+
 
 class _Choice(BaseModel):
     """Values, not records: two of the same choice are the same choice."""
@@ -55,12 +58,10 @@ class SubtitleDefault(_Choice):
     kind: Literal["default"] = "default"
 
 
-class SubtitleTrackId(_Choice):
+class SubtitleTrackId(TrackNumber):
     """One of the video's own tracks, where nothing steadier names it."""
 
     kind: Literal["track"] = "track"
-
-    id: int
 
 
 class SubtitleLanguage(_Choice):
@@ -85,13 +86,26 @@ class SubtitleExternal(_Choice):
     track: int = 0
 
 
+class SubtitleSite(_Choice):
+    """One of the subtitles the site has for the video, by its language and
+    by whose they are: the site's own, or the speech it wrote out, as it is
+    or translated. Fetched only once picked, into a file that lasts a run,
+    so that is all there is to name it by."""
+
+    kind: Literal["site"] = "site"
+
+    language: str
+    source: SiteSubtitleKind = SiteSubtitleKind.OWN
+
+
 SubtitleSelection = Annotated[
     SubtitleDisabled
     | SubtitlePreferred
     | SubtitleDefault
     | SubtitleTrackId
     | SubtitleLanguage
-    | SubtitleExternal,
+    | SubtitleExternal
+    | SubtitleSite,
     Field(discriminator="kind"),
 ]
 

@@ -33,6 +33,15 @@ class _PlaylistSettings:
             return
         self._overrides[key] = value
 
+    def set_from_now_on(self, key: str, value) -> None:
+        """For this playlist and those after it, as "Don't ask again" says:
+        the setting, and the playlist's own value, if it has one."""
+
+        Settings().set(key, value)
+
+        if self.is_overridden(key):
+            self.set(key, value)
+
     def reset(self, key: str) -> None:
         self._overrides.pop(key, None)
 
@@ -158,8 +167,9 @@ def grid_state_for_dump(live) -> GridState:
     """GridState for the playlist file dump.
 
     Only session-overridden grid attrs are explicit; inherited attrs are left
-    to defaults so the fields_set-based dump omits them. ``cells`` and
-    ``video_order`` are always explicit (they are not settings).
+    to defaults so the fields_set-based dump omits them. ``cells``,
+    ``video_order`` and the weights are always explicit (they are not
+    settings).
     """
     session = PlaylistSettings()
     is_all = session.is_keeping_all()
@@ -172,4 +182,14 @@ def grid_state_for_dump(live) -> GridState:
         **explicit,
         cells=list(live.cells),
         video_order=list(live.video_order),
+        sizes=dict(live.sizes),
+        col_weights=list(live.col_weights),
+        row_weights=list(live.row_weights),
+        line_weights=[list(weights) for weights in live.line_weights],
+        strip_share=live.strip_share,
+        tiles=[tile.model_copy() for tile in live.tiles],
+        page_shape=live.page_shape,
+        page_height=live.page_height,
+        locked_tiles=list(live.locked_tiles),
+        locked_homes=[home.model_copy() for home in live.locked_homes],
     )

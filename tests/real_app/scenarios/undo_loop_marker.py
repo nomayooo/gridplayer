@@ -9,12 +9,12 @@ def _at(d, a, ms, what):
 
 
 def _press_undo(d):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     target = QApplication.focusWidget() or d.player
-    QTest.keyClick(target, Qt.Key_Z, Qt.ControlModifier)
+    QTest.keyClick(target, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     d.pump(0.3)
 
 

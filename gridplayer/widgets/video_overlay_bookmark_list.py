@@ -11,8 +11,8 @@ gone at once when it is clicked, without asking. A row double clicked has
 its name typed in place, over it.
 """
 
-from PyQt5.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 
 from gridplayer.models.seek_mark import SeekMarkKind
 from gridplayer.utils.time_txt import get_time_txt
@@ -84,7 +84,7 @@ class OverlayBookmarkList(OverlayWidget):
         self.setFont(font)
 
         self.setMouseTracking(True)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         self.setMinimumHeight(0)
         self.hide()
@@ -200,7 +200,7 @@ class OverlayBookmarkList(OverlayWidget):
             return
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         self.paint_box(painter)
 
@@ -219,7 +219,7 @@ class OverlayBookmarkList(OverlayWidget):
                 text_color = self.hover_text_color
 
             # its own colour, as its marker on the bar
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(color))
             painter.drawEllipse(
                 QRectF(
@@ -240,12 +240,14 @@ class OverlayBookmarkList(OverlayWidget):
 
             text_left = SIDE_PADDING + DOT_SIZE + GAP
             name_width = self.width() - text_left - GAP * 2 - time_width - SIDE_PADDING
-            name_txt = bold_metrics.elidedText(name, Qt.ElideRight, max(name_width, 0))
+            name_txt = bold_metrics.elidedText(
+                name, Qt.TextElideMode.ElideRight, max(name_width, 0)
+            )
 
             painter.setPen(text_color)
             painter.drawText(
                 QRectF(text_left, top, max(name_width, 0), row_height),
-                Qt.AlignVCenter | Qt.AlignLeft,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                 name_txt,
             )
 
@@ -258,7 +260,7 @@ class OverlayBookmarkList(OverlayWidget):
             painter.setPen(quiet)
             painter.drawText(
                 QRectF(0, top, self.width() - SIDE_PADDING, row_height),
-                Qt.AlignVCenter | Qt.AlignRight,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
                 time_txt,
             )
 
@@ -276,14 +278,16 @@ class OverlayBookmarkList(OverlayWidget):
         if self._is_over_delete:
             under = QColor(color)
             under.setAlphaF(0.25)
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(under)
             painter.drawRoundedRect(square.adjusted(2, 2, -2, -2), 3, 3)
 
         middle = square.center()
         half = DELETE_CROSS / 2
 
-        painter.setPen(QPen(color, DELETE_PEN, Qt.SolidLine, Qt.RoundCap))
+        painter.setPen(
+            QPen(color, DELETE_PEN, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        )
         painter.drawLine(
             QPointF(middle.x() - half, middle.y() - half),
             QPointF(middle.x() + half, middle.y() + half),
@@ -312,7 +316,7 @@ class OverlayBookmarkList(OverlayWidget):
 
         quiet = QColor(self.text_color)
         quiet.setAlphaF(TIME_ALPHA)
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(quiet)
 
         middle = self.width() / 2
@@ -379,7 +383,7 @@ class OverlayBookmarkList(OverlayWidget):
     def mouseReleaseEvent(self, event):
         event.accept()
 
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return
 
         index = self.row_at(event.pos().y())
@@ -400,7 +404,7 @@ class OverlayBookmarkList(OverlayWidget):
         # not the cell's, which a double click makes the only one shown
         event.accept()
 
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return
 
         index = self.row_at(event.pos().y())
@@ -440,7 +444,7 @@ class OverlayBookmarkList(OverlayWidget):
 
         if first != self._first:
             self._first = first
-            self._hovered = self.row_at(event.pos().y())
+            self._hovered = self.row_at(round(event.position().y()))
             self.update()
 
         event.accept()

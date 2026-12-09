@@ -1,7 +1,9 @@
-from PyQt5.QtCore import QEvent, QSize, Qt
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
-from PyQt5.QtSvg import QSvgWidget
-from PyQt5.QtWidgets import (
+import html
+
+from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
+from PyQt6.QtSvgWidgets import QSvgWidget
+from PyQt6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QLabel,
@@ -19,7 +21,14 @@ from gridplayer.params.theme import current_colors, selection_fill
 from gridplayer.utils.qt import translate
 
 _MIN_TEXT_WIDTH = 80
-_LTR_ALIGN = Qt.AlignLeft | Qt.AlignAbsolute | Qt.AlignVCenter
+# first strong isolate ... pop directional isolate
+_ISOLATE = "\u2068"
+_ISOLATE_END = "\u2069"
+_LTR_ALIGN = (
+    Qt.AlignmentFlag.AlignLeft
+    | Qt.AlignmentFlag.AlignAbsolute
+    | Qt.AlignmentFlag.AlignVCenter
+)
 
 
 def _selection_tint() -> QColor:
@@ -30,12 +39,12 @@ def _colorized_theme_icon(name: str, size: QSize, color: QColor) -> QPixmap:
     source = QIcon.fromTheme(name).pixmap(size)
 
     tinted = QPixmap(source.size())
-    tinted.fill(Qt.transparent)
+    tinted.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(tinted)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     painter.drawPixmap(0, 0, source)
-    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
     painter.fillRect(tinted.rect(), color)
     painter.end()
 
@@ -46,14 +55,35 @@ def _ltr_html(inner: str) -> str:
     return f'<div dir="ltr">{inner}</div>'
 
 
-def _language_title_html(language: Language) -> str:
-    if language.completion == 100:
-        completion_txt = ""
-    else:
-        completion_txt = f" [{language.completion} %]"
+def _progress_text(language: Language) -> str:
+    """ " · 72% checked · 28% AI": nothing when people checked it all."""
 
+    if language.checked >= 100:
+        return ""
+
+    parts = []
+    # none at all: the language is still mostly English, which shows
+    if language.checked or not language.ai:
+        parts.append(
+            #: share of the app's text people checked on Crowdin
+            translate("LanguageList", "{PERCENT}% checked").format(
+                PERCENT=language.checked
+            )
+        )
+    if language.ai:
+        parts.append(
+            #: share of the app's text translated by AI, not yet checked
+            translate("LanguageList", "{PERCENT}% AI").format(PERCENT=language.ai)
+        )
+
+    return "".join(f" · {part}" for part in parts)
+
+
+def _language_title_html(language: Language) -> str:
+    # isolated, or a right-to-left name pulls the numbers after it to its side
     return _ltr_html(
-        f"<b>{language.title_native}</b> ({language.country_native}){completion_txt}"
+        f"{_ISOLATE}<b>{language.title_native}</b> ({language.country_native})"
+        f"{_ISOLATE_END}{html.escape(_progress_text(language))}"
     )
 
 
@@ -63,7 +93,9 @@ def _author_tooltip(authors) -> str:
 
 def _overflow_label(count: int) -> str:
     if count == 1:
+        #: after the first few translators of a language: how many others there are
         return translate("LanguageList", "+{count} other").format(count=count)
+    #: after the first few translators of a language: how many others there are
     return translate("LanguageList", "+{count} others").format(count=count)
 
 
@@ -119,9 +151,9 @@ class LanguageRowWidget(QWidget):
         self._authors = language.authors
 
         self.setObjectName("LanguageRow")
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-        self.setLayoutDirection(Qt.LeftToRight)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
 
         self.icon_checkmark = self._ui_checkmark()
         self.icon_flag = self._ui_icon_flag(language.icon_path)
@@ -140,8 +172,8 @@ class LanguageRowWidget(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
         layout.setSpacing(self.spacing)
-        layout.addWidget(self.icon_checkmark, 0, Qt.AlignVCenter)
-        layout.addWidget(self.icon_flag, 0, Qt.AlignVCenter)
+        layout.addWidget(self.icon_checkmark, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.icon_flag, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(text_col, 1)
 
         self._apply_background()
@@ -231,7 +263,7 @@ class LanguageRowWidget(QWidget):
 
         icon_flag_bg_layout = QHBoxLayout(icon_flag_bg)
         icon_flag_bg_layout.setContentsMargins(1, 1, 1, 1)
-        icon_flag_bg_layout.setSizeConstraint(QLayout.SetFixedSize)
+        icon_flag_bg_layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
         icon_flag_bg_layout.addWidget(icon_flag)
 
         return icon_flag_bg
@@ -241,11 +273,13 @@ class LanguageRowWidget(QWidget):
         font = text_label.font()
         font.setPixelSize(self.font_size)
         text_label.setFont(font)
-        text_label.setTextFormat(Qt.RichText)
+        text_label.setTextFormat(Qt.TextFormat.RichText)
         text_label.setWordWrap(True)
-        text_label.setLayoutDirection(Qt.LeftToRight)
+        text_label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         text_label.setAlignment(_LTR_ALIGN)
-        text_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        text_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         text_label.setStyleSheet("QLabel { background: transparent; }")
 
         return text_label
@@ -258,14 +292,16 @@ class LanguageRowWidget(QWidget):
         font = text_label.font()
         font.setPixelSize(self.author_font_size)
         text_label.setFont(font)
-        text_label.setTextFormat(Qt.RichText)
+        text_label.setTextFormat(Qt.TextFormat.RichText)
         text_label.setOpenExternalLinks(True)
         text_label.setWordWrap(False)
-        text_label.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
-        text_label.setFocusPolicy(Qt.NoFocus)
-        text_label.setLayoutDirection(Qt.LeftToRight)
+        text_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        text_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        text_label.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         text_label.setAlignment(_LTR_ALIGN)
-        text_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        text_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         text_label.setStyleSheet("QLabel { background: transparent; }")
         self._apply_author_credit(text_label, len(language.authors))
 
@@ -278,8 +314,8 @@ class LanguageRowWidget(QWidget):
             and watched is authors
             and event.type()
             in (
-                QEvent.MouseButtonPress,
-                QEvent.MouseButtonDblClick,
+                QEvent.Type.MouseButtonPress,
+                QEvent.Type.MouseButtonDblClick,
             )
         ):
             self._select_in_list()
@@ -311,8 +347,8 @@ class LanguageRowWidget(QWidget):
 
     def _ui_checkmark(self):
         icon_checkmark = QLabel(self)
-        icon_checkmark.setAlignment(Qt.AlignCenter)
-        icon_checkmark.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        icon_checkmark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_checkmark.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         icon_checkmark.setFixedSize(self.check_slot_size)
         icon_checkmark.setStyleSheet("QLabel { background: transparent; }")
 
@@ -325,10 +361,10 @@ class LanguageList(QListWidget):
 
         self._last_viewport_width = 0
 
-        self.setLayoutDirection(Qt.LeftToRight)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.setResizeMode(QListView.Adjust)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setUniformItemSizes(False)
 
         self._apply_list_style()
@@ -338,7 +374,7 @@ class LanguageList(QListWidget):
         row_item_w = LanguageRowWidget(language)
 
         row_item = QListWidgetItem(self)
-        row_item.setData(Qt.UserRole, language.code)
+        row_item.setData(Qt.ItemDataRole.UserRole, language.code)
         row_item.setSizeHint(row_item_w.sizeHint())
         self.setItemWidget(row_item, row_item_w)
 
@@ -350,7 +386,7 @@ class LanguageList(QListWidget):
     def setValue(self, data_value):
         for i in range(self.count()):
             cur_item = self.item(i)
-            if cur_item.data(Qt.UserRole) == data_value:
+            if cur_item.data(Qt.ItemDataRole.UserRole) == data_value:
                 self.setCurrentItem(cur_item)
                 self.scrollToItem(cur_item)
                 break
@@ -358,7 +394,7 @@ class LanguageList(QListWidget):
     def value(self):
         selected_item = self.currentItem()
         if selected_item:
-            return selected_item.data(Qt.UserRole)
+            return selected_item.data(Qt.ItemDataRole.UserRole)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -369,7 +405,7 @@ class LanguageList(QListWidget):
         self._relayout_rows(force=True)
 
     def changeEvent(self, event):
-        if event.type() == QEvent.PaletteChange:
+        if event.type() == QEvent.Type.PaletteChange:
             self._apply_list_style()
             for i in range(self.count()):
                 widget = self.itemWidget(self.item(i))

@@ -11,7 +11,7 @@ seconds."""
 def scenario(d):
     import time
 
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
 
     from gridplayer.models.favourites import (
         FavouriteFolder,

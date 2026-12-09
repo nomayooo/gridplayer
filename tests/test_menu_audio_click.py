@@ -10,8 +10,8 @@ from functools import partial
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QObject
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QObject
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.audio_selection import (
     AudioDefault,
@@ -139,6 +139,10 @@ class _Block(QObject):
     def reload(self):
         pass
 
+    def show_overlay(self):
+        # shown after a choice from the menu, as after a key
+        return True
+
     def load_stream_quality(self, wanted):
         quality, _ = self.stream.ladder.by_quality(wanted)
 
@@ -201,7 +205,8 @@ def _submenu(block):
     )
 
     actions_manager = SimpleNamespace(
-        _ctx=SimpleNamespace(commands=commands),
+        # the same context as the active block manager's, as in the player
+        _ctx=SimpleNamespace(commands=commands, active_block=block),
         parent=lambda: parent,
         _invoking=False,
     )

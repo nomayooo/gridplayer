@@ -7,16 +7,16 @@ def _keys(d, action_id):
 
 
 def _press(d, key, modifiers=None):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     target = QApplication.focusWidget() or d.player
-    QTest.keyClick(target, key, modifiers or Qt.NoModifier)
+    QTest.keyClick(target, key, modifiers or Qt.KeyboardModifier.NoModifier)
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
+    from PyQt6.QtCore import Qt
 
     from gridplayer.settings import Settings
 
@@ -46,10 +46,10 @@ def scenario(d):
     d.pump(0.3)
     length = a.video_driver.length
 
-    _press(d, Qt.Key_F8)
+    _press(d, Qt.Key.Key_F8)
     d.wait_until(lambda: abs(a.time - length / 2) < 1_500, "at 50% by F8")
 
-    _press(d, Qt.Key_L, Qt.AltModifier)
+    _press(d, Qt.Key.Key_L, Qt.KeyboardModifier.AltModifier)
     d.wait_until(lambda: a.video_params.loop_start is not None, "loop begun by Alt+L")
     begun = a.video_params.loop_start
 
@@ -60,8 +60,8 @@ def scenario(d):
     d.wait_until(lambda: a.video_params.is_paused, "paused")
     d.run(a, "active", "seek", 2_000)
     d.wait_until(lambda: abs(a.time - 2_000) < 400, "at 2s")
-    _press(d, Qt.Key_Comma)
-    _press(d, Qt.Key_5)
+    _press(d, Qt.Key.Key_Comma)
+    _press(d, Qt.Key.Key_5)
     d.pump(0.5)
     loop_start = a.video_params.loop_start
     d.check(", no longer begins a loop", loop_start == begun, loop_start)

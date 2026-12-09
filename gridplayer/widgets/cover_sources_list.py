@@ -1,8 +1,8 @@
 """The Covers page's table of sites: a search address and a CSS selector
 each, tried from the top, the next when one has no cover."""
 
-from PyQt5 import QtWidgets
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt6 import QtWidgets
+from PyQt6.QtCore import Qt, pyqtSignal
 
 from gridplayer.models.cover_sources import CoverSource, CoverSources
 from gridplayer.utils.qt import translate
@@ -29,9 +29,13 @@ class CoverSourcesList(QtWidgets.QWidget):
             ]
         )
         header = self.table.header_view
-        header.setDefaultAlignment(Qt.AlignLeft)
-        header.setSectionResizeMode(COLUMN_URL, QtWidgets.QHeaderView.Stretch)
-        header.setSectionResizeMode(COLUMN_SELECTOR, QtWidgets.QHeaderView.Interactive)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft)
+        header.setSectionResizeMode(
+            COLUMN_URL, QtWidgets.QHeaderView.ResizeMode.Stretch
+        )
+        header.setSectionResizeMode(
+            COLUMN_SELECTOR, QtWidgets.QHeaderView.ResizeMode.Interactive
+        )
         header.resizeSection(COLUMN_SELECTOR, 260)
 
         self.table.horizontalHeaderItem(COLUMN_URL).setToolTip(
@@ -143,7 +147,7 @@ class CoverSourcesList(QtWidgets.QWidget):
             ):
                 item = QtWidgets.QTableWidgetItem(text)
                 # dropped only in between rows
-                item.setFlags(item.flags() & ~Qt.ItemIsDropEnabled)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
                 self.table.setItem(row_idx, col_idx, item)
 
         return row_idx

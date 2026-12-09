@@ -1,8 +1,8 @@
 """A folder's tile in the Library's covers view: the covers of the videos
 in it laid on it straight, not turned."""
 
-from PyQt5.QtCore import QSize
-from PyQt5.QtGui import QColor, QImage
+from PyQt6.QtCore import QSize
+from PyQt6.QtGui import QColor, QImage
 
 from gridplayer.dialogs.favourites_gallery import FOLDER_PEEKS, folder_picture
 
@@ -45,7 +45,7 @@ def _red_patches(picture: QImage) -> list[tuple[int, int, int, int, int]]:
 
 
 def _cover(width=160, height=90) -> QImage:
-    image = QImage(width, height, QImage.Format_RGB32)
+    image = QImage(width, height, QImage.Format.Format_RGB32)
     image.fill(RED)
     return image
 

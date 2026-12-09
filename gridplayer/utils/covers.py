@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urljoin
 
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtGui import QImage
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QImage
 
 from gridplayer.models.cover_sources import CoverSource
 
@@ -469,7 +469,7 @@ def picture_at(url: str, client=None) -> tuple[bytes | None, str]:
 
 def _local_path(url: str) -> Path | None:
     if url.casefold().startswith("file:"):
-        from PyQt5.QtCore import QUrl
+        from PyQt6.QtCore import QUrl
 
         return Path(QUrl(url).toLocalFile())
 

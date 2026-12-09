@@ -4,8 +4,8 @@ its cover, kept, to the right, as tall; gone as the mouse leaves."""
 
 
 def scenario(d):
-    from PyQt5.QtCore import QEvent
-    from PyQt5.QtGui import QColor, QImage
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtGui import QColor, QImage
 
     from gridplayer.dialogs.favourites import ManageFavouritesDialog
     from gridplayer.models.cover_sources import CoverSource, CoverSources
@@ -26,7 +26,7 @@ def scenario(d):
             [CoverSource(search_url="http://127.0.0.1:9/?q=", selector="img")]
         ),
     )
-    image = QImage(150, 210, QImage.Format_RGB32)
+    image = QImage(150, 210, QImage.Format.Format_RGB32)
     image.fill(QColor("orange"))
     folder = covers.covers_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -63,7 +63,7 @@ def scenario(d):
         )
         d.shot("hovered", window._preview)
 
-        window.eventFilter(window.tree.viewport(), QEvent(QEvent.Leave))
+        window.eventFilter(window.tree.viewport(), QEvent(QEvent.Type.Leave))
         d.check("gone as the mouse leaves", not window._preview.isVisible())
 
     d.through_modal(lambda: d.act(a, "Manage Favourites"), "manage", look)

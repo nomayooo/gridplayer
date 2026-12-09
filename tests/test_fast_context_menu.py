@@ -5,7 +5,7 @@ the favourites read whole only once they have changed."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QSettings
+from PyQt6.QtCore import QSettings
 
 from gridplayer.models.favourites import FavouriteFolder, Favourites, FavouriteVideo
 from gridplayer.player.managers.actions import QDynamicAction
@@ -145,7 +145,9 @@ def store(tmp_path):
     """Settings of an ini of our own."""
 
     made = _Settings.__new__(_Settings)
-    made.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    made.settings = QSettings(
+        str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+    )
     return made
 
 
@@ -183,7 +185,7 @@ class TestTheFavouritesReadOnce:
         store.sync_get_shared("favourites")
 
         # another GridPlayer, writing the same file
-        other = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+        other = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
         other_store = _Settings.__new__(_Settings)
         other_store.settings = other
         other_store.set("favourites", _favourites("Another", "Window"))

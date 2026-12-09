@@ -1,11 +1,11 @@
-from PyQt5.QtCore import QEvent
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QMenu
+from PyQt6.QtCore import QEvent
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QMenu
 
 from gridplayer.params.menu import SECTIONS, SUBMENUS
 from gridplayer.player.managers.actions import QDynamicAction
 from gridplayer.player.managers.base import ManagerBase
-from gridplayer.widgets.custom_menu import CustomMenu
+from gridplayer.widgets.custom_menu import CustomMenu, checked_icon
 
 
 class MenuManager(ManagerBase):
@@ -19,7 +19,7 @@ class MenuManager(ManagerBase):
     @property
     def event_map(self):
         return {
-            QEvent.ContextMenu: self.contextMenuEvent,
+            QEvent.Type.ContextMenu: self.contextMenuEvent,
         }
 
     def contextMenuEvent(self, event):
@@ -35,7 +35,7 @@ class MenuManager(ManagerBase):
 
         self._ctx.context_menu_pos = event.globalPos()
         try:
-            menu.exec_(event.globalPos())
+            menu.exec(event.globalPos())
         finally:
             self._ctx.context_menu_pos = None
 
@@ -46,6 +46,16 @@ class MenuManager(ManagerBase):
         menu.deleteLater()
 
         return True
+
+    @property
+    def commands(self):
+        return {"fill_menu": self.fill_menu}
+
+    def fill_menu(self, menu, items):
+        """Some of the menu's items, as it has them, put in a menu shown
+        elsewhere: the Parameters window's Sync switches."""
+
+        self._add_menu_items(menu, items)
 
     def make_menu(self):
         menu = CustomMenu(parent=self.parent())
@@ -71,8 +81,15 @@ class MenuManager(ManagerBase):
         return _join_menu_sections(sections_added)
 
     def _add_menu_items(self, menu, menu_items):
+        self._add_items(menu, menu_items)
+        _strip_trailing_separator(menu)
+
+    def _add_items(self, menu, menu_items):
         for m_idx, m_item in enumerate(menu_items):
-            if isinstance(m_item, tuple):
+            if isinstance(m_item, tuple) and self._is_inline(m_item):
+                # its items in this menu, with no dividers of their own
+                self._add_items(menu, [i for i in m_item[1:] if i != "---"])
+            elif isinstance(m_item, tuple):
                 # left out when nothing in it would be shown
                 if self._has_items(m_item[1:]):
                     self._add_submenu(m_item, menu)
@@ -87,7 +104,11 @@ class MenuManager(ManagerBase):
                 else:
                     _add_action(action, menu)
 
-        _strip_trailing_separator(menu)
+    def _is_inline(self, submenu) -> bool:
+        """Whether a submenu's items go in the menu it is in, instead."""
+
+        inline_if = SUBMENUS[submenu[0]].get("inline_if")
+        return inline_if is not None and self._ctx.commands.resolve(inline_if)()
 
     def _add_submenu(self, submenu, menu):
         sub = SUBMENUS[submenu[0]]
@@ -95,9 +116,23 @@ class MenuManager(ManagerBase):
 
         sub_menu = CustomMenu(parent=menu)
         sub_menu.setTitle(sub["title"])
-        if sub.get("icon"):
-            sub_menu.setIcon(QIcon.fromTheme(sub["icon"]))
+        icon = QIcon.fromTheme(sub["icon"]) if sub.get("icon") else QIcon()
         menu.addMenu(sub_menu)
+
+        if sub.get("enable_if"):
+            is_enabled = self._ctx.commands.resolve(sub["enable_if"])()
+            sub_menu.menuAction().setEnabled(is_enabled)
+
+        if sub.get("check_if"):
+            # one of several to pick from that holds more choices of its
+            # own: marked as the items beside it are
+            sub_action = sub_menu.menuAction()
+            sub_action.setCheckable(True)
+            sub_action.setChecked(self._ctx.commands.resolve(sub["check_if"])())
+            icon = checked_icon(icon, is_choice=sub.get("is_choice", False))
+
+        if not icon.isNull():
+            sub_menu.setIcon(icon)
 
         # its items made as it is opened: most submenus of the context menu
         # never are, and some hold a great many (the favourites)

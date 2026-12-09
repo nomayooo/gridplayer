@@ -5,7 +5,7 @@ from bisect import bisect_right
 from collections.abc import Iterable
 from contextlib import contextmanager
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from itertools import accumulate
 from threading import Lock, local
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
@@ -16,6 +16,8 @@ from streamlink import StreamError
 
 from gridplayer.models.stream import Stream, StreamFragment, StreamOrigin, Streams
 from gridplayer.utils.list_errors import read_error_of
+from gridplayer.utils.local_server import LocalHTTPServer
+from gridplayer.utils.network_errors import log_failure
 from gridplayer.utils.stream_proxy.fragments import fragment_stream
 from gridplayer.utils.stream_proxy.session import StreamSession
 from gridplayer.utils.stream_proxy.wrappers import HTTPStreamProxy, StreamReader
@@ -46,6 +48,10 @@ TRANSIENT_RETRIES = 2
 TRANSIENT_RETRY_DELAY = 0.5
 
 
+# what tells a client where a response ends, with no need to close
+_BODY_LENGTH_HEADERS = frozenset({"content-length", "transfer-encoding"})
+
+
 @dataclasses.dataclass
 class RelayFailure:
     """Why a stream could not be relayed.
@@ -70,7 +76,7 @@ class RelayFailure:
         )
 
 
-class StreamProxyServer(ThreadingHTTPServer):
+class StreamProxyServer(LocalHTTPServer):
     def __init__(self, *args, resolve_source=None, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -357,8 +363,8 @@ class StreamProxyServer(ThreadingHTTPServer):
 
         try:
             resolved = self._resolve_source(origin.url, headers=headers)
-        except Exception:
-            self._log.exception("Failed to resolve source again")
+        except Exception as e:
+            log_failure(self._log, "Failed to resolve source again", e)
             return None
 
         if resolved is None:
@@ -382,8 +388,8 @@ class StreamProxyServer(ThreadingHTTPServer):
 
         try:
             init_fragment, fragments = session.playlist_segments(fresh)
-        except Exception:
-            self._log.exception("Failed to fetch the renewed playlist")
+        except Exception as e:
+            log_failure(self._log, "Failed to fetch the renewed playlist", e)
             return None
 
         if not fragments:
@@ -438,9 +444,30 @@ def _pick_stream(streams: Streams, stream: Stream) -> Stream | None:
 
     The shape has to survive the trip: the video half of a muxed stream was
     handed over without its audio tracks, and serving it with them again
-    would turn a plain representation back into a playlist of playlists.
+    would turn a plain representation back into a playlist of playlists. And
+    what's being read as a file has no use for a playlist in its place. A
+    live DASH manifest served as HLS stays that, and the same part of it.
     """
 
+    fresh_stream = _pick_same_half(streams, stream)
+
+    if fresh_stream is not None and stream.protocol == "http":
+        return fresh_stream.as_file()
+
+    if fresh_stream is not None and stream.protocol == "dash_live":
+        return dataclasses.replace(
+            fresh_stream,
+            protocol=stream.protocol,
+            is_audio_only=stream.is_audio_only,
+            max_height=stream.max_height,
+            languages_asked=stream.languages_asked,
+            rendition=stream.rendition,
+        )
+
+    return fresh_stream
+
+
+def _pick_same_half(streams: Streams, stream: Stream) -> Stream | None:
     origin = stream.origin
 
     quality = streams.by_quality(origin.quality)
@@ -666,13 +693,15 @@ class ProxyRequestHandler(BaseHTTPRequestHandler):
         return None
 
     def _failure_from_error(self, err: StreamError) -> RelayFailure:
-        if isinstance(err.err, HTTPError) and err.err.response is not None:
-            self._log.debug(f"Stream answered with {err.err.response.status_code}")
+        # only there for what was raised answering a request
+        cause = getattr(err, "err", None)
 
-            return RelayFailure(response=err.err.response)
+        if isinstance(cause, HTTPError) and cause.response is not None:
+            self._log.debug(f"Stream answered with {cause.response.status_code}")
 
-        self._log.error(f"Error when streaming: {err}")
-        self._log.debug("Traceback", exc_info=err)
+            return RelayFailure(response=cause.response)
+
+        log_failure(self._log, "Error when streaming", err)
 
         return RelayFailure(error=err)
 
@@ -691,8 +720,16 @@ class ProxyRequestHandler(BaseHTTPRequestHandler):
 
         self._is_response_started = True
 
-        for h_key, h_value in _filter_response_headers(dict(response.headers)).items():
+        headers = _filter_response_headers(dict(response.headers))
+
+        for h_key, h_value in headers.items():
             self.send_header(h_key, h_value)
+
+        # A live stream says nothing of how much is coming, so only closing says
+        # that was all. Otherwise the player goes on waiting for good once it's over.
+        if not {name.lower() for name in headers} & _BODY_LENGTH_HEADERS:
+            self.send_header("Connection", "close")
+            self.close_connection = True
 
         self.end_headers()
 

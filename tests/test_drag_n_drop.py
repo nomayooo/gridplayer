@@ -2,9 +2,9 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
-from PyQt5.QtGui import QDropEvent, QKeyEvent, QMouseEvent
-from PyQt5.QtWidgets import QApplication, QDialog, QLineEdit, QWidget
+from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
+from PyQt6.QtGui import QDropEvent, QKeyEvent, QMouseEvent
+from PyQt6.QtWidgets import QApplication, QDialog, QLineEdit, QWidget
 
 from gridplayer.models.media_list import ListSource, MediaList
 from gridplayer.params.static import DropAction, ListSourceKind
@@ -21,54 +21,94 @@ def _qapp():
 
 def _mouse_move():
     return QMouseEvent(
-        QEvent.MouseMove,
-        QPoint(1, 1),
-        Qt.NoButton,
-        Qt.LeftButton,
-        Qt.NoModifier,
+        QEvent.Type.MouseMove,
+        QPointF(1, 1),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
     )
 
 
-def _key_press(key, modifiers=Qt.NoModifier):
-    return QKeyEvent(QEvent.KeyPress, key, modifiers)
+def _key_press(key, modifiers=Qt.KeyboardModifier.NoModifier):
+    return QKeyEvent(QEvent.Type.KeyPress, key, modifiers)
 
 
 def test_drop_is_replace_insert_default_shift():
     action = DropAction.INSERT
-    modifier = Qt.ShiftModifier
-    assert drop_is_replace(Qt.NoModifier, action, modifier) is False
-    assert drop_is_replace(Qt.ShiftModifier, action, modifier) is True
-    assert drop_is_replace(Qt.ControlModifier, action, modifier) is False
+    modifier = Qt.KeyboardModifier.ShiftModifier
+    assert drop_is_replace(Qt.KeyboardModifier.NoModifier, action, modifier) is False
+    assert drop_is_replace(Qt.KeyboardModifier.ShiftModifier, action, modifier) is True
     assert (
-        drop_is_replace(Qt.ShiftModifier | Qt.ControlModifier, action, modifier) is True
+        drop_is_replace(Qt.KeyboardModifier.ControlModifier, action, modifier) is False
+    )
+    assert (
+        drop_is_replace(
+            Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier,
+            action,
+            modifier,
+        )
+        is True
     )
 
 
 def test_drop_is_replace_insert_ctrl_or_alt():
     action = DropAction.INSERT
-    assert drop_is_replace(Qt.ControlModifier, action, Qt.ControlModifier) is True
-    assert drop_is_replace(Qt.ShiftModifier, action, Qt.ControlModifier) is False
-    assert drop_is_replace(Qt.AltModifier, action, Qt.AltModifier) is True
-    assert drop_is_replace(Qt.ShiftModifier, action, Qt.AltModifier) is False
+    assert (
+        drop_is_replace(
+            Qt.KeyboardModifier.ControlModifier,
+            action,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        is True
+    )
+    assert (
+        drop_is_replace(
+            Qt.KeyboardModifier.ShiftModifier,
+            action,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        is False
+    )
+    assert (
+        drop_is_replace(
+            Qt.KeyboardModifier.AltModifier, action, Qt.KeyboardModifier.AltModifier
+        )
+        is True
+    )
+    assert (
+        drop_is_replace(
+            Qt.KeyboardModifier.ShiftModifier, action, Qt.KeyboardModifier.AltModifier
+        )
+        is False
+    )
 
 
 def test_drop_is_replace_replace_default_inverts_modifier():
     action = DropAction.REPLACE
-    modifier = Qt.ShiftModifier
-    assert drop_is_replace(Qt.NoModifier, action, modifier) is True
-    assert drop_is_replace(Qt.ShiftModifier, action, modifier) is False
+    modifier = Qt.KeyboardModifier.ShiftModifier
+    assert drop_is_replace(Qt.KeyboardModifier.NoModifier, action, modifier) is True
+    assert drop_is_replace(Qt.KeyboardModifier.ShiftModifier, action, modifier) is False
 
 
 def test_drop_is_replace_none_ignores_keys():
-    assert drop_is_replace(Qt.ShiftModifier, DropAction.INSERT, None) is False
-    assert drop_is_replace(Qt.NoModifier, DropAction.REPLACE, None) is True
-    assert drop_is_replace(Qt.ControlModifier, DropAction.REPLACE, None) is True
+    assert (
+        drop_is_replace(Qt.KeyboardModifier.ShiftModifier, DropAction.INSERT, None)
+        is False
+    )
+    assert (
+        drop_is_replace(Qt.KeyboardModifier.NoModifier, DropAction.REPLACE, None)
+        is True
+    )
+    assert (
+        drop_is_replace(Qt.KeyboardModifier.ControlModifier, DropAction.REPLACE, None)
+        is True
+    )
 
 
 class _Ctx:
     def __init__(self):
         self.is_drag_ui = False
-        self.grid_state = SimpleNamespace(mode=None)
+        self.is_single_mode = False
         self.commands = SimpleNamespace(
             get_video_block_at=lambda *_a, **_k: None,
             get_cell_at=lambda *_a, **_k: None,
@@ -76,6 +116,8 @@ class _Ctx:
             activate_window=lambda: None,
             get_video_block_under_mouse=lambda: object(),
             is_pan_press=lambda _event: False,
+            grid_drop_mode=lambda: None,
+            is_tile_pressed=lambda: False,
         )
 
 
@@ -88,12 +130,23 @@ def _make_manager():
 def _left_press():
     # where it is in a cell; where it is on the screen
     return QMouseEvent(
-        QEvent.MouseButtonPress,
+        QEvent.Type.MouseButtonPress,
         QPointF(10, 20),
-        QPointF(510, 220),
-        Qt.LeftButton,
-        Qt.LeftButton,
-        Qt.ControlModifier,
+        QPointF(510, 520),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ControlModifier,
+    )
+
+
+def _left_move(local, screen):
+    return QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(*local),
+        QPointF(*screen),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
     )
 
 
@@ -105,7 +158,39 @@ def test_a_left_press_is_the_start_of_moving_the_video(mocker):
 
     manager.mousePressEvent(_left_press())
 
-    assert manager._drag_start_position == QPoint(510, 220)
+    assert manager._drag_start_position == QPoint(510, 520)
+
+
+def test_a_drag_starts_once_the_pointer_has_gone_far_enough_on_the_screen(mocker):
+    """A press seen at the cell, a move seen at the window: each where it
+    is in its own, but the pointer gone 4 pixels."""
+
+    manager, _parent = _make_manager()
+    manager._ctx.active_block = object()
+    mocker.patch(
+        "gridplayer.player.managers.drag_n_drop.is_modal_open", return_value=False
+    )
+    mocker.patch(
+        "gridplayer.player.managers.drag_n_drop.QApplication.startDragDistance",
+        return_value=10,
+    )
+    manager.mousePressEvent(_left_press())
+
+    assert not manager._is_drag_started(_left_move((214, 320), (514, 520)))
+    # past the player's own distance too, 20 px out of the box
+    assert manager._is_drag_started(_left_move((235, 320), (535, 520)))
+
+
+def test_a_press_on_a_free_tile_is_no_drag_of_the_video(mocker):
+    manager, _parent = _make_manager()
+    manager._ctx.active_block = object()
+    manager._ctx.commands.is_tile_pressed = lambda: True
+    mocker.patch(
+        "gridplayer.player.managers.drag_n_drop.is_modal_open", return_value=False
+    )
+    manager.mousePressEvent(_left_press())
+
+    assert not manager._is_drag_started(_left_move((60, 20), (560, 520)))
 
 
 def test_a_press_that_drags_the_picture_moves_no_video(mocker):
@@ -165,13 +250,15 @@ def test_linux_force_native_drag_uses_qdrag(mocker):
 
 
 def test_fake_drag_mouse_move_does_not_use_event_keyboard_modifiers(mocker):
-    """Qt5 QMouseEvent has modifiers(), not keyboardModifiers() — that used to crash."""
+    """A mouse event has modifiers(), not keyboardModifiers(): that used to crash."""
     manager, _parent = _make_manager()
     manager._is_fake_drag_active = True
     manager._ctx.is_drag_ui = True
     _patch_drop_settings(mocker)
     mocker.patch.object(
-        QApplication, "queryKeyboardModifiers", return_value=Qt.ShiftModifier
+        QApplication,
+        "queryKeyboardModifiers",
+        return_value=Qt.KeyboardModifier.ShiftModifier,
     )
 
     assert manager.mouseMoveEvent(_mouse_move()) is True
@@ -183,17 +270,24 @@ def test_fake_drag_key_press_shift_does_not_use_event_keyboard_modifiers(mocker)
     manager._ctx.is_drag_ui = True
     _patch_drop_settings(mocker)
     mocker.patch.object(
-        QApplication, "queryKeyboardModifiers", return_value=Qt.ShiftModifier
+        QApplication,
+        "queryKeyboardModifiers",
+        return_value=Qt.KeyboardModifier.ShiftModifier,
     )
 
-    assert manager.keyPressEvent(_key_press(Qt.Key_Shift, Qt.ShiftModifier)) is True
+    assert (
+        manager.keyPressEvent(
+            _key_press(Qt.Key.Key_Shift, Qt.KeyboardModifier.ShiftModifier)
+        )
+        is True
+    )
 
 
 def _patch_drop_settings(
     mocker,
     internal=DropAction.INSERT,
     external=DropAction.INSERT,
-    modifier=Qt.ShiftModifier,
+    modifier=Qt.KeyboardModifier.ShiftModifier,
 ):
     mocker.patch(
         "gridplayer.playlist_settings.Settings"
@@ -212,12 +306,12 @@ def test_is_replace_reads_os_keyboard_state(mocker):
     _patch_drop_settings(mocker)
     mocker.patch(
         "gridplayer.player.managers.drag_n_drop.query_drop_modifiers",
-        return_value=Qt.NoModifier,
+        return_value=Qt.KeyboardModifier.NoModifier,
     )
     assert manager._is_replace(True) is False
     mocker.patch(
         "gridplayer.player.managers.drag_n_drop.query_drop_modifiers",
-        return_value=Qt.ShiftModifier,
+        return_value=Qt.KeyboardModifier.ShiftModifier,
     )
     assert manager._is_replace(True) is True
 
@@ -226,12 +320,14 @@ def test_is_replace_uses_dnd_move_action_as_shift(mocker):
     manager, _parent = _make_manager()
     _patch_drop_settings(mocker)
     mocker.patch.object(
-        QApplication, "queryKeyboardModifiers", return_value=Qt.NoModifier
+        QApplication,
+        "queryKeyboardModifiers",
+        return_value=Qt.KeyboardModifier.NoModifier,
     )
     event = SimpleNamespace(
-        keyboardModifiers=lambda: Qt.NoModifier,
-        proposedAction=lambda: Qt.MoveAction,
-        possibleActions=lambda: Qt.CopyAction | Qt.MoveAction,
+        modifiers=lambda: Qt.KeyboardModifier.NoModifier,
+        proposedAction=lambda: Qt.DropAction.MoveAction,
+        possibleActions=lambda: Qt.DropAction.CopyAction | Qt.DropAction.MoveAction,
         mimeData=lambda: SimpleNamespace(
             hasFormat=lambda fmt: fmt == "text/uri-list",
             hasUrls=lambda: True,
@@ -244,9 +340,11 @@ def test_is_replace_uses_event_modifiers_when_query_empty(mocker):
     manager, _parent = _make_manager()
     _patch_drop_settings(mocker)
     mocker.patch.object(
-        QApplication, "queryKeyboardModifiers", return_value=Qt.NoModifier
+        QApplication,
+        "queryKeyboardModifiers",
+        return_value=Qt.KeyboardModifier.NoModifier,
     )
-    event = SimpleNamespace(keyboardModifiers=lambda: Qt.ShiftModifier)
+    event = SimpleNamespace(modifiers=lambda: Qt.KeyboardModifier.ShiftModifier)
     assert manager._is_replace(True, event) is True
     assert manager._is_replace(True) is False
 
@@ -258,7 +356,7 @@ def test_is_replace_internal_and_external_use_separate_defaults(mocker):
     )
     mocker.patch(
         "gridplayer.player.managers.drag_n_drop.query_drop_modifiers",
-        return_value=Qt.NoModifier,
+        return_value=Qt.KeyboardModifier.NoModifier,
     )
     assert manager._is_replace(True) is True
     assert manager._is_replace(False) is False
@@ -279,10 +377,10 @@ def _file_drag_event():
             formats=lambda: ["text/uri-list"],
         ),
         acceptProposedAction=lambda: None,
-        pos=lambda: QPoint(1, 1),
-        keyboardModifiers=lambda: Qt.NoModifier,
-        proposedAction=lambda: Qt.CopyAction,
-        possibleActions=lambda: Qt.CopyAction,
+        position=lambda: QPointF(1, 1),
+        modifiers=lambda: Qt.KeyboardModifier.NoModifier,
+        proposedAction=lambda: Qt.DropAction.CopyAction,
+        possibleActions=lambda: Qt.DropAction.CopyAction,
     )
 
 
@@ -293,7 +391,7 @@ def test_drag_leave_ends_drag_ui_after_event_loop(mocker):
     ended = []
     manager.set_drag_ui.connect(ended.append)
 
-    manager.dragLeaveEvent(QEvent(QEvent.DragLeave))
+    manager.dragLeaveEvent(QEvent(QEvent.Type.DragLeave))
 
     assert ended == []
     assert manager._drag_leave_timer.isActive()
@@ -315,7 +413,7 @@ def test_drag_leave_while_over_player_keeps_drag_ui(mocker):
     ended = []
     manager.set_drag_ui.connect(ended.append)
 
-    manager.dragLeaveEvent(QEvent(QEvent.DragLeave))
+    manager.dragLeaveEvent(QEvent(QEvent.Type.DragLeave))
     QApplication.processEvents()
 
     assert ended == []
@@ -328,7 +426,7 @@ def test_drag_enter_after_leave_keeps_drag_ui(mocker):
     ended = []
     manager.set_drag_ui.connect(ended.append)
 
-    manager.dragLeaveEvent(QEvent(QEvent.DragLeave))
+    manager.dragLeaveEvent(QEvent(QEvent.Type.DragLeave))
     assert manager._drag_leave_timer.isActive()
 
     assert manager.dragEnterEvent(_file_drag_event(), parent) is True
@@ -347,7 +445,7 @@ def test_fake_drag_leave_does_not_end_drag_ui(mocker):
     ended = []
     manager.set_drag_ui.connect(ended.append)
 
-    manager.dragLeaveEvent(QEvent(QEvent.DragLeave))
+    manager.dragLeaveEvent(QEvent(QEvent.Type.DragLeave))
     QApplication.processEvents()
 
     assert ended == []
@@ -373,11 +471,11 @@ def test_fake_drag_released_moves_the_cell_it_started_on():
 
     manager.mouseReleaseEvent(
         QMouseEvent(
-            QEvent.MouseButtonRelease,
+            QEvent.Type.MouseButtonRelease,
             QPointF(1, 1),
-            Qt.LeftButton,
-            Qt.NoButton,
-            Qt.NoModifier,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
         )
     )
 
@@ -555,7 +653,11 @@ class TestAWindowOverThePlayer:
         data = QMimeData()
         data.setText("http://tv/1")
         drop = QDropEvent(
-            QPointF(5, 5), Qt.CopyAction, data, Qt.LeftButton, Qt.NoModifier
+            QPointF(5, 5),
+            Qt.DropAction.CopyAction,
+            data,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
         )
 
         assert manager.eventFilter(QWidget(self.window), drop) is False
@@ -567,7 +669,7 @@ class TestAWindowOverThePlayer:
     def test_the_player_s_own_still_moves_the_video(self, manager):
         manager.eventFilter(QWidget(self.player), _left_press())
 
-        assert manager._drag_start_position == QPoint(510, 220)
+        assert manager._drag_start_position == QPoint(510, 520)
         assert self.activated == [True]
 
     def test_a_drag_gone_on_to_it_is_off_the_player(self, manager, mocker):
@@ -668,12 +770,12 @@ class TestHowFarBeforeADrag:
     def _moved_by(dx, dy=0, local=None):
         on_screen = QPointF(100 + dx, 100 + dy)
         return QMouseEvent(
-            QEvent.MouseMove,
+            QEvent.Type.MouseMove,
             on_screen if local is None else local,
             on_screen,
-            Qt.NoButton,
-            Qt.LeftButton,
-            Qt.NoModifier,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
         )
 
     @pytest.fixture
@@ -717,3 +819,19 @@ def test_twenty_pixels_out_of_the_box():
     from gridplayer.settings import default_value
 
     assert default_value("player/drag_start_distance") == 20
+
+
+def test_no_video_drag_in_single_mode():
+    manager, _parent = _make_manager()
+    manager._ctx.is_single_mode = True
+    manager._ctx.active_block = object()
+    manager._drag_start_position = QPoint(0, 0)
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(40, 40),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+
+    assert not manager._is_drag_started(move)

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtGui import QStandardItemModel
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtGui import QStandardItemModel
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.params.actions import ACTIONS
 from gridplayer.params.menu import SECTIONS, SUBMENUS
@@ -87,6 +87,13 @@ class TestWhereTheyAre:
         at = names.index("Stream Quality")
 
         assert names[at : at + 4] == ["Stream Quality", "File", "URL", "Rename"]
+
+    def test_rename_then_reload(self):
+        names = _names(SECTIONS["video_active"])
+
+        at = names.index("Rename")
+
+        assert names[at : at + 2] == ["Rename", "Reload"]
 
     def test_the_file_submenu_copies_then_shows(self):
         assert _submenu(SECTIONS["video_active"], "File") == [

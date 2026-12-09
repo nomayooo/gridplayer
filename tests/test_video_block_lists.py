@@ -2,14 +2,15 @@
 will not play, naming an item, and a snapshot of another item."""
 
 import dataclasses
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtCore import QSettings, Qt
-from PyQt5.QtGui import QFontMetrics
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtGui import QFontMetrics
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.media_list import (
     HttpHeaders,
@@ -34,7 +35,11 @@ from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
 from gridplayer.utils.files import cell_mime_data, extract_mime_list
 from gridplayer.utils.list_refresh import linked_items, refreshed, uri_key
-from gridplayer.utils.url_resolve.static import ResolvedList, ResolvedVideo
+from gridplayer.utils.url_resolve.static import (
+    PlaylistURLError,
+    ResolvedList,
+    ResolvedVideo,
+)
 from gridplayer.utils.url_resolve.url_resolve import VideoURLResolver
 from gridplayer.utils.video_errors import ShownError
 from gridplayer.widgets.video_block import VideoBlock
@@ -44,6 +49,7 @@ from gridplayer.widgets.video_block_recovery import (
 )
 from gridplayer.widgets.video_frame_dummy import VideoFrameDummy
 from gridplayer.widgets.video_overlay import OverlayBlock
+from gridplayer.widgets.video_status import LoadStage
 
 URL = "https://example.com/live/{}.m3u8"
 
@@ -68,7 +74,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -124,6 +132,8 @@ def make_cell(lists):
         block = VideoBlock(
             video_driver=_Frame, context=_context(lists, made_blocks), parent=parent
         )
+        # big enough for all of its controls
+        block.overlay.resize(640, 360)
 
         video_kwargs.setdefault("end_action", VideoEndAction.NEXT_FILE)
         video_kwargs.setdefault("playback_state", VideoInitialState.PAUSED)
@@ -167,6 +177,19 @@ def files(tmp_path):
 @pytest.fixture
 def file_list(lists, files):
     return lists.add(MediaList(items=[ListItem(uri=file) for file in files]))
+
+
+@pytest.fixture
+def cell(lists):
+    """A cell on its own, with nothing in it yet."""
+
+    parent = QWidget()
+    block = VideoBlock(video_driver=_Frame, context=_context(lists, []), parent=parent)
+
+    yield block
+
+    block.cleanup()
+    block.url_resolver.cleanup()
 
 
 def _uri(block):
@@ -390,7 +413,7 @@ class TestWhichItemItSays:
         block = make_cell(file_list)
         block.overlay.set_list_place("1/3")
 
-        QTest.mouseClick(block.overlay.list_place_button, Qt.LeftButton)
+        QTest.mouseClick(block.overlay.list_place_button, Qt.MouseButton.LeftButton)
 
         block._ctx.commands.list_window_for.assert_called_once_with(block)
 
@@ -531,6 +554,41 @@ class TestLeavingTheList:
         block.navigation.leave_list()
 
         assert block.video_params.title == "Mine"
+
+
+class TestOnceTheCellIsClosed:
+    """The list stays on, for other cells and for Reopen Closed Video; the
+    cell closed follows it no further."""
+
+    @pytest.fixture
+    def said(self):
+        return []
+
+    def test_the_list_taken_away_after(self, make_cell, lists, file_list):
+        block = make_cell(file_list)
+
+        block.close()
+        lists.remove(file_list.id)
+
+        assert lists.get(file_list.id) is None
+
+    def test_nothing_said_of_an_edit_after(self, make_cell, lists, file_list, said):
+        block = make_cell(file_list)
+        block.list_place_change.connect(said.append)
+
+        block.close()
+        lists.rename_item(file_list.id, file_list.items[0].key, "Pilot")
+
+        assert said == []
+
+    def test_one_that_failed_still_follows_it(self, make_cell, lists, file_list, said):
+        block = make_cell(file_list, end_action=VideoEndAction.LOOP_FILE)
+        block.list_place_change.connect(said.append)
+
+        block.error()
+        lists.rename_item(file_list.id, file_list.items[0].key, "Pilot")
+
+        assert said[-1] == "1/3"
 
 
 class TestWithTheListWindowOpen:
@@ -1423,18 +1481,6 @@ class TestAFileGoneAsThePlaylistOpens:
 
 
 class TestWaitingForItsList:
-    @pytest.fixture
-    def cell(self, lists):
-        parent = QWidget()
-        block = VideoBlock(
-            video_driver=_Frame, context=_context(lists, []), parent=parent
-        )
-
-        yield block
-
-        block.cleanup()
-        block.url_resolver.cleanup()
-
     def test_saved_so_it_is_read_again(self, cell, no_resolving):
         video = Video(uri="http://tv/get.php?type=m3u_plus", read_as_list=True)
 
@@ -1564,3 +1610,153 @@ class TestToldOfWhatIsAdded:
         block.navigation.tell_added_to_list(3)
 
         assert said == ["Added to the list: 3"]
+
+
+def _wait_until(condition, timeout=5):
+    deadline = time.monotonic() + timeout
+
+    while not condition():
+        if time.monotonic() > deadline:
+            raise TimeoutError
+
+        QApplication.processEvents()
+        time.sleep(0.005)
+
+
+class TestOnAStrmFile:
+    """A cell keeps the .strm file and reads the link in it as it loads,
+    as Kodi and Jellyfin do (#310): on the resolver's thread, as a link is
+    resolved."""
+
+    @pytest.fixture
+    def no_resolving(self, mocker):
+        # the .strm read for real; a link of the web in it, not looked up
+        return mocker.patch(
+            "gridplayer.utils.url_resolve.url_resolve.resolve_url", return_value=None
+        )
+
+    @pytest.fixture
+    def film(self, tmp_path):
+        return _touch(tmp_path, "film.mkv")[0]
+
+    def _strm(self, folder, text, name="Some Film (2023).strm"):
+        path = folder / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def _loaded(self, cell):
+        _wait_until(lambda: getattr(cell.video_driver, "loaded", None) is not None)
+        return cell.video_driver.loaded.uri
+
+    def test_plays_the_file_it_links_to(self, cell, tmp_path, film):
+        strm = self._strm(tmp_path, str(film))
+
+        cell.set_video(Video(uri=strm))
+
+        assert self._loaded(cell) == str(film)
+        assert cell.video_params.uri == strm
+        assert cell.played_uri == film
+        assert cell.status.load_steps == (LoadStage.VIDEO,)
+
+    def test_named_after_the_file(self, cell, tmp_path, film):
+        cell.set_video(Video(uri=self._strm(tmp_path, str(film))))
+
+        self._loaded(cell)
+
+        assert cell.title == "Some Film (2023)"
+
+    def test_a_link_resolved_and_named_after_the_file(
+        self, cell, tmp_path, no_resolving
+    ):
+        url = "https://alist.example.com/d/abc123.mkv?sign=x"
+        no_resolving.return_value = ResolvedVideo(
+            title="abc123",
+            is_live=False,
+            streams=Streams({"best": Stream(url=url, protocol="http")}),
+        )
+
+        cell.set_video(Video(uri=self._strm(tmp_path, url)))
+
+        self._loaded(cell)
+
+        assert no_resolving.call_args.args[0] == url
+        assert cell.played_uri == url
+        assert not cell.is_playing_file
+        assert cell.title == "Some Film (2023)"
+
+    def test_read_again_as_it_loads_again(self, cell, tmp_path, film):
+        other = _touch(tmp_path, "other.mkv")[0]
+        strm = self._strm(tmp_path, str(film))
+        cell.set_video(Video(uri=strm))
+        self._loaded(cell)
+
+        strm.write_text(str(other), encoding="utf-8")
+        cell.reload()
+
+        _wait_until(lambda: cell.played_uri == other)
+        assert self._loaded(cell) == str(other)
+
+    @pytest.mark.parametrize(
+        ("text", "title"),
+        [
+            ("#KODIPROP:x=y\n", "Nothing to play"),
+            ("other.strm", "Can't play the link"),
+            ("list.m3u", "Can't play the link"),
+        ],
+    )
+    def test_says_why_it_cannot_be_played(self, cell, tmp_path, text, title):
+        cell.set_video(Video(uri=self._strm(tmp_path, text)))
+
+        _wait_until(lambda: cell.is_error)
+
+        assert cell.status.last_error.title == title
+        assert not cell.status.last_error.is_retryable
+
+    def test_a_share_out_of_reach_tried_again(self, cell, tmp_path, film, mocker):
+        # not the file's own fault: as a link down, not as one that won't play
+        mocker.patch(
+            "gridplayer.utils.url_resolve.url_resolve.read_strm",
+            side_effect=OSError("The network path was not found"),
+        )
+
+        cell.set_video(Video(uri=self._strm(tmp_path, str(film))))
+
+        _wait_until(lambda: cell.status.last_error is not None)
+
+        assert cell.status.last_error.is_retryable
+        assert not cell.is_playing_file
+        assert not cell.recovery._is_item_dead
+
+    def test_what_it_played_let_go_of_with_it(self, cell, tmp_path, film):
+        cell.set_video(Video(uri=self._strm(tmp_path, str(film))))
+        self._loaded(cell)
+        other = _touch(tmp_path, "other.mkv")[0]
+
+        cell.set_video(Video(uri=other, playback_state=VideoInitialState.STOPPED))
+
+        assert cell.played_uri == other
+
+    def test_one_gone_is_said_to_be(self, cell, tmp_path, film):
+        strm = self._strm(tmp_path, str(film))
+        video = Video(uri=strm)
+        strm.unlink()
+
+        cell.set_video(video)
+
+        _wait_until(lambda: cell.is_error)
+
+        assert cell.status.last_error.title == "File not found"
+
+    def test_a_link_that_is_a_list_not_played(self, cell, tmp_path, mocker):
+        # as a list file in one isn't, which Kodi doesn't play either
+        mocker.patch(
+            "gridplayer.utils.url_resolve.url_resolve.resolve_url",
+            side_effect=PlaylistURLError(),
+        )
+
+        cell.set_video(Video(uri=self._strm(tmp_path, "https://site/list")))
+
+        _wait_until(lambda: cell.is_error)
+
+        assert cell.status.last_error.title == "Can't play the link"
+        assert cell.media_list is None

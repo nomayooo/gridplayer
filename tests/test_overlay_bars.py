@@ -1,8 +1,8 @@
 """The seek and the volume bars over a video: how their parts are painted."""
 
 import pytest
-from PyQt5.QtCore import QPoint, Qt
-from PyQt5.QtGui import QColor, QImage, QPainter
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QColor, QImage, QPainter
 
 from gridplayer.widgets import video_overlay_elements as elements_module
 from gridplayer.widgets.video_overlay_elements import (
@@ -38,7 +38,7 @@ def stored(monkeypatch):
 
 
 def _over_dark_picture(bar):
-    image = QImage(bar.size(), QImage.Format_RGB32)
+    image = QImage(bar.size(), QImage.Format.Format_RGB32)
     image.fill(DARK_PICTURE)
 
     painter = QPainter(image)
@@ -77,9 +77,9 @@ def _assert_only_progress_and_picture(pixels, progress):
 @pytest.fixture
 def seek_bar():
     bar = OverlayProgressBar()
-    bar.setAttribute(Qt.WA_DontShowOnScreen)
+    bar.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     bar.resize(200, 23)
-    bar.color = QColor(Qt.white)
+    bar.color = QColor(Qt.GlobalColor.white)
 
     yield bar
 
@@ -89,9 +89,9 @@ def seek_bar():
 @pytest.fixture
 def volume_bar():
     bar = OverlayVolumeBar()
-    bar.setAttribute(Qt.WA_DontShowOnScreen)
+    bar.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     bar.resize(23, 100)
-    bar.color = QColor(Qt.white)
+    bar.color = QColor(Qt.GlobalColor.white)
 
     yield bar
 
@@ -110,7 +110,7 @@ class TestRoundedCorners:
         )
 
     def test_the_volume_bar_has_no_pale_fringe_round_the_volume(self, volume_bar):
-        volume_bar.position = 0.5
+        volume_bar.set_volume(0.5, 1.0)
 
         image = _over_dark_picture(volume_bar)
         right = image.width() - 1
@@ -291,3 +291,49 @@ class TestSeeThrough:
     def test_the_other_boxes_keep_theirs(self, seek_bar):
         assert BOX_FILL_ALPHA == 0.7
         assert seek_bar.fill_color.alphaF() == pytest.approx(0.7, abs=0.01)
+
+
+class TestPastFull:
+    """A video whose volume may go past 100%: the bar spans to its maximum."""
+
+    def test_its_volume_over_the_whole_reach(self, volume_bar):
+        volume_bar.set_volume(1.5, 2.0)
+
+        assert volume_bar.position == 0.75
+
+    def test_past_100_lighter_and_100_marked(self, volume_bar):
+        volume_bar.set_volume(2.0, 2.0)
+
+        image = _over_dark_picture(volume_bar)
+        middle = image.width() // 2
+        full = volume_bar._full_y()
+
+        below = QColor(image.pixel(middle, full + 10))
+        above = QColor(image.pixel(middle, full - 10))
+        mark = QColor(image.pixel(middle, full))
+
+        assert below.name() == volume_bar.color_progress.name()
+        assert above.name() != below.name()
+        assert above.lightness() > below.lightness()
+        assert mark.name() == volume_bar.color_full_mark.name()
+
+    def test_nothing_marked_with_nothing_past_100(self, volume_bar):
+        volume_bar.set_volume(1.0, 1.0)
+
+        image = _over_dark_picture(volume_bar)
+        middle = image.width() // 2
+
+        assert {QColor(image.pixel(middle, y)).name() for y in range(10, 80)} == {
+            volume_bar.color_progress.name()
+        }
+
+    def test_a_drag_near_100_held_to_it(self, volume_bar):
+        volume_bar.set_volume(0.5, 2.0)
+        picked = []
+        volume_bar.position_changed.connect(picked.append)
+
+        full = volume_bar._full_y()
+        volume_bar._update_position(full + 2)
+        volume_bar._update_position(full - 23)
+
+        assert picked == [1.0, pytest.approx(1.5, abs=0.01)]

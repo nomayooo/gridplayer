@@ -1,10 +1,9 @@
-"""New videos' volume: chosen from 0 to 100% in the settings, kept as a share
-from 0 to 1 as the videos and playlists keep it, and not muted to begin with."""
+"""New videos' volume: chosen from 0 to 200% in the settings, kept as a share
+from 0 to 2 as the videos and playlists keep it, and not muted to begin with."""
 
 import pytest
 
 from gridplayer.models.settings_draft import SettingsMode, SetValue
-from gridplayer.params.settings_fields.kinds import PercentField
 from gridplayer.params.settings_fields.registry import FIELDS
 from gridplayer.params.settings_fields.video import VIDEO_FIELDS
 from gridplayer.settings import _default_settings, default_value
@@ -17,10 +16,6 @@ VOLUME = "video_defaults/volume"
 def test_new_videos_are_heard_at_full_volume_to_begin_with():
     assert _default_settings["video_defaults/muted"] is False
     assert _default_settings[VOLUME] == 1.0
-
-
-def test_the_volume_is_a_percentage():
-    assert isinstance(FIELDS[VOLUME], PercentField)
 
 
 @pytest.fixture
@@ -36,7 +31,6 @@ def test_shown_as_a_whole_percentage(editor, stored, shown):
     editor.set_value(stored)
 
     assert editor.widget.value() == shown
-    assert editor.widget.text().replace(" ", "") == f"{shown}%"
 
 
 @pytest.mark.parametrize(("typed", "kept"), [(35, 0.35), (100, 1.0), (0, 0.0)])
@@ -46,16 +40,16 @@ def test_kept_as_a_share(editor, typed, kept):
     assert editor.value() == kept
 
 
-def test_from_0_to_100(editor):
+def test_from_0_to_200(editor):
     editor.widget.setValue(250)
-    assert editor.value() == 1.0
+    assert editor.value() == 2.0
 
     editor.widget.setValue(-5)
     assert editor.value() == 0.0
 
 
 def test_said_as_a_percentage(editor):
-    assert editor.text_of(0.35) == "35%"
+    assert editor.text_of(0.35).replace(" ", "") == "35%"
 
 
 def test_a_share_it_cannot_show_exactly_is_kept_until_changed():

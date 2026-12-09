@@ -5,7 +5,8 @@ from unittest.mock import call
 from uuid import uuid4
 
 import pytest
-from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget
+from PyQt6 import sip
+from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from gridplayer.models.audio_selection import AudioExternal
 from gridplayer.models.bookmark import Bookmark
@@ -61,10 +62,16 @@ def _settings_get(mocker):
 
 
 def _without_bookmarks(ctx):
-    """The bookmarks' commands, answered as a player without any would."""
+    """The bookmarks' commands, answered as a player without any would;
+    and no video shown alone, for the window's title, unless said."""
 
     if not hasattr(ctx, "commands"):
         ctx.commands = SimpleNamespace()
+
+    if not hasattr(ctx, "is_single_mode"):
+        ctx.is_single_mode = False
+    if not hasattr(ctx, "video_blocks"):
+        ctx.video_blocks = []
 
     ctx.commands.bookmarks_to_save = list
     ctx.commands.is_bookmarks_shared = lambda: True
@@ -79,8 +86,24 @@ def _without_bookmarks(ctx):
     return ctx
 
 
+# the managers' parents, deleted after each test with what they hold: their
+# timers would otherwise go on firing into later tests, the stand-in contexts
+# lacking what the real one has
+_parents = []
+
+
+@pytest.fixture(autouse=True)
+def _delete_parents():
+    yield
+    while _parents:
+        parent = _parents.pop()
+        if not sip.isdeleted(parent):
+            sip.delete(parent)
+
+
 def _make_manager(ctx=None):
     parent = QWidget()
+    _parents.append(parent)
     manager = PlaylistManager(
         context=_without_bookmarks(SimpleNamespace() if ctx is None else ctx),
         parent=parent,
@@ -167,6 +190,7 @@ def _collect_session_signals(manager):
         "show_overlay_border": [],
         "overlay_hide_on_timeout": [],
         "overlay_timeout": [],
+        "background": [],
         "grid_state": [],
     }
     manager.seek_sync_mode_loaded.connect(collected["seek_sync_mode"].append)
@@ -190,6 +214,7 @@ def _collect_session_signals(manager):
         collected["overlay_hide_on_timeout"].append
     )
     manager.overlay_timeout_loaded.connect(collected["overlay_timeout"].append)
+    manager.background_loaded.connect(lambda: collected["background"].append(True))
     manager.grid_state_loaded.connect(collected["grid_state"].append)
     return collected
 
@@ -254,6 +279,8 @@ def test_close_playlist_resets_session_to_settings_defaults(mocker):
     assert collected["show_overlay_border"] == [True]
     assert collected["overlay_hide_on_timeout"] == [False]
     assert collected["overlay_timeout"] == [7]
+    # read where it is put
+    assert collected["background"] == [True]
     assert collected["grid_state"] == [
         GridState(mode=GridMode.AUTO_COLS, is_fit=False, size=3)
     ]
@@ -302,6 +329,7 @@ def test_close_playlist_does_not_reset_when_save_cancelled(mocker):
         "show_overlay_border": [],
         "overlay_hide_on_timeout": [],
         "overlay_timeout": [],
+        "background": [],
         "grid_state": [],
     }
 
@@ -763,7 +791,7 @@ def test_playlist_settings_applies_grid_via_config_not_restore(mocker):
     manager, _parent = _make_manager(ctx)
     new_state = GridState(mode=GridMode.FIXED, rows=1, cols=1, preallocate=True)
     dialog = mocker.Mock()
-    dialog.exec_.return_value = True
+    dialog.exec.return_value = True
     dialog.is_for_all_videos = False
     dialog.result_overrides.return_value = {}
     dialog.result_grid_state.return_value = new_state
@@ -786,7 +814,7 @@ def test_playlist_settings_dialog_is_disposed_of_on_cancel(mocker):
         SimpleNamespace(grid_state=GridState(), video_blocks=[])
     )
     dialog = mocker.Mock()
-    dialog.exec_.return_value = False
+    dialog.exec.return_value = False
     mocker.patch(
         "gridplayer.player.managers.playlist.PlaylistSettingsDialog",
         return_value=dialog,
@@ -813,7 +841,7 @@ def test_check_playlist_save_prompts_dirty_empty_template(mocker):
     mocker.patch.object(manager, "_is_playlist_changed", return_value=True)
     question = mocker.patch(
         "gridplayer.player.managers.playlist.QCustomMessageBox.cancellable_question",
-        return_value=QMessageBox.Discard,
+        return_value=QMessageBox.StandardButton.Discard,
     )
 
     assert manager.check_playlist_save() is True
@@ -830,7 +858,7 @@ class TestScratch:
         mocker.patch.object(manager, "_is_playlist_changed", return_value=True)
         manager.question = mocker.patch(
             "gridplayer.player.managers.playlist.QCustomMessageBox.cancellable_question",
-            return_value=QMessageBox.Discard,
+            return_value=QMessageBox.StandardButton.Discard,
         )
         yield manager
         parent.deleteLater()
@@ -927,7 +955,7 @@ def test_check_playlist_save_auto_save_ask_prompts_unnamed_playlist(mocker):
     save = mocker.patch.object(manager, "cmd_save_playlist")
     question = mocker.patch(
         "gridplayer.player.managers.playlist.QCustomMessageBox.cancellable_question",
-        return_value=QMessageBox.Discard,
+        return_value=QMessageBox.StandardButton.Discard,
     )
     PlaylistSettings().set("playlist/unsaved_changes", UnsavedChangesMode.AUTO_SAVE_ASK)
 
@@ -943,7 +971,7 @@ def test_check_playlist_save_auto_save_failure_falls_back_to_ask(mocker):
     save = mocker.patch.object(manager, "cmd_save_playlist", return_value=False)
     question = mocker.patch(
         "gridplayer.player.managers.playlist.QCustomMessageBox.cancellable_question",
-        return_value=QMessageBox.Discard,
+        return_value=QMessageBox.StandardButton.Discard,
     )
     PlaylistSettings().set(
         "playlist/unsaved_changes", UnsavedChangesMode.AUTO_SAVE_DISCARD
@@ -1069,13 +1097,20 @@ def test_playlist_dump_keeps_nonempty_cells_and_order():
     assert grid["video_order"] == ["a"]
 
 
+class _NoBlocks(list):
+    """No videos open, as the blocks' manager has it."""
+
+    def blocks_for_ids(self, ids):
+        return []
+
+
 def _ctx_with_grid(live_grid, commands=None):
     return SimpleNamespace(
         grid_state=live_grid,
         window_state=None,
         snapshots={},
         is_shuffle_on_load=False,
-        video_blocks=SimpleNamespace(blocks_for_ids=lambda ids: []),
+        video_blocks=_NoBlocks(),
         commands=commands
         if commands is not None
         else SimpleNamespace(layout_order=list),
@@ -1148,7 +1183,7 @@ def test_check_playlist_save_alerts_modified_empty_playlist(mocker):
     PlaylistSettings().set("playlist/disable_overlay", True)
     question = mocker.patch(
         "gridplayer.player.managers.playlist.QCustomMessageBox.cancellable_question",
-        return_value=QMessageBox.Discard,
+        return_value=QMessageBox.StandardButton.Discard,
     )
 
     assert manager.check_playlist_save() is True

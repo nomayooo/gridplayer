@@ -2,8 +2,8 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-from PyQt5.QtCore import QDir, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtCore import QDir, QTimer, pyqtSignal
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.dialogs.playlist_settings import PlaylistSettingsDialog
@@ -23,6 +23,7 @@ from gridplayer.params.static import (
     WindowState,
 )
 from gridplayer.player.managers.base import ManagerBase
+from gridplayer.player.managers.single_mode import video_name, video_shown_alone
 from gridplayer.playlist_settings import (
     PlaylistSettings,
     grid_overrides_from_state,
@@ -32,8 +33,39 @@ from gridplayer.playlist_settings import (
 from gridplayer.settings import Settings
 from gridplayer.utils.files import get_playlist_path
 from gridplayer.utils.qt import is_modal_open, translate
+from gridplayer.version import __display_name__
 
 _TITLE_REFRESH_MS = 500
+
+
+def window_name(playlist_path: Path | None, opened_from: str | None) -> str:
+    """What is open in the window, for its title: the playlist's name,
+    without its file's extension, [*] where Qt puts the * of one with
+    changes; else the name of what it was opened from (a favourites folder,
+    a playlist of a folder), if any; else "", the title left to the app."""
+
+    if playlist_path is not None:
+        # [*] of a name's own, said as [*][*], is shown as it is
+        return f"{_as_shown(playlist_path.stem)}[*]"
+
+    return _as_shown(opened_from or "")
+
+
+def window_title(video_title: str | None, name: str) -> str:
+    """The window's title: the name of what is open in it (window_name); a
+    video shown alone before it, "Title - name", or "Title - GridPlayer"
+    with no name."""
+
+    if video_title is None:
+        return name
+
+    return f"{_as_shown(video_title)} - {name or __display_name__}"
+
+
+def _as_shown(text: str) -> str:
+    # [*] of a name's own, said as [*][*], is shown as it is
+    return text.replace("[*]", "[*][*]")
+
 
 # how often files sent from outside look for the dialog they wait on to close
 _ARGUMENTS_WAIT_MS = 250
@@ -64,9 +96,12 @@ class PlaylistManager(ManagerBase):
     pause_background_videos_loaded = pyqtSignal(bool)
     pause_minimized_loaded = pyqtSignal(bool)
     show_overlay_border_loaded = pyqtSignal(bool)
+    single_mode_crop_loaded = pyqtSignal(int)
     overlay_hide_on_timeout_loaded = pyqtSignal(bool)
     overlay_timeout_loaded = pyqtSignal(int)
     subtitle_encoding_loaded = pyqtSignal(str)
+    # the colour behind the videos, read where it is put
+    background_loaded = pyqtSignal()
     videos_loaded = pyqtSignal(list)
 
     alert = pyqtSignal()
@@ -86,6 +121,13 @@ class PlaylistManager(ManagerBase):
         # playlist to open next time, until it is saved or another opened
         self._is_scratch = False
 
+        # the title set, "" leaving it to the playlist's file or the app;
+        # kept, as windowTitle() gives the file's name when it is ""
+        self._window_title = ""
+        self._is_video_title = Settings().get("player/video_title_in_window")
+
+        # a video's title comes when it loads, a stream's may change: no
+        # signal says so for every one of them
         self._title_timer = QTimer(self)
         self._title_timer.setInterval(_TITLE_REFRESH_MS)
         self._title_timer.timeout.connect(self.update_window_title)
@@ -98,6 +140,7 @@ class PlaylistManager(ManagerBase):
 
     def init(self):
         self._set_saved_playlist(None)
+        self._title_timer.start()
 
     @property
     def commands(self):
@@ -218,7 +261,7 @@ class PlaylistManager(ManagerBase):
             has_videos=len(self._ctx.video_blocks) > 0,
         )
         try:
-            if not dialog.exec_():
+            if not dialog.exec():
                 return
             PlaylistSettings().replace(
                 self._with_bookmarks_sharing_confirmed(dialog.result_overrides())
@@ -236,19 +279,31 @@ class PlaylistManager(ManagerBase):
         """What was changed for new videos made the videos' already here
         too, each checked as its video's own would be."""
 
-        # the same for every video
+        # the same for every video; and parts of a field, as its effects,
+        # set in each video's own
         update = {}
+        parts: dict[str, dict] = {}
         for key, value in changes.items():
             field = VIDEO_PARAM_ATTRS[key]
             if key == "video_defaults/audio_track_mode":
                 value = default_audio_selection()
             elif key == "video_defaults/subtitle_track_mode":
                 value = default_subtitle_selection()
-            update[field] = value
+            if "." in field:
+                field, part = field.split(".", 1)
+                parts.setdefault(field, {})[part] = value
+            else:
+                update[field] = value
 
         for block in list(self._ctx.video_blocks):
-            checked = Video(uri=block.video_params.uri, **update)
-            block.adopt_defaults({field: getattr(checked, field) for field in update})
+            own = {
+                field: _with_parts(getattr(block.video_params, field), changed)
+                for field, changed in parts.items()
+            }
+            checked = Video(uri=block.video_params.uri, **update, **own)
+            block.adopt_defaults(
+                {field: getattr(checked, field) for field in update.keys() | own}
+            )
 
     def _with_bookmarks_sharing_confirmed(self, overrides: dict) -> dict:
         """The overrides, but for the bookmarks' sharing where the viewer
@@ -268,7 +323,7 @@ class PlaylistManager(ManagerBase):
             caption=translate("Dialog - Open Playlist", "Open Playlist", "Header"),
             directory=_last_playlist_dir(),
         )
-        dialog.setFileMode(QFileDialog.ExistingFile)
+        dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
 
         dialog.setNameFilter(
             "{} (*.gpls)".format(
@@ -320,28 +375,42 @@ class PlaylistManager(ManagerBase):
     def cmd_save_playlist_as(self) -> bool:
         return self._save_playlist_via_dialog(self._make_playlist())
 
+    def set_video_title_in_window(self, is_on: bool) -> None:
+        self._is_video_title = is_on
+        self.update_window_title()
+
     def update_window_title(self) -> None:
-        """The playlist's name in the window's title, marked while changed
-        since saved; else the name of what it was opened from, if any. The
-        system adds the player's own name to it."""
+        """The window's title: what is open in it, the playlist's name,
+        without its file's extension, marked while changed since saved, or
+        else the name of what it was opened from, if any; a video shown
+        alone in front before it, as "Title - list" or "Title - GridPlayer",
+        for window managers' rules to tell windows apart by. The system adds
+        the player's own name to a title without a video."""
 
         window = self.parent()
+
+        alone = video_shown_alone(self._ctx) if self._is_video_title else None
+        title = window_title(
+            None if alone is None else video_name(alone),
+            window_name(self._saved_playlist_path, self._window_name),
+        )
+        if title != self._window_title:
+            self._window_title = title
+            window.setWindowTitle(title)
 
         if self._saved_playlist_path is None:
             if window.windowFilePath():
                 window.setWindowFilePath("")
-            _set_title(window, self._window_name or "")
-            window.setWindowModified(False)
-            return
+            is_modified = False
+        else:
+            file_path = str(self._saved_playlist_path)
+            if window.windowFilePath() != file_path:
+                window.setWindowFilePath(file_path)
+            is_modified = self._is_playlist_changed()
 
-        file_path = str(self._saved_playlist_path)
-        if window.windowFilePath() != file_path:
-            window.setWindowFilePath(file_path)
-
-        # the name alone, without the file's extension; [*] where a change
-        # since it was saved is marked
-        _set_title(window, f"{self._saved_playlist_path.stem}[*]")
-        window.setWindowModified(self._is_playlist_changed())
+        # set again or not, Qt hands the system the title anew: only on a change
+        if window.isWindowModified() != is_modified:
+            window.setWindowModified(is_modified)
 
     def process_arguments(self, argv):
         if not argv:
@@ -485,17 +554,19 @@ class PlaylistManager(ManagerBase):
             self.parent(),
             translate("Dialog - Playlist close", "Playlist", "Header"),
             question,
-            buttons=QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+            buttons=QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
             info=translate(
                 "Dialog - Playlist close",
                 "Your changes will be lost if you don't save them.",
             ),
         )
 
-        if ret == QMessageBox.Save:
+        if ret == QMessageBox.StandardButton.Save:
             return self.cmd_save_playlist()
 
-        return ret != QMessageBox.Cancel
+        return ret != QMessageBox.StandardButton.Cancel
 
     def _is_playlist_changed(self):
         if self._saved_playlist_state is None:
@@ -640,6 +711,10 @@ class PlaylistManager(ManagerBase):
                     session.get("playlist/show_overlay_border"),
                 ),
                 (
+                    self.single_mode_crop_loaded,
+                    session.get("playlist/single_mode_crop"),
+                ),
+                (
                     self.overlay_hide_on_timeout_loaded,
                     session.get("playlist/overlay_hide_on_timeout"),
                 ),
@@ -652,6 +727,7 @@ class PlaylistManager(ManagerBase):
                     session.get("video_defaults/subtitle_encoding"),
                 ),
             )
+            self.background_loaded.emit()
 
     def _set_saved_playlist(self, path: Path | None) -> None:
         if path is not None:
@@ -659,11 +735,6 @@ class PlaylistManager(ManagerBase):
 
         self._saved_playlist_path = path
         self._saved_playlist_state = _held_lightly(self._playlist_state())
-
-        if path is None:
-            self._title_timer.stop()
-        elif not self._title_timer.isActive():
-            self._title_timer.start()
 
         self.update_window_title()
 
@@ -681,7 +752,7 @@ class PlaylistManager(ManagerBase):
                     "A playlist with this name already exists.",
                 ),
                 is_destructive=True,
-                icon=QMessageBox.Warning,
+                icon=QMessageBox.Icon.Warning,
             )
 
             if not is_replaced:
@@ -818,7 +889,10 @@ def _last_playlist_dir() -> str:
     return folder if folder and Path(folder).is_dir() else ""
 
 
-def _set_title(window, title: str) -> None:
-    # set only when it changes: it is refreshed every few seconds
-    if window.windowTitle() != title:
-        window.setWindowTitle(title)
+def _with_parts(value, parts: dict):
+    """A field's value with some of its own changed, each as it says."""
+
+    for name, part in parts.items():
+        value = value.with_setting(name, part)
+
+    return value

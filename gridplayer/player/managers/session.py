@@ -10,7 +10,7 @@ each serving its own while it is open.
 
 from datetime import datetime
 
-from PyQt5.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QMessageBox
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.models.favourites import FavouriteVideo
@@ -91,7 +91,7 @@ class SessionManager(ManagerBase):
             translate("Favourites", 'Saved to your favourites as "{NAME}".').format(
                 NAME=name
             ),
-            buttons=QMessageBox.Ok,
+            buttons=QMessageBox.StandardButton.Ok,
             info=translate("Favourites", "Windows: {WINDOWS}, videos: {VIDEOS}").format(
                 WINDOWS=count_txt(len(windows)),
                 VIDEOS=count_txt(sum(len(videos) for videos in windows)),

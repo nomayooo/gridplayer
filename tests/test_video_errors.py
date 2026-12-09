@@ -12,8 +12,8 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QWidget
 from yt_dlp.utils import DownloadError
 
 from gridplayer.dialogs.error_details import ErrorDetailsDialog, details_txt
@@ -33,6 +33,7 @@ from gridplayer.player.managers.lists import MediaListsRegistry
 from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
 from gridplayer.utils.list_errors import ReadErrorKind
+from gridplayer.utils.media_libs import MediaLib
 from gridplayer.utils.stream_proxy.server import (
     ProxyRequestHandler,
     RelayFailure,
@@ -361,8 +362,10 @@ class TestVLCSaid:
 
     def test_since_the_video_began_to_open(self):
         vlc_errors.keep_vlc_error("before")
+        # Windows' clock before Python 3.13 goes by 15.6 ms
+        time.sleep(0.02)
         began = time.time()
-        time.sleep(0.01)
+        time.sleep(0.02)
         vlc_errors.keep_vlc_error("after")
 
         assert vlc_errors.vlc_errors_since(began, {threading.get_ident()}) == ["after"]
@@ -615,7 +618,10 @@ class TestTheWorker:
         tried = []
         mocker.patch(
             PICK_RESOLVERS,
-            return_value={URLResolver.YT_DLP: _Took, URLResolver.DIRECT: _NotItsKind},
+            return_value=[
+                (URLResolver.YT_DLP, _Took),
+                (URLResolver.DIRECT, _NotItsKind),
+            ],
         )
         worker = VideoURLResolverWorker()
         failed = []
@@ -644,7 +650,9 @@ class _Frame(VideoFrameDummy):
 def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -672,6 +680,8 @@ def make_cell(mocker):
 
         parent = QWidget()
         block = VideoBlock(video_driver=_Frame, context=context, parent=parent)
+        # big enough for all of its controls
+        block.overlay.resize(640, 360)
         context.video_blocks.append(block)
 
         video_kwargs.setdefault("playback_state", VideoInitialState.PAUSED)
@@ -724,7 +734,7 @@ class TestOnTheCell:
         block = make_cell(
             "https://site.example/live", network_retry_mode=NetworkRetryMode.OFF
         )
-        block.stream._proxied_url = "http://127.0.0.1:1/?session_id=s"
+        block.stream._proxied_urls = ("http://127.0.0.1:1/?session_id=s",)
         block.stream._loaded_at = time.monotonic() - 1
         block._ctx.commands.stream_failure.return_value = ProxyFailure(
             url="https://cdn.example/seg.ts", status=403, reason="Forbidden"
@@ -740,7 +750,7 @@ class TestOnTheCell:
         block = make_cell(
             "https://site.example/live", network_retry_mode=NetworkRetryMode.OFF
         )
-        block.stream._proxied_url = "http://127.0.0.1:1/?session_id=s"
+        block.stream._proxied_urls = ("http://127.0.0.1:1/?session_id=s",)
         block._ctx.commands.stream_failure.return_value = ProxyFailure(
             url="https://cdn.example/seg.ts", status=403, at=time.monotonic() - 60
         )
@@ -829,7 +839,7 @@ class TestOnTheCell:
 
         shown = []
         mocker.patch(
-            "gridplayer.widgets.video_block_status.ErrorDetailsDialog.exec_",
+            "gridplayer.widgets.video_block_status.ErrorDetailsDialog.exec",
             lambda dialog: shown.append(dialog),
         )
 
@@ -863,7 +873,7 @@ class TestOnTheCell:
         block, _ = _failed_list_item(make_cell, tmp_path)
         while_read = []
         mocker.patch(
-            "gridplayer.widgets.video_block_status.ErrorDetailsDialog.exec_",
+            "gridplayer.widgets.video_block_status.ErrorDetailsDialog.exec",
             side_effect=lambda: while_read.append(block.recovery.is_skip_counting),
         )
 
@@ -879,7 +889,7 @@ class TestOnTheCell:
     def test_its_try_again_for_the_item_that_failed(self, make_cell, tmp_path, mocker):
         block, files = _failed_list_item(make_cell, tmp_path)
         mocker.patch(
-            "gridplayer.widgets.video_block_status.ErrorDetailsDialog.exec_",
+            "gridplayer.widgets.video_block_status.ErrorDetailsDialog.exec",
             lambda dialog: dialog.try_again.emit(),
         )
 
@@ -1228,3 +1238,37 @@ def test_the_details_tag_never_a_window_of_its_own():
     assert not dialog.tag.isWindow()
 
     dialog.deleteLater()
+
+
+class TestWhoSaidIt:
+    def test_vlc_is_named_unless_told_otherwise(self):
+        error = player_error("Player error", ("mp4: no moov",))
+
+        assert error.code == "VLC"
+        assert "VLC errors:" in error.raw
+
+    def test_mpv_is_named_where_it_said_it(self):
+        error = player_error(
+            "Player error", ("cplayer: Failed.",), media_lib=MediaLib.MPV
+        )
+
+        assert error.code == "MPV"
+        assert error.about == "Failed."
+        assert "MPV errors:" in error.raw
+        assert "VLC" not in error.raw
+
+    def test_mpv_is_named_under_what_the_proxy_was_told(self):
+        failure = ProxyFailure(url="http://cdn", status=403, reason="Forbidden")
+
+        error = proxy_error(failure, ("lavf: refused",), MediaLib.MPV)
+
+        assert "MPV errors:" in error.raw
+
+    def test_a_status_in_what_mpv_said_is_told_as_a_status(self):
+        error = player_error(
+            "Player error",
+            ("ffmpeg: HTTP error 404 Not Found",),
+            media_lib=MediaLib.MPV,
+        )
+
+        assert error.code == "HTTP 404"

@@ -6,8 +6,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs.favourites import COLUMN_COVER, ManageFavouritesDialog
 from gridplayer.models.favourites import FavouriteFolder, Favourites

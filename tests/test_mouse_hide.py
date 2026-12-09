@@ -4,8 +4,8 @@ is over them."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication, QDialog, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QDialog, QWidget
 
 from gridplayer.player.managers.mouse_hide import MouseHideManager
 
@@ -29,7 +29,7 @@ def test_hidden_resting_over_the_videos(manager, mocker):
 
     manager.hide_cursor()
 
-    assert QApplication.overrideCursor().shape() == Qt.BlankCursor
+    assert QApplication.overrideCursor().shape() == Qt.CursorShape.BlankCursor
 
 
 def test_left_on_show_resting_over_the_list_window(manager, mocker):

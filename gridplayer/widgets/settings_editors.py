@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-from PyQt5.QtGui import QColor, QPainter, QPixmap
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QPixmap
+from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -24,6 +25,7 @@ from gridplayer.params.settings_fields.kinds import (
     CoverNameRemovalsField,
     CoverSourcesField,
     CropField,
+    FlagsField,
     FloatSpinField,
     KeymapField,
     LanguageField,
@@ -33,12 +35,23 @@ from gridplayer.params.settings_fields.kinds import (
     SettingField,
     SpinField,
     TextField,
+    VideoDriverField,
 )
 from gridplayer.params.theme import set_secondary
 from gridplayer.utils.keymap import default_keymap, merge_keymap
+from gridplayer.utils.media_libs import MPV_DRIVERS
 from gridplayer.utils.qt import translate
+from gridplayer.utils.video_driver import (
+    driver_of_parts,
+    driver_parts,
+    is_single_process_only,
+)
 from gridplayer.widgets.color_palette import QCompactColorPicker
-from gridplayer.widgets.combo_box import cap_popup_height, combo_index
+from gridplayer.widgets.combo_box import (
+    ReasonComboBox,
+    cap_popup_height,
+    combo_index,
+)
 from gridplayer.widgets.cover_name_removals_list import CoverNameRemovalsList
 from gridplayer.widgets.cover_sources_list import CoverSourcesList
 from gridplayer.widgets.keymap_tree_view import KeymapEditor
@@ -48,6 +61,7 @@ from gridplayer.widgets.settings_controls import (
     RoundedBox,
     SegmentedChoice,
     Switch,
+    ToggleChips,
     ToggleLabel,
     icon_button,
 )
@@ -130,6 +144,15 @@ class Editor:
         """The widgets after the label, in order."""
 
         return [self.widget]
+
+    def lines_below(self) -> list[tuple[QLabel, QWidget]]:
+        """More of the field on lines of their own in its row, label and widget."""
+
+        return []
+
+    def lines_made(self, lines: list[QWidget]) -> None:
+        """What the form made of lines_below, in their order, each one a widget
+        that can be hidden."""
 
     @property
     def changed(self):
@@ -220,10 +243,14 @@ class _ComboEditor(Editor):
             _fill_combo(widget, choices)
             return widget
 
-        widget = QComboBox()
+        reasons = self.spec.unavailable_choices
+
+        widget = QComboBox() if reasons is None else ReasonComboBox()
         widget.setMinimumWidth(COMBO_MIN_WIDTH)
         _fill_combo(widget, choices)
         cap_popup_height(widget, len(choices))
+        if reasons is not None:
+            widget.set_unavailable(reasons())
         return widget
 
     @property
@@ -249,6 +276,140 @@ class _ComboEditor(Editor):
         return None if self.spec.buttons else self.widget
 
 
+class _Changed(QObject):
+    changed = pyqtSignal()
+
+
+class _VideoDriverEditor(_ComboEditor):
+    """One stored driver as a decoder and a number of processes. What the
+    decoder can't choose shows greyed out, and the choice comes back after.
+    MPV, which never has more than the one, doesn't show it at all."""
+
+    spec: VideoDriverField
+
+    def __init__(self, spec):
+        self._wants_single = False
+        self._signals = _Changed()
+        self._processes_line: QWidget | None = None
+
+        self.processes = SegmentedChoice()
+        _fill_combo(self.processes, spec.processes())
+        self.processes.setToolTip(spec.processes_tooltip)
+        self.processes_label = QLabel(spec.processes_label)
+        self.processes_label.setToolTip(spec.processes_tooltip)
+
+        super().__init__(spec)
+
+        self.widget.currentIndexChanged.connect(self._on_decoder_changed)
+        self.processes.currentIndexChanged.connect(self._on_processes_changed)
+
+    @property
+    def changed(self):
+        return self._signals.changed
+
+    def lines_below(self):
+        return [(self.processes_label, self.processes)]
+
+    def lines_made(self, lines):
+        (self._processes_line,) = lines
+        self._show_processes()
+
+    def set_value(self, value):
+        decoder, is_single = driver_parts(value)
+
+        self.widget.blockSignals(True)
+        self.widget.setCurrentIndex(combo_index(self.widget, decoder))
+        self.widget.blockSignals(False)
+
+        if not is_single_process_only(decoder):
+            self._wants_single = is_single
+
+        self._show_processes()
+
+    def value(self):
+        return driver_of_parts(self.widget.currentData(), self.processes.currentData())
+
+    def set_enabled(self, enabled):
+        super().set_enabled(enabled)
+
+        self._show_processes()
+
+    def text_of(self, shown):
+        return super().text_of(driver_parts(shown)[0])
+
+    def options(self):
+        return [
+            *super().options(),
+            *(self.processes.itemText(at) for at in range(self.processes.count())),
+        ]
+
+    def _on_decoder_changed(self):
+        self._show_processes()
+        self._signals.changed.emit()
+
+    def _on_processes_changed(self):
+        self._wants_single = self.processes.currentData()
+        self._signals.changed.emit()
+
+    def _show_processes(self):
+        is_only_single = is_single_process_only(self.widget.currentData())
+        is_single = is_only_single or self._wants_single
+
+        self.processes.blockSignals(True)
+        self.processes.setCurrentIndex(self.processes.findData(is_single))
+        self.processes.blockSignals(False)
+
+        can_choose = self.widget.isEnabled() and not is_only_single
+
+        self.processes.setEnabled(can_choose)
+        self.processes_label.setEnabled(can_choose)
+
+        if self._processes_line is not None:
+            self._processes_line.setVisible(
+                self.widget.currentData() not in MPV_DRIVERS
+            )
+
+
+class _FlagsEditor(Editor):
+    spec: FlagsField
+
+    stacked = True
+    grows = True
+
+    def _make_widget(self):
+        widget = ToggleChips()
+        widget.set_choices(self.spec.choices())
+        return widget
+
+    @property
+    def changed(self):
+        return self.widget.changed
+
+    def set_value(self, value):
+        self.widget.set_picked(frozenset(value))
+
+    def value(self):
+        return self.spec.value_type(self.widget.picked())
+
+    def text_of(self, shown):
+        # all, none, all but those off while most are on, else those on
+        choices = self.spec.choices()
+        on = [text for value, text in choices.items() if value in shown]
+        off = [text for value, text in choices.items() if value not in shown]
+
+        if not off:
+            return translate("SettingsDialog", "All")
+        if not on:
+            return translate("SettingsDialog", "None")
+        if len(off) < len(on):
+            #: the choices ticked, said by those not ticked, as "All but Edges, Gaps"
+            return translate("SettingsDialog", "All but {}").format(", ".join(off))
+        return ", ".join(on)
+
+    def options(self):
+        return list(self.spec.choices().values())
+
+
 class _TextEditor(Editor):
     spec: TextField
 
@@ -257,7 +418,7 @@ class _TextEditor(Editor):
 
     def _make_widget(self):
         widget = QLineEdit()
-        widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         widget.setMinimumWidth(TEXT_MIN_WIDTH)
         if self.spec.placeholder:
             widget.setPlaceholderText(self.spec.placeholder)
@@ -366,16 +527,24 @@ class _SpinEditor(Editor):
         return self.widget.valueChanged
 
     def set_value(self, value):
-        self.widget.setValue(self._number(value))
+        self.widget.setValue(self._scaled(value))
 
     def value(self):
-        return self.widget.value()
+        if self.spec.scale == 1:
+            return self.widget.value()
+        return self.widget.value() / self.spec.scale
 
     def text_of(self, shown):
+        shown = self._scaled(shown)
         if self.spec.special_text is not None and shown == self.spec.minimum:
             return self.spec.special_text
-        number = self.widget.textFromValue(self._number(shown))
+        number = self.widget.textFromValue(shown)
         return number if self.spec.suffix is None else f"{number} {self.spec.suffix}"
+
+    def _scaled(self, value):
+        """A stored value as the box shows it."""
+
+        return self._number(round(value * self.spec.scale, 6))
 
 
 class _FloatSpinEditor(_SpinEditor):
@@ -444,7 +613,7 @@ class _ColorEditor(Editor):
         self.widget.color = QColor(str(value)).getRgb()[:3]
 
     def value(self):
-        return self.widget.color.name(QColor.HexRgb)
+        return self.widget.color.name(QColor.NameFormat.HexRgb)
 
 
 class _LanguageEditor(Editor):
@@ -560,6 +729,8 @@ class _CoverNameRemovalsEditor(Editor):
 EDITORS: dict[type[SettingField], type[Editor]] = {
     CheckboxField: _CheckboxEditor,
     ComboField: _ComboEditor,
+    VideoDriverField: _VideoDriverEditor,
+    FlagsField: _FlagsEditor,
     TextField: _TextEditor,
     PathField: _PathEditor,
     SpinField: _SpinEditor,

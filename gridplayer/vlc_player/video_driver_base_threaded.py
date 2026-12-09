@@ -97,8 +97,20 @@ class VLCVideoDriverThreaded(CommandLoopThreaded, VLCVideoDriver):
     def set_deinterlace(self, deinterlace, mode):
         self.cmd_send("set_deinterlace", deinterlace, mode)
 
+    def set_picture(self, picture):
+        self.cmd_send("set_picture", picture)
+
+    def set_transform(self, transform):
+        self.cmd_send("set_transform", transform)
+
     def set_audio_delay(self, delay_ms):
         self.cmd_send("set_audio_delay", delay_ms)
 
     def set_subtitle_delay(self, delay_ms):
         self.cmd_send("set_subtitle_delay", delay_ms)
+
+    def set_subtitle_style(self, style):
+        self.cmd_send("set_subtitle_style", style)
+
+    def set_audio_effects(self, effects):
+        self.cmd_send("set_audio_effects", effects)

@@ -10,7 +10,7 @@ buttons to work on (dialogs.favourites)."""
 import math
 from typing import NamedTuple
 
-from PyQt5.QtCore import (
+from PyQt6.QtCore import (
     QCoreApplication,
     QEvent,
     QRect,
@@ -20,7 +20,7 @@ from PyQt5.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt5.QtGui import (
+from PyQt6.QtGui import (
     QColor,
     QFont,
     QIcon,
@@ -30,7 +30,7 @@ from PyQt5.QtGui import (
     QPen,
     QPixmap,
 )
-from PyQt5.QtWidgets import (
+from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFrame,
@@ -72,7 +72,7 @@ PICKED_FRAME = QColor("#2f8cff")
 PICKED_FRAME_WIDTH = 4
 
 # the tree item of a tile, by its place in the gallery's list of them
-TILE_INDEX = Qt.UserRole
+TILE_INDEX = Qt.ItemDataRole.UserRole
 
 # between a folder's name and those of the folders it is in, in a title
 FOLDER_SEPARATOR = " \u203a "
@@ -99,7 +99,7 @@ def paint_spinner(painter: QPainter, rect: QRect, angle: int, colour: QColor) ->
     )
 
     painter.save()
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
     faint = QColor(colour)
     faint.setAlpha(60)
@@ -107,7 +107,7 @@ def paint_spinner(painter: QPainter, rect: QRect, angle: int, colour: QColor) ->
     painter.drawEllipse(box)
 
     pen = QPen(colour, pen_width)
-    pen.setCapStyle(Qt.RoundCap)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     painter.setPen(pen)
     # Qt counts in sixteenths of a degree, anticlockwise
     painter.drawArc(box, -angle * 16, 100 * 16)
@@ -180,10 +180,14 @@ def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QP
     picture.fill(TILE_BACKGROUND)
 
     painter = QPainter(picture)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
     if image is not None and not image.isNull():
-        scaled = image.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        scaled = image.scaled(
+            size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
         painter.drawImage(
             (size.width() - scaled.width()) // 2,
             (size.height() - scaled.height()) // 2,
@@ -197,7 +201,7 @@ def tile_picture(image: QImage | None, name: str, size: QSize = TILE_SIZE) -> QP
         painter.setPen(TILE_TEXT)
         painter.drawText(
             QRect(8, 8, size.width() - 16, size.height() - 16),
-            Qt.AlignCenter | Qt.TextWordWrap,
+            Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
             name,
         )
 
@@ -232,17 +236,17 @@ def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
     video without a cover (None)."""
 
     picture = QPixmap(size)
-    picture.fill(Qt.transparent)
+    picture.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(picture)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
     width, height = size.width(), size.height()
     tab_height = max(6, height // 12)
 
     # the back, its tab at the top left
-    painter.setPen(Qt.NoPen)
+    painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(FOLDER_BACK)
     painter.drawRoundedRect(QRectF(0, tab_height, width, height - tab_height), 6, 6)
     painter.drawRoundedRect(QRectF(0, 0, width * 0.38, tab_height * 2), 5, 5)
@@ -272,7 +276,11 @@ def folder_picture(images: list, size: QSize = TILE_SIZE) -> QPixmap:
             QRect(3, 3, inner.width(), inner.height()), TILE_BACKGROUND
         )
         if image is not None and not image.isNull():
-            scaled = image.scaled(inner, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            scaled = image.scaled(
+                inner,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
             tile_painter.drawImage(
                 3 + (inner.width() - scaled.width()) // 2,
                 3 + (inner.height() - scaled.height()) // 2,
@@ -324,18 +332,18 @@ class CoverGrid(QListWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self.setViewMode(QListView.IconMode)
-        self.setFlow(QListView.LeftToRight)
+        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(True)
-        self.setMovement(QListView.Static)
-        self.setResizeMode(QListView.Adjust)
+        self.setMovement(QListView.Movement.Static)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setUniformItemSizes(True)
-        self.setTextElideMode(Qt.ElideRight)
+        self.setTextElideMode(Qt.TextElideMode.ElideRight)
         # several picked with Ctrl or Shift, or by dragging round them
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFrameShape(QFrame.NoFrame)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFrameShape(QFrame.Shape.NoFrame)
         self.viewport().setAutoFillBackground(False)
         # those picked framed in blue, their covers left as they are
         self.setStyleSheet(picked_style())
@@ -345,7 +353,7 @@ class CoverGrid(QListWidget):
         font.setPointSizeF(font.pointSizeF() * NAME_SCALE)
         self.setFont(font)
 
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.lay_out(TILE_SIZE, GRID_COLUMNS)
 
     def lay_out(self, tile: QSize, columns: int) -> None:
@@ -449,7 +457,7 @@ class FavouritesGallery(QWidget):
 
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setWidget(self._content)
 
         layout = QVBoxLayout(self)
@@ -483,7 +491,7 @@ class FavouritesGallery(QWidget):
 
         margins = self._layout.contentsMargins()
         room = self.scroll.width() - 2 * self.scroll.frameWidth()
-        room -= self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        room -= self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
         room -= margins.left() + margins.right() + 4
 
         return room
@@ -580,7 +588,7 @@ class FavouritesGallery(QWidget):
         for index in range(self._layout.count()):
             widget = self._layout.itemAt(index).widget()
             if widget is not None and not widget.testAttribute(
-                Qt.WA_WState_ExplicitShowHide
+                Qt.WidgetAttribute.WA_WState_ExplicitShowHide
             ):
                 widget.show()
 
@@ -729,7 +737,7 @@ class FavouritesGallery(QWidget):
         the scroll bar reaches only as far as the rows before did."""
 
         self._content.layout().activate()
-        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         bar = self.scroll.verticalScrollBar()
         bar.setValue(value)
 
@@ -785,8 +793,8 @@ class FavouritesGallery(QWidget):
         if is_back:
             back = QToolButton(band)
             back.setText(translate("Favourites", "Back"))
-            back.setArrowType(Qt.LeftArrow)
-            back.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            back.setArrowType(Qt.ArrowType.LeftArrow)
+            back.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             back.setAutoRaise(True)
             back.setToolTip(translate("Favourites", "Out of this folder"))
             back.clicked.connect(self.go_back)
@@ -863,7 +871,7 @@ class FavouritesGallery(QWidget):
             row.setMouseTracking(True)
             row.viewport().installEventFilter(self)
 
-            box_layout.addWidget(row, 0, Qt.AlignLeft)
+            box_layout.addWidget(row, 0, Qt.AlignmentFlag.AlignLeft)
             self._rows.append(row)
 
         self._layout.addWidget(box)
@@ -952,7 +960,9 @@ class FavouritesGallery(QWidget):
         tree_item = self._item_of(tile)
 
         # picked among others, not gone into
-        if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
+        if QApplication.keyboardModifiers() & (
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+        ):
             return
 
         if id(tree_item) in self._folder_tiles:
@@ -989,7 +999,7 @@ class FavouritesGallery(QWidget):
     def _set_picture(tile: QListWidgetItem, picture: QPixmap) -> None:
         icon = QIcon(picture)
         # as bright picked, framed instead
-        icon.addPixmap(picture, QIcon.Selected)
+        icon.addPixmap(picture, QIcon.Mode.Selected)
         tile.setIcon(icon)
 
     def update_covers(self, found: set[str] | None = None) -> None:
@@ -1120,7 +1130,8 @@ class FavouritesGallery(QWidget):
         selected = row.selectedItems()
         # picked with Ctrl or Shift: added to those of the other rows
         is_adding = bool(
-            QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
+            QApplication.keyboardModifiers()
+            & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
         )
 
         if not selected and not is_adding:
@@ -1240,10 +1251,13 @@ class FavouritesGallery(QWidget):
     def _went_by_mouse(self, watched, event) -> bool:
         """Back or forward, with the mouse's own buttons pressed over it."""
 
-        if event.type() != QEvent.MouseButtonPress:
+        if event.type() != QEvent.Type.MouseButtonPress:
             return False
 
-        if event.button() not in {Qt.BackButton, Qt.ForwardButton}:
+        if event.button() not in {
+            Qt.MouseButton.BackButton,
+            Qt.MouseButton.ForwardButton,
+        }:
             return False
 
         if not isinstance(watched, QWidget) or not self.isVisible():
@@ -1252,7 +1266,7 @@ class FavouritesGallery(QWidget):
         if watched is not self and not self.isAncestorOf(watched):
             return False
 
-        if event.button() == Qt.BackButton:
+        if event.button() == Qt.MouseButton.BackButton:
             self.go_back()
         else:
             self.go_forward()
@@ -1266,13 +1280,13 @@ class FavouritesGallery(QWidget):
         grid = watched.parent() if isinstance(watched, QWidget) else None
 
         if isinstance(grid, CoverGrid) and watched is grid.viewport():
-            if event.type() == QEvent.MouseMove:
+            if event.type() == QEvent.Type.MouseMove:
                 self._hover(self._tile_under(grid, event.pos()))
-            elif event.type() in {QEvent.Leave, QEvent.Wheel}:
+            elif event.type() in {QEvent.Type.Leave, QEvent.Type.Wheel}:
                 # scrolled: another under the mouse, once it moves
                 self._hover(None)
 
-        if event.type() == QEvent.FocusIn and isinstance(watched, CoverGrid):
+        if event.type() == QEvent.Type.FocusIn and isinstance(watched, CoverGrid):
             # the row taken to: those picked said anew
             if watched.selectedItems() and not self._is_showing:
                 self._say_picked(watched)

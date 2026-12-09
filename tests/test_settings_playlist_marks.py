@@ -2,8 +2,8 @@
 for: a mark on each one's row, and a word at the top of its page."""
 
 import pytest
-from PyQt5.QtCore import QEvent, QObject, QSettings
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QEvent, QObject, QSettings
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.dialogs import settings as settings_dialog
 from gridplayer.dialogs.settings import SettingsDialog
@@ -25,7 +25,9 @@ def make_settings(tmp_path, monkeypatch):
     from gridplayer.utils import cache
 
     store = _Settings.__new__(_Settings)
-    store.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    store.settings = QSettings(
+        str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+    )
     monkeypatch.setattr(settings_dialog, "Settings", lambda: store)
     monkeypatch.setattr(cache, "cache_root", lambda: tmp_path / "cache")
     monkeypatch.setattr(
@@ -48,7 +50,7 @@ def make_settings(tmp_path, monkeypatch):
         dialog.close()
         dialog.deleteLater()
 
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def _marks(dialog, key):

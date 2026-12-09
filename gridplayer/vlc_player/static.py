@@ -2,28 +2,38 @@ import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from fractions import Fraction
+from pathlib import Path
 
 from gridplayer.models.audio_device import AudioDevice
 from gridplayer.models.audio_selection import (
     AudioDefault,
     AudioDisabled,
+    AudioExternal,
     AudioLanguage,
     AudioTrackId,
+    track_of_file,
 )
 from gridplayer.models.chapter import Chapter
 from gridplayer.models.subtitle_selection import (
     SubtitleDefault,
     SubtitleDisabled,
     SubtitleLanguage,
+    SubtitleSite,
     SubtitleTrackId,
 )
 from gridplayer.models.video import Video
+from gridplayer.params import env
 from gridplayer.params.static import (
+    NO_FILL_LIMIT,
     ROTATION_TRANSFORMS,
     VideoTransform,
     ViewParams,
 )
 from gridplayer.utils.track_language import pick_track
+
+# Asked for a device before PulseAudio's output is up, VLC says it has it, and the output
+# then opens on the default one and says that instead. Not seen on Windows.
+VLC_OUTPUT_DROPS_DEVICES = env.IS_LINUX
 
 DISABLED_TRACK = -1
 NO_TRACK = frozenset((None, DISABLED_TRACK))
@@ -113,13 +123,13 @@ def seek_landing(
     return SeekLanding.ASTRAY
 
 
-def wanted_audio_track_id(video, tracks: dict):
+def wanted_audio_track_id(video, tracks: dict, external_ids=()):
     """Which of these tracks a video's settings call for, None for any.
 
     Both the load and a switch made while playing have to answer this the
     same way, or the track would change under the viewer the next time
-    anything reloaded. A pick of a file of the video's own is not answered
-    here: only whoever knows which track each file brought can answer it.
+    anything reloaded. A pick of a file of the video's own goes by which tracks
+    the file brought, for whoever knows to say.
 
     A pick that these tracks cannot honour -- a language this source does
     not carry, an id it no longer has -- falls back to the preference,
@@ -127,6 +137,12 @@ def wanted_audio_track_id(video, tracks: dict):
     """
 
     selection = video.audio_selection
+
+    if isinstance(selection, AudioExternal):
+        picked = track_of_file(selection, external_ids)
+
+        if picked is not None:
+            return picked
 
     if isinstance(selection, AudioDisabled):
         return DISABLED_TRACK
@@ -142,8 +158,11 @@ def wanted_audio_track_id(video, tracks: dict):
         if picked is not None:
             return picked
 
-    if isinstance(selection, AudioTrackId) and selection.id in tracks:
-        return selection.id
+    if isinstance(selection, AudioTrackId):
+        picked = selection.track_in(tracks)
+
+        if picked is not None:
+            return picked
 
     return pick_track(video.audio_languages, tracks)
 
@@ -164,7 +183,9 @@ def wanted_subtitle_track_id(video, tracks: dict, external_ids=()):
 
     selection = video.subtitle_selection
 
-    if isinstance(selection, SubtitleDisabled):
+    # the site's subtitles are files only the block knows, which it switches
+    # to once their track is in: none until then
+    if isinstance(selection, (SubtitleDisabled, SubtitleSite)):
         return DISABLED_TRACK
 
     if isinstance(selection, SubtitleDefault):
@@ -172,8 +193,11 @@ def wanted_subtitle_track_id(video, tracks: dict, external_ids=()):
         # is whichever track the container marks
         return None
 
-    if isinstance(selection, SubtitleTrackId) and selection.id in tracks:
-        return selection.id
+    if isinstance(selection, SubtitleTrackId):
+        picked = selection.track_in(tracks)
+
+        if picked is not None:
+            return picked
 
     own_tracks = {
         track_id: track
@@ -316,6 +340,9 @@ class SubtitleTrack(MediaTrack):
     """
 
     encoding: str | None = None
+    # the file it came out of, for a player that says: libVLC doesn't, see
+    # SubtitleControl.external_tracks
+    file: Path | None = None
 
     @property
     def codec_info(self):
@@ -407,6 +434,15 @@ class Media:
         return bool(self.subtitle_tracks) and not self.is_audio_only
 
 
+@dataclass(frozen=True)
+class StreamAudio:
+    """A stream's own sound, at a link of its own."""
+
+    uri: str
+    title: str
+    language: str | None = None
+
+
 @dataclass
 class MediaInput:
     uri: str
@@ -434,10 +470,22 @@ class MediaInput:
     # user agent and referrer; VLC's http access takes those two and no more
     http_headers: dict[str, str] = field(default_factory=dict)
 
+    # the sound of a stream, for a driver that opens it apart from the picture
+    stream_audio: StreamAudio | None = None
+
+    # see Stream.has_fragmented_file
+    has_fragmented_file: bool = False
+
+    # the link is the stream proxy's, not the site's
+    is_proxied: bool = False
+
     # the aspect ratio and the crop shape a channel list says to show it in,
     # shown where none is picked; empty for none
     list_aspect_ratio: str = ""
     list_crop_ratio: str = ""
+
+    # see ViewParams.fill_limit
+    fill_limit: int = NO_FILL_LIMIT
 
     _initial_seek_ms: int | None = None
 
@@ -457,6 +505,7 @@ class MediaInput:
             is_shift_past_edges=video.is_shift_past_edges,
             aspect_ratio=video.aspect_ratio,
             crop_ratio=video.crop_ratio,
+            fill_limit=self.fill_limit,
         ).with_list(self.list_aspect_ratio, self.list_crop_ratio)
 
     @property

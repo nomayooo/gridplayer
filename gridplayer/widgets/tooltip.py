@@ -18,8 +18,8 @@ import math
 from dataclasses import dataclass
 from time import monotonic
 
-from PyQt5 import sip
-from PyQt5.QtCore import (
+from PyQt6 import sip
+from PyQt6.QtCore import (
     QEvent,
     QMargins,
     QObject,
@@ -31,7 +31,7 @@ from PyQt5.QtCore import (
     QTimer,
     QVariantAnimation,
 )
-from PyQt5.QtGui import (
+from PyQt6.QtGui import (
     QAbstractTextDocumentLayout,
     QColor,
     QCursor,
@@ -43,11 +43,12 @@ from PyQt5.QtGui import (
     QTextDocument,
     QTextOption,
 )
-from PyQt5.QtWidgets import QAbstractItemView, QApplication, QWidget
+from PyQt6.QtWidgets import QAbstractItemView, QApplication, QWidget
 
 from gridplayer.params.theme import current_colors
 from gridplayer.utils.compositor_linux import is_compositor_running
 from gridplayer.utils.darkmode import is_dark_mode
+from gridplayer.utils.macos_window import without_window_animation
 
 # how wide a tip gets before it wraps, in characters of its font
 TIP_MAX_CHARS = 72
@@ -103,12 +104,33 @@ QT_FALL_ASLEEP_MS = 2000
 
 _DISMISS_EVENTS = frozenset(
     (
-        QEvent.MouseButtonPress,
-        QEvent.MouseButtonDblClick,
-        QEvent.Wheel,
-        QEvent.KeyPress,
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.MouseButtonDblClick,
+        QEvent.Type.Wheel,
+        QEvent.Type.KeyPress,
     )
 )
+
+
+def paint_shadow(painter: QPainter, box: QRectF, radius: float) -> None:
+    """Rings around a box with round corners, fainter outwards, adding up to
+    a soft shadow that is darkest at its edge, dropped a little."""
+
+    peak = TIP_SHADOW_ALPHA_DARK if is_dark_mode() else TIP_SHADOW_ALPHA_LIGHT
+    steps = TIP_SHADOW
+    step_alpha = peak / (steps / 2)
+
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen)
+    shadow = box.translated(0, TIP_SHADOW_DROP)
+    for ring in range(steps, 0, -1):
+        color = QColor(0, 0, 0)
+        color.setAlphaF(step_alpha * (1 - ring / (steps + 1)))
+        painter.setBrush(color)
+        painter.drawRoundedRect(
+            shadow.adjusted(-ring, -ring, ring, ring), radius + ring, radius + ring
+        )
+    painter.restore()
 
 
 def fit_text_width(doc: QTextDocument, max_width: int) -> int:
@@ -198,18 +220,18 @@ class TipWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(
             parent,
-            Qt.ToolTip
-            | Qt.FramelessWindowHint
-            | Qt.WindowTransparentForInput
-            | Qt.NoDropShadowWindowHint,
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.NoDropShadowWindowHint,
         )
 
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
         self._is_translucent = is_compositor_running()
         if self._is_translucent:
-            self.setAttribute(Qt.WA_TranslucentBackground)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         self._text = ""
         self._box = QSize(0, 0)
@@ -217,7 +239,7 @@ class TipWindow(QWidget):
         self._doc = QTextDocument(self)
         self._doc.setDocumentMargin(0)
         option = QTextOption()
-        option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self._doc.setDefaultTextOption(option)
 
         self._opacity = 1.0
@@ -225,6 +247,11 @@ class TipWindow(QWidget):
         self._fade = QVariantAnimation(self)
         self._fade.valueChanged.connect(self._set_opacity)
         self._fade.finished.connect(self._on_fade_finished)
+
+    def showEvent(self, event) -> None:
+        # its own fade, not AppKit's too, which stalls the videos as it hides
+        without_window_animation(self)
+        super().showEvent(event)
 
     def text(self) -> str:
         return self._text
@@ -314,7 +341,7 @@ class TipWindow(QWidget):
         colors = current_colors()
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setOpacity(self._opacity)
 
         margins = self._margins()
@@ -339,32 +366,14 @@ class TipWindow(QWidget):
 
         context = QAbstractTextDocumentLayout.PaintContext()
         palette = QPalette(self.palette())
-        palette.setColor(QPalette.Text, QColor(colors["tooltip_text"]))
+        palette.setColor(QPalette.ColorRole.Text, QColor(colors["tooltip_text"]))
         context.palette = palette
         self._doc.documentLayout().draw(painter, context)
 
         painter.end()
 
     def _paint_shadow(self, painter, box: QRectF) -> None:
-        """Rings around the box, fainter outwards, adding up to a soft
-        shadow that is darkest at its edge."""
-
-        peak = TIP_SHADOW_ALPHA_DARK if is_dark_mode() else TIP_SHADOW_ALPHA_LIGHT
-        steps = TIP_SHADOW
-        step_alpha = peak / (steps / 2)
-
-        painter.save()
-        painter.setPen(Qt.NoPen)
-        shadow = box.translated(0, TIP_SHADOW_DROP)
-        for ring in range(steps, 0, -1):
-            color = QColor(0, 0, 0)
-            color.setAlphaF(step_alpha * (1 - ring / (steps + 1)))
-            painter.setBrush(color)
-            radius = TIP_RADIUS + ring
-            painter.drawRoundedRect(
-                shadow.adjusted(-ring, -ring, ring, ring), radius, radius
-            )
-        painter.restore()
+        paint_shadow(painter, box, TIP_RADIUS)
 
     def _margins(self) -> QMargins:
         if not self._is_translucent:
@@ -441,7 +450,7 @@ def _target_of(widget, pos: QPoint) -> _Target | None:
         if not index.isValid():
             return None
 
-        text = index.data(Qt.ToolTipRole)
+        text = index.data(Qt.ItemDataRole.ToolTipRole)
         if not isinstance(text, str) or not text:
             return None
 
@@ -498,7 +507,7 @@ class TooltipManager(QObject):
     def eventFilter(self, event_object, event):
         event_type = event.type()
 
-        if event_type == QEvent.ToolTip:
+        if event_type == QEvent.Type.ToolTip:
             if isinstance(event_object, QWidget):
                 return self._on_tooltip_event(event_object, event)
             return False

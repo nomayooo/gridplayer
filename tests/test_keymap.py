@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from PyQt5.QtCore import QEvent, QPoint, Qt
-from PyQt5.QtGui import QKeyEvent, QKeySequence, QMouseEvent, QWheelEvent
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QKeyCombination, QPoint, QPointF, Qt
+from PyQt6.QtGui import QKeyEvent, QKeySequence, QMouseEvent, QWheelEvent
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.params.actions import ACTIONS
 from gridplayer.utils.keymap import (
@@ -22,6 +22,7 @@ from gridplayer.utils.keymap import (
     normalize_shortcut,
     normalize_shortcuts,
     qkeysequences_for_shortcut,
+    shares_keys,
     sparse_overrides,
     split_shortcuts,
 )
@@ -105,38 +106,49 @@ def test_mouse_sequence_rejects_bad_input():
         MouseButtonSequence("Ctrl+NotAButton")
 
 
-def _mouse_event(event_type, button=Qt.LeftButton, modifiers=Qt.NoModifier):
+def _mouse_event(
+    event_type,
+    button=Qt.MouseButton.LeftButton,
+    modifiers=Qt.KeyboardModifier.NoModifier,
+):
     return QMouseEvent(
         event_type,
-        QPoint(0, 0),
+        QPointF(0, 0),
         button,
         button,
         modifiers,
     )
 
 
-def _wheel_event(dx=0, dy=0, modifiers=Qt.NoModifier):
-    # PyQt5 QWheelEvent constructor variants differ; use the common form
+def _wheel_event(dx=0, dy=0, modifiers=Qt.KeyboardModifier.NoModifier):
     return QWheelEvent(
-        QPoint(0, 0),
-        QPoint(0, 0),
+        QPointF(0, 0),
+        QPointF(0, 0),
         QPoint(0, 0),
         QPoint(dx, dy),
-        0,
-        Qt.Vertical if dy else Qt.Horizontal,
-        Qt.NoButton,
+        Qt.MouseButton.NoButton,
         modifiers,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
     )
 
 
 def test_mouse_sequence_from_press_release_and_double():
-    press = _mouse_event(QEvent.MouseButtonPress, Qt.LeftButton)
+    press = _mouse_event(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton)
     assert str(MouseButtonSequence.from_event(press)) == "Click"
 
-    release = _mouse_event(QEvent.MouseButtonRelease, Qt.MiddleButton, Qt.ShiftModifier)
+    release = _mouse_event(
+        QEvent.Type.MouseButtonRelease,
+        Qt.MouseButton.MiddleButton,
+        Qt.KeyboardModifier.ShiftModifier,
+    )
     assert str(MouseButtonSequence.from_event(release)) == "Shift+Middle-Click"
 
-    dbl = _mouse_event(QEvent.MouseButtonDblClick, Qt.LeftButton, Qt.ControlModifier)
+    dbl = _mouse_event(
+        QEvent.Type.MouseButtonDblClick,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ControlModifier,
+    )
     assert str(MouseButtonSequence.from_event(dbl)) == "Ctrl+Double Click"
 
 
@@ -146,10 +158,10 @@ def test_mouse_sequence_from_wheel_directions():
     assert str(MouseButtonSequence.from_event(_wheel_event(dx=120))) == "Wheel-Left"
     assert str(MouseButtonSequence.from_event(_wheel_event(dx=-120))) == "Wheel-Right"
 
-    shift_up = _wheel_event(dy=120, modifiers=Qt.ShiftModifier)
+    shift_up = _wheel_event(dy=120, modifiers=Qt.KeyboardModifier.ShiftModifier)
     assert str(MouseButtonSequence.from_event(shift_up)) == "Shift+Wheel-Up"
 
-    ctrl_down = _wheel_event(dy=-120, modifiers=Qt.ControlModifier)
+    ctrl_down = _wheel_event(dy=-120, modifiers=Qt.KeyboardModifier.ControlModifier)
     assert str(MouseButtonSequence.from_event(ctrl_down)) == "Ctrl+Wheel-Down"
 
 
@@ -158,12 +170,14 @@ def test_mouse_sequence_from_event_errors():
     with pytest.raises(ValueError, match="Empty wheel"):
         MouseButtonSequence.from_event(empty_wheel)
 
-    key_ev = QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.NoModifier)
+    key_ev = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier
+    )
     with pytest.raises(ValueError, match="Unsupported"):
         MouseButtonSequence.from_event(key_ev)
 
     # Unknown mouse button not in click_map
-    bad = _mouse_event(QEvent.MouseButtonPress, Qt.MouseButton(0))
+    bad = _mouse_event(QEvent.Type.MouseButtonPress, Qt.MouseButton(0))
     with pytest.raises(ValueError, match="Bad mouse"):
         MouseButtonSequence.from_event(bad)
 
@@ -215,10 +229,12 @@ def test_enter_and_return_are_one_logical_shortcut():
     assert normalize_shortcut("Ctrl+Return") == "Ctrl+Enter"
 
     seqs = qkeysequences_for_shortcut("Enter")
-    codes = {int(s[0]) for s in seqs}
+    codes = {s[0].toCombined() for s in seqs}
     assert codes == {
-        int(QKeySequence("Return", QKeySequence.PortableText)[0]),
-        int(QKeySequence("Enter", QKeySequence.PortableText)[0]),
+        QKeySequence("Return", QKeySequence.SequenceFormat.PortableText)[
+            0
+        ].toCombined(),
+        QKeySequence("Enter", QKeySequence.SequenceFormat.PortableText)[0].toCombined(),
     }
 
     assert len(qkeysequences_for_shortcut("Ctrl+Enter")) == 2
@@ -245,7 +261,7 @@ def test_qkeysequences_skips_empty_count_and_duplicate_codes(monkeypatch):
             return self._count
 
         def __getitem__(self, _index):
-            return self._code
+            return QKeyCombination.fromCombined(self._code)
 
         def toString(self, *_args):
             return self._text
@@ -253,7 +269,7 @@ def test_qkeysequences_skips_empty_count_and_duplicate_codes(monkeypatch):
     real_qks = keymap_mod.QKeySequence
 
     class _FakeQKeySequence:
-        PortableText = real_qks.PortableText
+        SequenceFormat = real_qks.SequenceFormat
 
         def __new__(cls, *args, **kwargs):
             return cls._queue.pop(0)
@@ -285,7 +301,7 @@ def test_convert_button_requires_button_or_wheel():
             button=None,
             is_double=False,
             wheel_direction=None,
-            modifiers=Qt.NoModifier,
+            modifiers=Qt.KeyboardModifier.NoModifier,
         )
 
 
@@ -296,21 +312,25 @@ def test_normalize_key_sequence_and_from_event():
 
     # Modifier-only → incomplete
     for key in (
-        Qt.Key_Control,
-        Qt.Key_Shift,
-        Qt.Key_Alt,
-        Qt.Key_Meta,
-        Qt.Key_AltGr,
-        Qt.Key_unknown,
+        Qt.Key.Key_Control,
+        Qt.Key.Key_Shift,
+        Qt.Key.Key_Alt,
+        Qt.Key.Key_Meta,
+        Qt.Key.Key_AltGr,
+        Qt.Key.Key_unknown,
     ):
-        ev = QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier)
+        ev = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
         assert key_sequence_from_event(ev) is None
 
-    letter = QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.ControlModifier)
+    letter = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier
+    )
     assert key_sequence_from_event(letter) == "Ctrl+A"
 
     # Shift+Tab often arrives as Backtab
-    backtab = QKeyEvent(QEvent.KeyPress, Qt.Key_Backtab, Qt.ShiftModifier)
+    backtab = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier
+    )
     assert key_sequence_from_event(backtab) in ("Shift+Tab", "Tab")
     # At least produces a sequence
     assert key_sequence_from_event(backtab)
@@ -337,6 +357,26 @@ def test_default_mouse_bindings():
 
 def test_default_keymap_has_no_duplicate_shortcuts():
     assert find_duplicate_shortcuts(default_keymap()) == {}
+
+
+def test_close_takes_the_browsers_key_too_and_duplicate_its_own():
+    defaults = default_keymap()
+    # the first is the one the menu shows
+    assert defaults["Close"] == ["Ctrl+W", "Ctrl+F4"]
+    assert defaults["Duplicate"] == ["Alt+D"]
+
+
+def test_a_key_of_ones_own_wins_over_a_new_default():
+    # bound to something else before Close and Duplicate took them
+    cleaned = merge_keymap(
+        default_keymap(), {"Reload": ["Ctrl+W"], "Rename": ["Alt+D"]}
+    )
+
+    assert cleaned["Reload"] == ["Ctrl+W"]
+    assert cleaned["Rename"] == ["Alt+D"]
+    assert cleaned["Close"] == ["Ctrl+F4"]
+    assert cleaned["Duplicate"] == []
+    assert find_duplicate_shortcuts(cleaned) == {}
 
 
 def test_default_keymap_skips_menu_generators():
@@ -499,3 +539,40 @@ def test_the_shortcuts_list_never_shows_a_placeholder(action_id):
     from gridplayer.widgets.keymap_tree_view import _action_title
 
     assert "%v" not in _action_title(ACTIONS[action_id])
+
+
+# ---------------------------------------------------------------------------
+# An action that shares its keys (Show Big)
+# ---------------------------------------------------------------------------
+
+
+def test_show_big_shares_the_double_click_with_single_mode():
+    defaults = default_keymap()
+
+    assert shares_keys("Show Big")
+    assert not shares_keys("Single Mode ON / OFF")
+    assert defaults["Show Big"] == ["Double Click"]
+    assert find_duplicate_shortcuts(defaults) == {}
+
+
+def test_a_shared_key_is_kept_by_both():
+    defaults = default_keymap()
+    bindings = {**defaults, "Show Big": ["Click"]}
+
+    cleaned = dedupe_keymap(bindings, defaults)
+
+    assert cleaned["Show Big"] == ["Click"]
+    assert "Click" in cleaned["Play / Pause"]
+    assert find_duplicate_shortcuts(cleaned) == {}
+
+
+def test_two_that_do_not_share_still_cannot_have_one_key():
+    defaults = default_keymap()
+    bindings = {**defaults, "Stop": ["Click"]}
+
+    assert find_duplicate_shortcuts(bindings) == {"Click": ["Play / Pause", "Stop"]}
+    cleaned = dedupe_keymap(bindings, defaults)
+    assert cleaned["Stop"] == ["Click"]
+    assert "Click" not in cleaned["Play / Pause"]
+    # and Show Big keeps its own
+    assert cleaned["Show Big"] == ["Double Click"]

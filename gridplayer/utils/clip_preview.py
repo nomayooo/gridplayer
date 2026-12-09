@@ -15,8 +15,8 @@ import threading
 from multiprocessing import get_context
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtGui import QImage
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QImage
 
 from gridplayer.utils.clip_preview_reader import CLIP_PREVIEW_PX, serve
 
@@ -205,7 +205,7 @@ class ClipPreviewer(QObject):
             return
 
         _, _, width, height, data = answer
-        image = QImage(data, width, height, width * 4, QImage.Format_RGB32)
+        image = QImage(data, width, height, width * 4, QImage.Format.Format_RGB32)
         self.frame.emit(image.copy())
 
     def _process_gone(self, conn):

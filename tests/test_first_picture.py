@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 import gridplayer.widgets.video_frame_vlc_base as vlc_base
 from gridplayer.params.static import (
@@ -424,11 +424,11 @@ def _block_showing_overlays(mocker, is_picture_pending):
     block = mocker.Mock()
     block.video_driver.is_picture_pending = is_picture_pending
     block._ctx.is_drag_ui = False
+    block._is_layout_drag = False
     block._ctx.is_disable_overlay = False
     block._ctx.is_overlay_hide_on_timeout = False
     block.is_loading = False
     block._is_error = False
-    block.is_overlay_fits = True
     block.isVisible.return_value = True
     block.show_overlay = lambda: VideoBlock.show_overlay(block)
     return block

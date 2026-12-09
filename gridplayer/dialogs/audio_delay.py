@@ -1,5 +1,5 @@
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -20,6 +20,7 @@ from gridplayer.utils.qt import translate
 def audio_delay_txt(delay_ms: int) -> str:
     """A delay as it reads, signed, since which way it goes is the point."""
 
+    #: "ms" is short for milliseconds
     milliseconds = translate("Audio Delay", "ms")
 
     if not delay_ms:
@@ -53,8 +54,9 @@ class SetAudioDelayDialog(QDialog):
         self.spinbox = QSpinBox(self)
         self.spinbox.setRange(MIN_AUDIO_DELAY_MS, MAX_AUDIO_DELAY_MS)
         self.spinbox.setSingleStep(AUDIO_DELAY_STEP_MS)
+        #: "ms" is short for milliseconds
         self.spinbox.setSuffix(" {}".format(translate("Audio Delay", "ms")))
-        self.spinbox.setAlignment(Qt.AlignRight)
+        self.spinbox.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.spinbox.setValue(delay_ms)
         self.spinbox.valueChanged.connect(self._on_value_changed)
 
@@ -66,7 +68,9 @@ class SetAudioDelayDialog(QDialog):
         reset.clicked.connect(self._on_reset)
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -99,7 +103,7 @@ class SetAudioDelayDialog(QDialog):
 
         dialog = cls(delay_ms=delay_ms, parent=parent)
 
-        return dialog.spinbox.value() if dialog.exec_() else None
+        return dialog.spinbox.value() if dialog.exec() else None
 
     def accept(self):
         if self._block is not None:

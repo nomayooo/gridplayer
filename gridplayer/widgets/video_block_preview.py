@@ -7,7 +7,7 @@ Of files on disk only, and not while the setting is off.
 
 import weakref
 
-from PyQt5 import sip
+from PyQt6 import sip
 
 from gridplayer.settings import Settings
 from gridplayer.widgets.video_block_guards import (

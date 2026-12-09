@@ -3,16 +3,16 @@ and the Playlist window; with a search over the index, in the first."""
 
 from collections.abc import Callable
 
-from PyQt5.QtCore import QEvent, Qt, QTimer
-from PyQt5.QtGui import QIcon, QKeySequence, QPainter
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import QEvent, Qt, QTimer
+from PyQt6.QtGui import QIcon, QKeySequence, QPainter, QShortcut
+from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidgetItem,
-    QShortcut,
     QStyle,
     QToolButton,
     QVBoxLayout,
@@ -21,8 +21,8 @@ from PyQt5.QtWidgets import (
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.params.settings_fields.kinds import Page
-from gridplayer.params.theme import set_secondary
-from gridplayer.utils.qt import translate
+from gridplayer.params.theme import THIN_SCROLL_BARS, set_html_with_links, set_secondary
+from gridplayer.utils.qt import bold, translate
 from gridplayer.utils.text_search import Query
 from gridplayer.widgets.section_links import SectionLinks
 from gridplayer.widgets.settings_current_page_stack import CurrentPageStackedWidget
@@ -31,7 +31,7 @@ from gridplayer.widgets.settings_index import SettingsIndex
 from gridplayer.widgets.settings_page_scroll_area import PageScrollArea
 
 # where each entry in the section index keeps the page it opens
-SECTION_PAGE_ROLE = Qt.UserRole
+SECTION_PAGE_ROLE = Qt.ItemDataRole.UserRole
 
 # a page with this many sections or more has links to them under its title
 SECTION_LINKS_MIN = 5
@@ -58,6 +58,10 @@ class Icon(QWidget):
         self._icon = QIcon.fromTheme(name)
         self.setFixedSize(size, size)
 
+    def set_icon(self, name: str):
+        self._icon = QIcon.fromTheme(name)
+        self.update()
+
     def paintEvent(self, event):
         self._icon.paint(QPainter(self), self.rect())
 
@@ -81,7 +85,7 @@ class PageNote(QWidget):
         line = QHBoxLayout(self)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
-        line.addWidget(Icon("information", NOTE_ICON_PX), 0, Qt.AlignTop)
+        line.addWidget(Icon("information", NOTE_ICON_PX), 0, Qt.AlignmentFlag.AlignTop)
         line.addWidget(self._label, 1)
 
     def text(self) -> str:
@@ -89,6 +93,51 @@ class PageNote(QWidget):
 
     def setText(self, text: str):
         self._label.setText(text)
+
+
+class NoticeBubble(QFrame):
+    """Something said about the settings above it, in a box of the colours of a
+    field: a title in bold, and lines with links in them. Hidden when there's
+    nothing to say."""
+
+    def __init__(self):
+        super().__init__()
+
+        self.setObjectName("noticeBubble")
+        self.setStyleSheet(
+            "#noticeBubble { background: palette(base);"
+            " border: 1px solid palette(mid); border-radius: 4px }"
+        )
+
+        self._icon = Icon("information", NOTE_ICON_PX)
+
+        self.title = QLabel()
+        self.title.setWordWrap(True)
+        bold(self.title)
+
+        self.lines = QLabel()
+        self.lines.setWordWrap(True)
+        self.lines.setOpenExternalLinks(True)
+        set_secondary(self.lines)
+
+        words = QVBoxLayout()
+        words.setSpacing(4)
+        words.addWidget(self.title)
+        words.addWidget(self.lines)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 7, 10, 7)
+        layout.setSpacing(8)
+        layout.addWidget(self._icon, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(words, 1)
+
+        self.hide()
+
+    def say(self, title: str, lines: tuple[str, ...], is_warning: bool):
+        self._icon.set_icon("warning" if is_warning else "information")
+        self.title.setText(title)
+        set_html_with_links(self.lines, "<br>".join(lines))
+        self.show()
 
 
 def with_note(form, text) -> tuple[QWidget, PageNote]:
@@ -128,7 +177,7 @@ class _PageTitle(QWidget):
         self._line.addWidget(title, 1)
 
     def take(self, button):
-        self._line.addWidget(button, 0, Qt.AlignVCenter)
+        self._line.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
 
 
 class _TextToolButton(QToolButton):
@@ -140,7 +189,9 @@ class _TextToolButton(QToolButton):
 
     def sizeHint(self):
         hint = super().sizeHint()
-        frame = self.style().pixelMetric(QStyle.PM_DefaultFrameWidth, None, self)
+        frame = self.style().pixelMetric(
+            QStyle.PixelMetric.PM_DefaultFrameWidth, None, self
+        )
         words = self.fontMetrics().horizontalAdvance(self.text())
         # Qt draws the icon with 2 px either side of it, and the words
         # right after: as much after them, and the frame
@@ -160,12 +211,14 @@ class PagedDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
 
-        # by name in the theme's style sheet, for its thin scroll bars
-        self.setObjectName("settings_dialog")
+        # the theme's thin scroll bars
+        self.setProperty(THIN_SCROLL_BARS, True)
         self.setSizeGripEnabled(True)
         self.setModal(True)
 
-        self.buttonBox = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttonBox = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
         self.buttonBox.accepted.connect(self.accept)
         self.buttonBox.rejected.connect(self.reject)
 
@@ -216,7 +269,7 @@ class PagedDialog(QDialog):
         self.resetPage = _TextToolButton(self)
         self.resetPage.setIcon(QIcon.fromTheme("reset"))
         self.resetPage.setText(translate("SettingsDialog", "Reset"))
-        self.resetPage.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.resetPage.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.resetPage.setAutoRaise(True)
         self.resetPage.setToolTip(self.reset_tooltip())
         self.resetPage.hide()
@@ -228,7 +281,9 @@ class PagedDialog(QDialog):
         self.search_box.setObjectName("settings_search")
         self.search_box.setPlaceholderText(translate("SettingsDialog", "Search"))
         self.search_box.setClearButtonEnabled(True)
-        self.search_box.addAction(QIcon.fromTheme("zoom"), QLineEdit.LeadingPosition)
+        self.search_box.addAction(
+            QIcon.fromTheme("zoom"), QLineEdit.ActionPosition.LeadingPosition
+        )
         self.search_box.setFixedWidth(self.section_index.width())
         self.search_box.installEventFilter(self)
 
@@ -238,12 +293,14 @@ class PagedDialog(QDialog):
         self._search_timer.timeout.connect(self.search_now)
         self.search_box.textChanged.connect(self._search_timer.start)
 
-        find = QShortcut(QKeySequence.Find, self)
+        find = QShortcut(QKeySequence.StandardKey.Find, self)
         find.activated.connect(self.focus_search)
 
         # where the rows would be, when nothing is found
         self._nothing_found = QLabel()
-        self._nothing_found.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self._nothing_found.setAlignment(
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
+        )
         self._nothing_found.setContentsMargins(0, 80, 0, 0)
         self._nothing_found.setWordWrap(True)
         set_secondary(self._nothing_found)
@@ -337,6 +394,12 @@ class PagedDialog(QDialog):
         room = self.screen().availableGeometry().height() * 2 // 3
         self.resize(self.width(), max(self.height(), room))
 
+    def fit_to_index(self):
+        """As tall as the index, every entry in sight, and no taller: a long
+        page scrolls."""
+
+        self.adjustSize()
+
     # the settings, wherever they are
 
     def form_of(self, key: str) -> SettingsForm:
@@ -409,7 +472,7 @@ class PagedDialog(QDialog):
     # searching
 
     def focus_search(self):
-        self.search_box.setFocus(Qt.ShortcutFocusReason)
+        self.search_box.setFocus(Qt.FocusReason.ShortcutFocusReason)
         self.search_box.selectAll()
 
     def search(self, text: str):
@@ -505,6 +568,7 @@ class PagedDialog(QDialog):
             return
 
         self._nothing_found.setText(
+            #: the Settings search found nothing; TEXT is what was typed
             translate("SettingsDialog", 'Nothing found for "{TEXT}".').format(
                 TEXT=query.text
             )
@@ -521,20 +585,20 @@ class PagedDialog(QDialog):
             form.point_to(key)
 
     def eventFilter(self, obj, event):
-        if obj is self.search_box and event.type() == QEvent.KeyPress:
+        if obj is self.search_box and event.type() == QEvent.Type.KeyPress:
             key = event.key()
             # Esc empties the box first, and closes the dialog only then
-            if key == Qt.Key_Escape and self.search_box.text():
+            if key == Qt.Key.Key_Escape and self.search_box.text():
                 self.end_search()
                 return True
             # not OK, as Enter is anywhere else in the dialog
-            if key in {Qt.Key_Return, Qt.Key_Enter}:
+            if key in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
                 self._search_waiting()
                 self._focus_found()
                 return True
-            if key == Qt.Key_Down:
+            if key == Qt.Key.Key_Down:
                 self._search_waiting()
-                self.section_index.setFocus(Qt.TabFocusReason)
+                self.section_index.setFocus(Qt.FocusReason.TabFocusReason)
                 return True
 
         return super().eventFilter(obj, event)

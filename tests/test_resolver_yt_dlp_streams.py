@@ -134,6 +134,24 @@ def test_live_dash_is_left_to_vlc():
     assert video.url == MANIFEST
 
 
+def test_live_dash_is_marked_so_for_mpv():
+    resolver = _resolver(
+        {"is_live": True, "formats": [_audio_fmt(), _dash_fmt("video")]}
+    )
+
+    _, video = next(iter(resolver.streams.video_streams.items()))
+
+    assert video.is_live_dash
+
+
+def test_recorded_dash_is_not():
+    resolver = _resolver(
+        {"is_live": False, "formats": [_audio_fmt(), _dash_fmt("video")]}
+    )
+
+    assert not any(stream.is_live_dash for _, stream in resolver.streams.items())
+
+
 def test_webm_dash_video_is_not_offered_without_sound():
     """VLC cannot demux WebM out of a playlist, so it cannot get audio."""
 
@@ -169,6 +187,35 @@ def test_progressive_dash_video_is_served_as_a_playlist():
     assert stream.duration == 61.5
     assert stream.audio_tracks is not None
     assert next(iter(stream.audio_tracks.streams.values())).protocol == "http_hls"
+
+
+def test_a_file_yt_dlp_downloads_in_pieces_is_asked_for_in_pieces():
+    # YouTube's, which gives a file asked for to its end at about its bit rate
+    pieces = {"downloader_options": {"http_chunk_size": 10485760}}
+    audio = _audio_fmt(
+        protocol="https", fragments=None, url="http://host/audio.m4a", **pieces
+    )
+    video = _dash_fmt(
+        "video", protocol="https", fragments=None, url="http://host/v.mp4", **pieces
+    )
+
+    resolver = _resolver(
+        {"is_live": False, "duration": 61.5, "formats": [audio, video]}
+    )
+
+    _, stream = next(iter(resolver.streams.video_streams.items()))
+    picture, _, sound = stream.apart()
+
+    assert picture.as_file().piece_size == 10485760
+    assert sound.as_file().piece_size == 10485760
+
+
+def test_a_file_yt_dlp_downloads_whole_is_asked_for_whole():
+    video = _dash_fmt("video", protocol="https", fragments=None, container=None)
+
+    resolver = _resolver({"is_live": False, "formats": [video]})
+
+    assert [s.piece_size for s in resolver.streams.video_streams.values()] == [None]
 
 
 def test_plain_progressive_video_is_not_paired():

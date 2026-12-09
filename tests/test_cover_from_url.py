@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtGui import QImage
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QImage
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import COLUMN_COVER, ManageFavouritesDialog

@@ -1,6 +1,7 @@
-from PyQt5.QtCore import QTimer
+from PyQt6.QtCore import QTimer
 
 from gridplayer.player.managers.base import ManagerBase
+from gridplayer.player.managers.single_mode import video_name, video_shown_alone
 from gridplayer.settings import Settings
 from gridplayer.utils.media_session import (
     KEY_PAUSE,
@@ -158,19 +159,18 @@ class MediaSessionManager(ManagerBase):
         return MediaState(status=status, title=self._title(), keys=keys)
 
     def _title(self) -> str:
+        alone = video_shown_alone(self._ctx)
+        if alone is not None:
+            return video_name(alone)
+
         video_blocks = list(self._ctx.video_blocks)
-
-        if self._ctx.is_single_mode:
-            video_blocks = [vb for vb in video_blocks if vb.isVisible()]
-
-        if len(video_blocks) == 1:
-            vb = video_blocks[0]
-            return vb.title or vb.video_params.uri_name
 
         playlist_path = self._ctx.commands.saved_playlist_path()
         if playlist_path is not None:
             return playlist_path.stem
 
+        #: title the system's media controls show when the playlist isn't saved; {} is
+        #: how many videos are open
         return translate("Media Keys", "Videos: {}").format(
             count_txt(len(video_blocks))
         )

@@ -4,12 +4,18 @@ the setting off."""
 
 
 def _hover(bar, fraction):
-    from PyQt5.QtCore import QEvent, QPoint, Qt
-    from PyQt5.QtGui import QMouseEvent
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtWidgets import QApplication
 
-    pos = QPoint(round(bar.width() * fraction), bar.height() // 2)
-    move = QMouseEvent(QEvent.MouseMove, pos, Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+    pos = QPointF(round(bar.width() * fraction), bar.height() // 2)
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        pos,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
     QApplication.sendEvent(bar, move)
 
 

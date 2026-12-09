@@ -22,8 +22,10 @@ let version_updater_python = {...version_updater_regex};
 version_updater_python.regex = /^__version__ = \"([^\"]+)\"\n__version_date__ = \"[^\"]+\"$/m;
 version_updater_python.regex_repl = "__version__ = \"$1\"\n__version_date__ = \"" + today + "\"";
 
+// only the version in a download's tag and file name: the README has other
+// numbers like it, an address (127.0.0.1) and other programs' versions
 let version_updater_readme = {...version_updater_regex};
-version_updater_readme.regex = /\d+\.\d+\.\d+/g;
+version_updater_readme.regex = /(?<=\/download\/v|GridPlayer[-.])\d+\.\d+\.\d+/g;
 version_updater_readme.regex_repl = "$1";
 
 version_file = "gridplayer/version.py"
@@ -52,10 +54,19 @@ const postbumpCommands = [
     `NEW_VERSION=$(uv run --frozen python -c 'from gridplayer.version import __version__; print(__version__)')`,
     'uv run --frozen keepachangelog release "$NEW_VERSION"',
     "uv run --frozen rumdl fmt CHANGELOG.md",
+    // keepachangelog writes it in text mode: CRLF on Windows, which the
+    // pre-commit hook refuses
+    'if [ "$OS" = Windows_NT ]; then dos2unix CHANGELOG.md; fi',
     "git add CHANGELOG.md uv.lock",
 ].join(" && ");
 
-const postbumpScript = `bash -c ${JSON.stringify(postbumpCommands)}`;
+// The command is run by cmd on Windows but by sh elsewhere, which would
+// expand $NEW_VERSION in double quotes before bash had set it
+const quoteForShell = process.platform === "win32"
+    ? JSON.stringify
+    : (text) => `'${text.replace(/'/g, `'\\''`)}'`;
+
+const postbumpScript = `bash -c ${quoteForShell(postbumpCommands)}`;
 
 
 module.exports = {

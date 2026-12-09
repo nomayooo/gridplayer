@@ -15,8 +15,8 @@ after the player is closed too.
 from pathlib import Path
 from uuid import UUID
 
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtWidgets import QMessageBox
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtWidgets import QMessageBox
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.dialogs.playlist_bookmarks import PlaylistBookmarksPage
@@ -509,7 +509,7 @@ class BookmarksManager(ManagerBase):
 
     def _confirm_split(self) -> bool:
         box = QCustomMessageBox(
-            QMessageBox.Question,
+            QMessageBox.Icon.Question,
             translate("Dialog - Bookmarks sharing", "Bookmarks", "Header"),
             translate(
                 "Dialog - Bookmarks sharing", "Stop sharing bookmarks between cells?"
@@ -526,11 +526,11 @@ class BookmarksManager(ManagerBase):
         )
         stop = box.addButton(
             translate("Dialog - Bookmarks sharing", "Stop Sharing"),
-            QMessageBox.AcceptRole,
+            QMessageBox.ButtonRole.AcceptRole,
         )
-        box.addButton(QMessageBox.Cancel)
+        box.addButton(QMessageBox.StandardButton.Cancel)
 
-        box.exec_()
+        box.exec()
 
         return box.clickedButton() is stop
 
@@ -543,6 +543,8 @@ class BookmarksManager(ManagerBase):
         rows = [
             (
                 file_name(uri),
+                #: beside a file's name: how many cells have bookmarks of their own for
+                #: it
                 translate("Dialog - Bookmarks sharing", "{COUNT} cells").format(
                     COUNT=count
                 ),
@@ -551,13 +553,14 @@ class BookmarksManager(ManagerBase):
         ]
 
         if len(disagreeing) > MERGE_FILES_LISTED:
+            #: below the first few files listed: how many more there are
             more = translate("Dialog - Bookmarks sharing", "and {COUNT} more").format(
                 COUNT=len(disagreeing) - MERGE_FILES_LISTED
             )
             rows.append((more, ""))
 
         box = QCustomMessageBox(
-            QMessageBox.Question,
+            QMessageBox.Icon.Question,
             translate("Dialog - Bookmarks sharing", "Bookmarks", "Header"),
             translate(
                 "Dialog - Bookmarks sharing", "Merge the bookmarks of each file?"
@@ -574,14 +577,15 @@ class BookmarksManager(ManagerBase):
         )
         box.set_list(rows)
         merge = box.addButton(
-            translate("Dialog - Bookmarks sharing", "Merge"), QMessageBox.AcceptRole
+            translate("Dialog - Bookmarks sharing", "Merge"),
+            QMessageBox.ButtonRole.AcceptRole,
         )
         box.addButton(
             translate("Dialog - Bookmarks sharing", "Keep Separate"),
-            QMessageBox.RejectRole,
+            QMessageBox.ButtonRole.RejectRole,
         )
 
-        box.exec_()
+        box.exec()
 
         return box.clickedButton() is merge
 

@@ -1,5 +1,5 @@
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -61,7 +61,9 @@ class SetSubtitleEncodingDialog(QDialog):
         )
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -79,4 +81,4 @@ class SetSubtitleEncodingDialog(QDialog):
 
         dialog = cls(encoding=encoding, parent=parent)
 
-        return dialog.combo.currentData() if dialog.exec_() else None
+        return dialog.combo.currentData() if dialog.exec() else None

@@ -13,8 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from PyQt5.QtCore import QPoint, QRect, QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QPoint, QRect, QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.playlist import Playlist, PlaylistVideoDefaults
 from gridplayer.models.video import Video
@@ -65,7 +65,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -338,12 +340,12 @@ class TestTheMenu:
         )
         _assert_set_for_all("Move Past Edges", "is_shift_past_edges")
 
-    def test_the_dialog_is_next_to_the_reset(self):
+    def test_the_window_is_next_to_the_reset(self):
         position = _submenu("video_active", "Position")
         action = ACTIONS["Set Position"]
 
         assert position[position.index("Position Reset") - 1] == "Set Position"
-        assert action["func"] == "position_dialog"
+        assert action["func"] == "open_video_zoom"
         assert action["show_if"] == "is_active_has_video"
 
     def test_the_reset_is_last(self):
@@ -867,7 +869,7 @@ def test_the_menu_says_where_it_was_opened_while_it_is_open():
     seen = []
 
     menu = Mock()
-    menu.exec_.side_effect = lambda _pos: seen.append(context.context_menu_pos)
+    menu.exec.side_effect = lambda _pos: seen.append(context.context_menu_pos)
     manager.make_menu = Mock(return_value=menu)
 
     event = Mock()

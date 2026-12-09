@@ -5,18 +5,19 @@ from gridplayer.params.settings_fields.kinds import (
     ComboField,
     CropField,
     FloatSpinField,
-    PercentField,
     SettingField,
     SpinField,
     TextField,
     When,
 )
+from gridplayer.params.settings_fields.subtitles import SUBTITLE_STYLE_FIELDS
 from gridplayer.params.static import (
     MAX_LIST_FAIL_WAIT_SEC,
     MAX_RATE,
     MAX_SCALE,
     MIN_RATE,
     MIN_SCALE,
+    VOLUME_MAXIMUMS,
     AudioTrackMode,
     ListFailAction,
     NetworkRetryMode,
@@ -68,9 +69,44 @@ VIDEO_FIELDS: tuple[SettingField, ...] = (
         label=translate("SettingsDialog", "Audio mode"),
         choices=choices.audio_modes,
     ),
-    PercentField(
+    SpinField(
         settings_key="video_defaults/volume",
         label=translate("SettingsDialog", "Volume"),
+        minimum=0,
+        maximum=max(VOLUME_MAXIMUMS),
+        suffix="%",
+        scale=100,
+    ),
+    ComboField(
+        settings_key="video_defaults/volume_max",
+        label=translate("SettingsDialog", "Maximum volume"),
+        choices=choices.volume_maximums,
+        buttons=True,
+        tooltip=translate(
+            "SettingsDialog", "Past 100%, quiet videos get louder and loud ones distort"
+        ),
+    ),
+    ComboField(
+        settings_key="video_defaults/audio_levelling",
+        label=translate("SettingsDialog", "Even out volume"),
+        choices=choices.levellings,
+        buttons=True,
+        unavailable=choices.unavailable_audio_effect("levelling"),
+        tooltip=translate("SettingsDialog", "Every video about as loud as the others"),
+    ),
+    CheckboxField(
+        settings_key="video_defaults/night_mode",
+        label=translate("SettingsDialog", "Night mode"),
+        unavailable=choices.unavailable_audio_effect("is_night_mode"),
+        tooltip=translate(
+            "SettingsDialog", "Sudden loud sounds quieter, speech easier to hear"
+        ),
+    ),
+    ComboField(
+        settings_key="video_defaults/equalizer",
+        label=translate("SettingsDialog", "Equalizer"),
+        choices=choices.equalizer_presets,
+        unavailable=choices.unavailable_audio_effect("eq_preset"),
     ),
     CheckboxField(
         settings_key="video_defaults/muted",
@@ -200,6 +236,7 @@ VIDEO_FIELDS: tuple[SettingField, ...] = (
         settings_key="video_defaults/deinterlace_mode",
         label=translate("SettingsDialog", "Mode"),
         choices=choices.deinterlace_modes,
+        unavailable_choices=choices.unavailable_deinterlace_modes,
         enabled_when=When(
             "video_defaults/deinterlace", (VideoDeinterlace.AUTO, VideoDeinterlace.ON)
         ),
@@ -249,6 +286,7 @@ VIDEO_FIELDS: tuple[SettingField, ...] = (
         label=translate("When Video Fails", "Next after"),
         minimum=0,
         maximum=MAX_LIST_FAIL_WAIT_SEC,
+        #: value of "Next after" at 0: the next video plays without waiting
         special_text=translate("When Video Fails", "At once"),
         suffix=translate("SettingsDialog", "(sec)"),
         enabled_when=When(
@@ -312,4 +350,5 @@ VIDEO_FIELDS: tuple[SettingField, ...] = (
         special_text=translate("SettingsDialog", "Disabled"),
         suffix=translate("SettingsDialog", "(min)"),
     ),
+    *SUBTITLE_STYLE_FIELDS,
 )

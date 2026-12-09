@@ -13,8 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PyQt5.QtCore import QProcess, Qt, QThread, pyqtSignal
-from PyQt5.QtWidgets import QMessageBox, QProgressDialog
+from PyQt6.QtCore import QProcess, Qt, QThread, pyqtSignal
+from PyQt6.QtWidgets import QMessageBox, QProgressDialog
 
 from gridplayer.dialogs.export_loops import ExportAllLoopsDialog, ExportLoopsDialog
 from gridplayer.dialogs.messagebox import QCustomMessageBox
@@ -236,7 +236,7 @@ class LoopExportManager(ManagerBase):
             ),
         )
 
-        return answer == QMessageBox.Yes
+        return answer == QMessageBox.StandardButton.Yes
 
     # ffmpeg fetched
 
@@ -533,14 +533,14 @@ class LoopExportManager(ManagerBase):
 
     def _on_process_error(self, process_error):
         # one that could not start never finishes
-        if process_error == QProcess.FailedToStart:
+        if process_error == QProcess.ProcessError.FailedToStart:
             self._done()
             self.error.emit(translate("Export Loops", "Couldn't run ffmpeg."))
 
     def _on_finished(self, exit_code, exit_status):
         job = self._job
         errors = self._errors
-        is_done = exit_status == QProcess.NormalExit and exit_code == 0
+        is_done = exit_status == QProcess.ExitStatus.NormalExit and exit_code == 0
 
         if self._process is not None:
             self._process.deleteLater()
@@ -599,7 +599,7 @@ class LoopExportManager(ManagerBase):
             text, translate("Export Loops", "Cancel"), 0, 0, self.parent()
         )
         dialog.setWindowTitle(translate("Export Loops", "Export Loops"))
-        dialog.setWindowModality(Qt.WindowModal)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumDuration(0)
         dialog.setAutoClose(False)
         dialog.setAutoReset(False)

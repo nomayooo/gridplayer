@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-from PyQt5.QtCore import QProcess, pyqtSignal
+from PyQt6.QtCore import QProcess, pyqtSignal
 
 from gridplayer.models.media_list import as_path
 from gridplayer.models.moved_cells import MovedCell, MovedCells

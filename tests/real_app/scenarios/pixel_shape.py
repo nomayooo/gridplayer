@@ -2,7 +2,7 @@
 screenshot the same as one of square pixels, whether VLC says how wide they
 are on opening or only once the stream is decoded."""
 
-from PyQt5.QtGui import QImage
+from PyQt6.QtGui import QImage
 
 from gridplayer.params.static import VideoTransform
 
@@ -30,7 +30,11 @@ def scenario(d):
     d.act(b, "Close")
 
     b = _play(d, shapes / "wide_pixels.ts")
-    d.wait_until(lambda: _track(b).sar is not None, "the stream says its pixels")
+    # and the picture shown again in their shape: a slow machine takes a while
+    d.wait_until(
+        lambda: _track(b).sar is not None and _ratio(_picture_box(_grab(b))) > 1.7,
+        "the stream's pixels are shown in their shape",
+    )
     _same(d, "a stream's wide pixels", _picture(d, b, "wide_pixels_ts"), wide)
     d.act(b, "Close")
 
@@ -42,7 +46,12 @@ def scenario(d):
 def _play(d, path):
     d.open(path)
     b = d.wait_for_cell(path.name)
-    d.wait_until(lambda: _picture_box(_grab(b)) is not None, "a picture is on show")
+    # the loading status off it too: on MPV's Direct output, captured as Windows
+    # composes it, the status is in the picture
+    d.wait_until(
+        lambda: not b.video_status.isVisible() and _picture_box(_grab(b)) is not None,
+        "a picture is on show",
+    )
     return b
 
 
@@ -64,6 +73,11 @@ def _track(b):
 
 
 def _grab(b) -> QImage:
+    from tests.real_app.composed import grab_composed, has_own_window_video
+
+    if has_own_window_video(b.video_driver):
+        return grab_composed(b.video_driver)
+
     return b.video_driver.grab().toImage()
 
 

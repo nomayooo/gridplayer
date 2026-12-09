@@ -3,10 +3,10 @@ one it picks out, a row clicked and the wheel turned over it, and when it is
 there at all."""
 
 import pytest
-from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt5.QtGui import QFontMetrics, QMouseEvent, QWheelEvent
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtGui import QFontMetrics, QMouseEvent, QWheelEvent
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.seek_mark import SeekMark, SeekMarkKind
 from gridplayer.params.static import BookmarkListPosition
@@ -37,7 +37,7 @@ MARKS = (
 @pytest.fixture
 def overlay():
     overlay = OverlayBlock()
-    overlay.setAttribute(Qt.WA_DontShowOnScreen)
+    overlay.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     overlay.resize(640, 360)
     overlay.set_color("#ffffff")
     overlay.set_position(20000, LENGTH)
@@ -65,9 +65,9 @@ def _wheel(widget, down=True):
         QPointF(widget.mapToGlobal(QPoint(20, 20))),
         QPoint(0, 0),
         QPoint(0, -120 if down else 120),
-        Qt.NoButton,
-        Qt.NoModifier,
-        Qt.NoScrollPhase,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
         False,
     )
     QApplication.sendEvent(widget, event)
@@ -110,7 +110,12 @@ class TestPicked:
         picked = []
         shown.bookmark_clicked.connect(picked.append)
 
-        QTest.mouseClick(shown, Qt.LeftButton, Qt.NoModifier, _row_point(shown, 1))
+        QTest.mouseClick(
+            shown,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            _row_point(shown, 1),
+        )
 
         assert picked == [(30000,)]
 
@@ -118,7 +123,12 @@ class TestPicked:
         picked = []
         overlay.bookmark_clicked.connect(picked.append)
 
-        QTest.mouseClick(shown, Qt.LeftButton, Qt.NoModifier, _row_point(shown, 0))
+        QTest.mouseClick(
+            shown,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            _row_point(shown, 0),
+        )
 
         assert picked == [(10000,)]
 
@@ -126,7 +136,12 @@ class TestPicked:
         picked = []
         shown.bookmark_clicked.connect(picked.append)
 
-        QTest.mouseClick(shown, Qt.RightButton, Qt.NoModifier, _row_point(shown, 0))
+        QTest.mouseClick(
+            shown,
+            Qt.MouseButton.RightButton,
+            Qt.KeyboardModifier.NoModifier,
+            _row_point(shown, 0),
+        )
 
         assert picked == []
 
@@ -168,7 +183,12 @@ class TestMoreThanItShows:
         picked = []
         many.bookmark_clicked.connect(picked.append)
 
-        QTest.mouseClick(many, Qt.LeftButton, Qt.NoModifier, _row_point(many, 0))
+        QTest.mouseClick(
+            many,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            _row_point(many, 0),
+        )
 
         assert picked == [(2000,)]
 
@@ -306,7 +326,7 @@ class TestItsButton:
         asked = []
         overlay.bookmark_list_toggle_clicked.connect(lambda: asked.append(True))
 
-        QTest.mouseClick(overlay.bookmark_list_button, Qt.LeftButton)
+        QTest.mouseClick(overlay.bookmark_list_button, Qt.MouseButton.LeftButton)
 
         assert asked == [True]
 
@@ -330,11 +350,11 @@ class TestDeletingOne:
         QApplication.sendEvent(
             shown,
             QMouseEvent(
-                QEvent.MouseMove,
+                QEvent.Type.MouseMove,
                 QPointF(_row_point(shown, 1)),
-                Qt.NoButton,
-                Qt.NoButton,
-                Qt.NoModifier,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
             ),
         )
 
@@ -347,7 +367,12 @@ class TestDeletingOne:
         shown.bookmark_remove_clicked.connect(deleted.append)
         shown.bookmark_clicked.connect(gone_to.append)
 
-        QTest.mouseClick(shown, Qt.LeftButton, Qt.NoModifier, _delete_point(shown, 1))
+        QTest.mouseClick(
+            shown,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            _delete_point(shown, 1),
+        )
 
         assert (deleted, gone_to) == ([30000], [])
 
@@ -356,7 +381,12 @@ class TestDeletingOne:
         shown.bookmark_remove_clicked.connect(deleted.append)
         shown.bookmark_clicked.connect(gone_to.append)
 
-        QTest.mouseClick(shown, Qt.LeftButton, Qt.NoModifier, _row_point(shown, 1))
+        QTest.mouseClick(
+            shown,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            _row_point(shown, 1),
+        )
 
         assert (deleted, gone_to) == ([], [(30000,)])
 
@@ -364,7 +394,12 @@ class TestDeletingOne:
         deleted = []
         overlay.bookmark_remove_clicked.connect(deleted.append)
 
-        QTest.mouseClick(shown, Qt.LeftButton, Qt.NoModifier, _delete_point(shown, 0))
+        QTest.mouseClick(
+            shown,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            _delete_point(shown, 0),
+        )
 
         assert deleted == [10000]
 
@@ -392,15 +427,15 @@ def test_each_name_shown_whole_where_there_is_room(overlay):
     assert name_width > longest
 
 
-def _double_click(widget, point, button=Qt.LeftButton):
+def _double_click(widget, point, button=Qt.MouseButton.LeftButton):
     QApplication.sendEvent(
         widget,
         QMouseEvent(
-            QEvent.MouseButtonDblClick,
+            QEvent.Type.MouseButtonDblClick,
             QPointF(point),
             button,
             button,
-            Qt.NoModifier,
+            Qt.KeyboardModifier.NoModifier,
         ),
     )
 
@@ -432,7 +467,7 @@ class TestRenamingInPlace:
         asked = []
         shown.bookmark_rename_requested.connect(lambda *args: asked.append(args))
 
-        _double_click(shown, _row_point(shown, 0), Qt.RightButton)
+        _double_click(shown, _row_point(shown, 0), Qt.MouseButton.RightButton)
 
         assert asked == []
 

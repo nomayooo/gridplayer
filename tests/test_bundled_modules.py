@@ -1,13 +1,14 @@
 """What the app imports as it loads, the Windows and macOS builds have:
 none of the modules their PyInstaller specs leave out is imported at the
 top of a module, which would stop the built app from starting at all
-("No module named 'PyQt5.QtNetwork'"), while it runs from source.
+("No module named 'PyQt6.QtNetwork'"), while it runs from source.
 
 A module for one platform alone (``*_linux.py``) is left to that one, and
 an import inside a function is made only when it is reached.
 """
 
 import ast
+import importlib.util
 import re
 from pathlib import Path
 
@@ -19,10 +20,24 @@ PLATFORM_ONLY = re.compile(r"_(linux|macos|mac|windows|win)\.py$")
 
 
 def _excluded(spec: Path) -> set[str]:
+    """The spec's excludes: every PyQt6 module but those it names as used,
+    and the others it lists."""
+
     text = spec.read_text(encoding="utf-8")
+    used = re.search(r"^PYQT_USED = \{(.*?)\}", text, re.MULTILINE)
     block = re.search(r"^excludes = \[(.*?)^\]", text, re.MULTILINE | re.DOTALL)
+    assert used is not None, f"no PYQT_USED in {spec.name}"
     assert block is not None, f"no excludes list in {spec.name}"
-    return set(re.findall(r'"([\w.]+)"', block.group(1)))
+
+    kept = set(re.findall(r'"(\w+)"', used.group(1)))
+    pyqt = Path(importlib.util.find_spec("PyQt6").origin).parent
+    qt_modules = {
+        path.name.split(".")[0] for path in pyqt.iterdir() if path.name.startswith("Qt")
+    }
+    # the others, listed after the PyQt6 modules worked out
+    others = text[block.end() :].split("\n", 1)[0]
+    listed = set(re.findall(r'"([\w.]+)"', others))
+    return {f"PyQt6.{name}" for name in qt_modules - kept} | listed
 
 
 def _top_level_imports(path: Path) -> list[tuple[int, str]]:

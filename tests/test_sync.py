@@ -9,8 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6 import sip
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.grid_state import GridState
 from gridplayer.models.video import Video
@@ -61,7 +62,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -775,7 +778,9 @@ def grid(tmp_path):
         block.cleanup()
         block.url_resolver.cleanup()
 
-    parent.deleteLater()
+    # at once: with no event loop running, deleteLater() would leave the cells'
+    # timers going into later tests
+    sip.delete(parent)
 
 
 class TestInThePlayer:

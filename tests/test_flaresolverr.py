@@ -12,8 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QBuffer, QIODevice
-from PyQt5.QtGui import QColor, QImage
+from PyQt6.QtCore import QBuffer, QIODevice
+from PyQt6.QtGui import QColor, QImage
 
 from gridplayer.models.cover_sources import CoverSource
 from gridplayer.utils import covers, flaresolverr
@@ -28,10 +28,10 @@ CHALLENGE = (
 
 
 def _png() -> bytes:
-    image = QImage(8, 8, QImage.Format_RGB32)
+    image = QImage(8, 8, QImage.Format.Format_RGB32)
     image.fill(QColor("red"))
     buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "PNG")
     return bytes(buffer.data())
 
@@ -299,7 +299,7 @@ class TestStartedAndStopped:
         assert not (data_dir / flaresolverr.STARTED_FILE).exists()
 
     def test_left_running_while_another_is_open(self, started, data_dir):
-        from PyQt5.QtCore import QLockFile
+        from PyQt6.QtCore import QLockFile
 
         endpoint, pid = started
         # another GridPlayer, alive

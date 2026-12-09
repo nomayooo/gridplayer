@@ -4,8 +4,8 @@ shows the favourites, each playlist a folder of its videos, read only."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QAbstractItemView, QDialogButtonBox
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QAbstractItemView, QDialogButtonBox
 
 from gridplayer.dialogs.favourites import ManageFavouritesDialog
 from gridplayer.models.favourites import FavouriteFolder, Favourites
@@ -216,25 +216,27 @@ class TestTheReadOnlyWindow:
         dialog = _read_only()
         box = dialog.findChild(QDialogButtonBox)
 
-        assert box.button(QDialogButtonBox.Close) is not None
-        assert box.button(QDialogButtonBox.Ok) is None
+        assert box.button(QDialogButtonBox.StandardButton.Close) is not None
+        assert box.button(QDialogButtonBox.StandardButton.Ok) is None
 
     def test_nothing_renamed_or_dragged(self):
         dialog = _read_only()
 
         for item in (_tree_item(dialog, 0), _tree_item(dialog, 1)):
-            assert not item.flags() & Qt.ItemIsEditable
-            assert not item.flags() & Qt.ItemIsDragEnabled
-            assert not item.flags() & Qt.ItemIsDropEnabled
-        assert dialog.tree.editTriggers() == QAbstractItemView.NoEditTriggers
-        assert dialog.tree.dragDropMode() == QAbstractItemView.NoDragDrop
+            assert not item.flags() & Qt.ItemFlag.ItemIsEditable
+            assert not item.flags() & Qt.ItemFlag.ItemIsDragEnabled
+            assert not item.flags() & Qt.ItemFlag.ItemIsDropEnabled
+        assert (
+            dialog.tree.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        assert dialog.tree.dragDropMode() == QAbstractItemView.DragDropMode.NoDragDrop
 
     def test_not_dragged_in_its_own_order_either(self):
         dialog = _read_only()
 
         dialog.sort_by(FavouritesSort.OWN)
 
-        assert dialog.tree.dragDropMode() == QAbstractItemView.NoDragDrop
+        assert dialog.tree.dragDropMode() == QAbstractItemView.DragDropMode.NoDragDrop
 
     def test_nothing_removed_made_or_moved(self, monkeypatch):
         dialog = _read_only()
@@ -265,4 +267,4 @@ class TestTheReadOnlyWindow:
         dialog = ManageFavouritesDialog(_favourites())
 
         assert not dialog.remove_button.isHidden()
-        assert _tree_item(dialog, 0).flags() & Qt.ItemIsEditable
+        assert _tree_item(dialog, 0).flags() & Qt.ItemFlag.ItemIsEditable

@@ -1,5 +1,5 @@
-from PyQt5.QtCore import Qt, QTime
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import Qt, QTime
+from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from gridplayer.params.static import MAX_FIXED_SIZE
 from gridplayer.utils.qt import translate
 
 # a language list is short, but a one-word-wide box invites a one-word answer
@@ -28,13 +29,15 @@ class QCustomSpinboxInput(QDialog):
         self.spinbox.setRange(0, 1000)
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
 
         main_layout = QVBoxLayout(self)
-        main_layout.setSizeConstraint(QLayout.SetMinAndMaxSize)
+        main_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         main_layout.addWidget(self.spinbox)
         main_layout.addWidget(self.buttons)
 
@@ -79,13 +82,15 @@ class QCustomTextInput(QDialog):
         self.line_edit.setMinimumWidth(TEXT_INPUT_MIN_WIDTH)
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
 
         main_layout = QVBoxLayout(self)
-        main_layout.setSizeConstraint(QLayout.SetMinAndMaxSize)
+        main_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         main_layout.addWidget(self.line_edit)
         main_layout.addWidget(self.buttons)
 
@@ -104,6 +109,27 @@ class QCustomTextInput(QDialog):
 
         return initial_value
 
+    @classmethod
+    def get_name(cls, parent, title, initial_value="") -> str | None:
+        """A name typed in, without the spaces round it; None for Cancel.
+        OK is grayed out while there is no name."""
+
+        dialog = cls(parent=parent)
+        dialog.setWindowTitle(title)
+        dialog.line_edit.setText(initial_value)
+        dialog.line_edit.selectAll()
+
+        ok = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok.setEnabled(bool(initial_value.strip()))
+        dialog.line_edit.textChanged.connect(
+            lambda text: ok.setEnabled(bool(text.strip()))
+        )
+
+        if dialog.exec():
+            return dialog.line_edit.text().strip()
+
+        return None
+
 
 class QFixedGridSizeDialog(QDialog):
     def __init__(self, **kwargs):
@@ -114,15 +140,17 @@ class QFixedGridSizeDialog(QDialog):
         )
 
         self.rows = QSpinBox(self)
-        self.rows.setRange(1, 100)
+        self.rows.setRange(1, MAX_FIXED_SIZE)
         self.cols = QSpinBox(self)
-        self.cols.setRange(1, 100)
+        self.cols.setRange(1, MAX_FIXED_SIZE)
         self.preallocate = QCheckBox(
             translate("Grid Size", "Show all cells even when empty"), self
         )
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
@@ -133,7 +161,7 @@ class QFixedGridSizeDialog(QDialog):
         form.addRow(self.preallocate)
 
         main_layout = QVBoxLayout(self)
-        main_layout.setSizeConstraint(QLayout.SetMinAndMaxSize)
+        main_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         main_layout.addLayout(form)
         main_layout.addWidget(self.buttons)
 
@@ -171,13 +199,15 @@ class QCustomSpinboxTimeInput(QDialog):
         self.timebox.setDisplayFormat("hh:mm:ss.zzz")
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
 
         main_layout = QVBoxLayout(self)
-        main_layout.setSizeConstraint(QLayout.SetMinAndMaxSize)
+        main_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         main_layout.addWidget(self.timebox)
         main_layout.addWidget(self.buttons)
 

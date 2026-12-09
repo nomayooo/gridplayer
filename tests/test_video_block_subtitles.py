@@ -3,8 +3,8 @@
 import logging
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.subtitle_selection import (
     SubtitleDisabled,
@@ -12,12 +12,19 @@ from gridplayer.models.subtitle_selection import (
     SubtitleLanguage,
     SubtitleTrackId,
 )
+from gridplayer.models.subtitle_style import SubtitleStyle
 from gridplayer.models.video import Video
+from gridplayer.mpv_player import abilities
 from gridplayer.params.static import VideoInitialState
+from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
+from gridplayer.utils.media_libs import MediaLib
 from gridplayer.vlc_player.static import DISABLED_TRACK, SubtitleTrack
+from gridplayer.widgets import video_block_subtitles as subtitles_module
 from gridplayer.widgets.video_block import VideoBlock
 from gridplayer.widgets.video_block_subtitles import SubtitleControl
+from gridplayer.widgets.video_frame_mpv import VideoFrameMpv
+from gridplayer.widgets.video_frame_vlc_base import VideoFrameVLC
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -30,7 +37,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -69,7 +78,7 @@ class _Driver:
     def set_subtitle_track(self, track_id):
         self.tracks_set.append(track_id)
 
-    def set_time(self, seek_ms):
+    def set_time(self, seek_ms, aim=None):
         self.times_set.append(seek_ms)
 
 
@@ -77,6 +86,7 @@ class _Block:
     """A block with its real subtitles part, and no player behind it."""
 
     is_local_file = VideoBlock.is_local_file
+    driver_class = VideoFrameVLC
 
     def __init__(
         self,
@@ -157,14 +167,18 @@ class TestRememberingWhichSubtitleWasPicked:
 
         block.subtitles.set_track(1)
 
-        assert block.video_params.subtitle_selection == SubtitleTrackId(id=1)
+        assert block.video_params.subtitle_selection == SubtitleTrackId(
+            id=1, position=1
+        )
 
     def test_a_track_with_no_language_is_remembered_by_number(self, tmp_path):
         block = _block(tmp_path, tracks={0: _track(None), 1: _track(None)})
 
         block.subtitles.set_track(1)
 
-        assert block.video_params.subtitle_selection == SubtitleTrackId(id=1)
+        assert block.video_params.subtitle_selection == SubtitleTrackId(
+            id=1, position=1
+        )
 
     def test_a_track_out_of_a_file_is_remembered_by_the_file(self, tmp_path):
         block = _block(tmp_path)
@@ -361,6 +375,14 @@ class TestPuttingTheSettingsIntoEffect:
 
         assert block.video_driver.times_set == [4200]
 
+    def test_a_driver_that_shows_it_at_once_isnt_made_to_seek(self, tmp_path):
+        block = _block(tmp_path)
+        block.driver_class = VideoFrameMpv
+
+        block.subtitles.set_track(0)
+
+        assert block.video_driver.times_set == []
+
     def test_a_live_stream_has_nothing_to_seek_in(self, tmp_path):
         block = _block(tmp_path)
         block.is_live = True
@@ -368,3 +390,105 @@ class TestPuttingTheSettingsIntoEffect:
         block.subtitles.set_track(0)
 
         assert block.video_driver.times_set == []
+
+
+class TestFormatsThePlayerCantRead:
+    """MPVKit's libmpv, on macOS, reads few subtitle formats."""
+
+    @pytest.fixture(autouse=True)
+    def _small_mpv(self, monkeypatch):
+        monkeypatch.setattr(
+            abilities,
+            "_known",
+            abilities.Abilities(frozenset({"yadif"}), frozenset({"srt", "ass"})),
+        )
+
+    def _picking(self, monkeypatch, tmp_path, names, media_lib=MediaLib.MPV):
+        block = _block(tmp_path)
+        block.video_driver.media_lib = media_lib
+        block.parent = lambda: None
+
+        picked = [str(_file(tmp_path, name)) for name in names]
+        filters = []
+        told = []
+        monkeypatch.setattr(
+            subtitles_module.QFileDialog,
+            "getOpenFileNames",
+            lambda *args: filters.append(args[3]) or (picked, ""),
+        )
+        monkeypatch.setattr(
+            subtitles_module.QCustomMessageBox,
+            "warning",
+            lambda *args, **kwargs: told.append((args[2], kwargs["info"])),
+        )
+
+        block.subtitles.add_external_dialog()
+
+        return block, filters[0], told
+
+    def test_the_dialog_lists_only_what_it_reads(self, monkeypatch, tmp_path):
+        _, files_filter, _ = self._picking(monkeypatch, tmp_path, [])
+
+        listed = files_filter.split("(")[1].split(")")[0].split()
+        # and those no one demuxer reads, which are left to try
+        assert {"*.ass", "*.srt", "*.ssa"} <= set(listed)
+        assert "*.idx" not in listed
+        assert "*.smi" not in listed
+
+    def test_one_picked_anyway_is_told_of_and_left_out(self, monkeypatch, tmp_path):
+        block, _, told = self._picking(
+            monkeypatch, tmp_path, ["Movie.srt", "Movie.idx"]
+        )
+
+        assert [path.name for path in block.video_params.external_subtitles] == [
+            "Movie.srt"
+        ]
+        assert len(told) == 1
+        assert "Movie.idx" in told[0][1]
+
+    def test_vlc_reads_them_all(self, monkeypatch, tmp_path):
+        block, files_filter, told = self._picking(
+            monkeypatch, tmp_path, ["Movie.idx"], media_lib=MediaLib.VLC
+        )
+
+        assert "*.idx" in files_filter
+        assert not told
+        assert [path.name for path in block.video_params.external_subtitles] == [
+            "Movie.idx"
+        ]
+
+
+class TestStyle:
+    """The video's style, kept in its fields and sent to its player."""
+
+    def test_sent_to_the_player_as_it_changes(self, tmp_path):
+        block = _block(tmp_path)
+        block.video_driver.styles = []
+        block.video_driver.set_subtitle_style = block.video_driver.styles.append
+        style = SubtitleStyle(bold=True, shadow_color="#112233")
+
+        block.subtitles.set_style(style)
+        block.subtitles.set_style(style.model_copy())
+
+        assert block.video_driver.styles == [style]
+        assert block.video_params.subtitle_bold is True
+        assert block.video_params.subtitle_shadow_color == "#112233"
+
+    def test_a_new_video_s_as_new_videos_has_it(self, tmp_path):
+        PlaylistSettings().set("video_defaults/subtitle_size", 150)
+        try:
+            block = _block(tmp_path)
+        finally:
+            PlaylistSettings().clear()
+
+        assert block.subtitles.style.size == 150
+
+    def test_kept_on_one_not_playing_for_its_load(self, tmp_path):
+        block = _block(tmp_path, is_initialized=False)
+        block.video_driver.styles = []
+        block.video_driver.set_subtitle_style = block.video_driver.styles.append
+
+        block.subtitles.set_style(SubtitleStyle(bold=True))
+
+        assert block.video_driver.styles == []
+        assert block.subtitles.style == SubtitleStyle(bold=True)

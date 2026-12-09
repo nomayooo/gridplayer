@@ -15,7 +15,7 @@ failing.
 import dataclasses
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 
 from gridplayer.utils.qt import translate
@@ -78,7 +78,7 @@ def report_text(title: str, rows) -> str:
     never ran, so an abandoned run reports as much as it got through.
     """
 
-    ran_at = datetime.now(tz=timezone.utc).astimezone()
+    ran_at = datetime.now(tz=UTC).astimezone()
 
     lines = [f"{title} - {ran_at.strftime('%Y-%m-%d %H:%M')}", ""]
 
@@ -115,5 +115,6 @@ def _summary_of(check_result) -> str:
     return (
         check_result.summary
         if check_result is not None
+        #: a check's state in the checkup list: not run yet
         else translate("Checkup", "Not run")
     )

@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
-from PyQt5.QtCore import (
+from PyQt6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
     QEvent,
@@ -12,8 +12,8 @@ from PyQt5.QtCore import (
     QVariantAnimation,
     pyqtSignal,
 )
-from PyQt5.QtGui import QIcon, QPainter
-from PyQt5.QtWidgets import (
+from PyQt6.QtGui import QIcon, QPainter
+from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QHBoxLayout,
@@ -33,6 +33,7 @@ from gridplayer.models.settings_draft import (
     SetValue,
 )
 from gridplayer.params.settings_fields.kinds import (
+    AnyOf,
     Indented,
     Note,
     Row,
@@ -45,7 +46,12 @@ from gridplayer.params.settings_fields.registry import FIELDS
 from gridplayer.params.theme import set_secondary
 from gridplayer.utils.qt import bold, translate
 from gridplayer.utils.text_search import Query, plain_text
-from gridplayer.widgets.settings_controls import fit_fields, paint_card, theme_color
+from gridplayer.widgets.settings_controls import (
+    FittedFields,
+    fit_fields,
+    paint_card,
+    theme_color,
+)
 from gridplayer.widgets.settings_editors import Editor, make_editor
 
 RESET_ICON_PX = 14
@@ -87,16 +93,18 @@ def _scroll_by(bar: QScrollBar, step: int):
     animation.setStartValue(bar.value())
     animation.setEndValue(min(bar.value() + step, bar.maximum()))
     animation.setDuration(SCROLL_MS)
-    animation.setEasingCurve(QEasingCurve.OutCubic)
+    animation.setEasingCurve(QEasingCurve.Type.OutCubic)
     animation.valueChanged.connect(bar.setValue)
-    animation.start(QAbstractAnimation.DeleteWhenStopped)
+    animation.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
 
 def _put_away(widget: QWidget) -> bool:
     """Hidden on purpose, rather than not shown yet: one just put in a
     layout is shown only once the event loop comes round to it."""
 
-    return widget.isHidden() and widget.testAttribute(Qt.WA_WState_ExplicitShowHide)
+    return widget.isHidden() and widget.testAttribute(
+        Qt.WidgetAttribute.WA_WState_ExplicitShowHide
+    )
 
 
 class _Shown(QWidget):
@@ -112,7 +120,7 @@ class _Shown(QWidget):
         widget.installEventFilter(self)
 
     def eventFilter(self, obj, event):
-        if event.type() in {QEvent.ShowToParent, QEvent.HideToParent}:
+        if event.type() in {QEvent.Type.ShowToParent, QEvent.Type.HideToParent}:
             self.follow()
         return super().eventFilter(obj, event)
 
@@ -230,13 +238,13 @@ class _FormRow(QWidget):
             return
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(theme_color(self, "text"))
         painter.drawRoundedRect(self.mark_bar(), MARK_WIDTH / 2, MARK_WIDTH / 2)
 
 
-class _Card(_Shown):
+class _Card(FittedFields, _Shown):
     """The rows of a section on the base colour, with a line between them
     and none above a sub-option."""
 
@@ -255,15 +263,10 @@ class _Card(_Shown):
         self.watch(row)
         fit_fields(self)
 
-    def changeEvent(self, event):
-        if event.type() == QEvent.PaletteChange:
-            fit_fields(self)
-        super().changeEvent(event)
-
     def paintEvent(self, event):
         painter = paint_card(self)
 
-        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         painter.setPen(theme_color(self, "window"))
         shown = [row for row in self._rows if not _put_away(row)]
         for row in shown[1:]:
@@ -384,6 +387,8 @@ class SettingsForm(QWidget):
         # out of reach on this system, for good
         self._unavailable: set[str] = set()
         self._hidden: set[str] = set()
+        # greyed out for now, by what another page has
+        self._held_off: set[str] = set()
         # the fields another one can force, and the own value of those it
         # does now
         self._forceable: list[str] = []
@@ -450,6 +455,9 @@ class SettingsForm(QWidget):
                 self._add_items(item.items, joined=True)
             elif isinstance(item, Row):
                 self._place(self._add_row(item.items, joined))
+            elif isinstance(item, Slot) and item.under_card:
+                self._card = None
+                self._in_section().add(self._slots[item.name]())
             elif isinstance(item, Note):
                 # under the card, which goes on after it as a new one
                 self._card = None
@@ -513,11 +521,16 @@ class SettingsForm(QWidget):
         # a field's reset button, held back past the slots right after it:
         # a button there (a help, say) goes with the field, inside its reset
         held_reset = None
+        # slots for between the next field's label and the field
+        held_before = []
         is_labelled = False
         for entry in entries:
             if isinstance(entry, Slot):
                 widget = self._slots[entry.name]()
                 searched.slots.append(widget)
+                if entry.before_field:
+                    held_before.append(widget)
+                    continue
                 if entry.label is not None:
                     lay.addWidget(QLabel(entry.label), 1)
                     searched.names.append(entry.label)
@@ -528,7 +541,10 @@ class SettingsForm(QWidget):
 
             self._add_reset(lay, held_reset)
 
-            editor = self._add_editor(entry, row, is_first=not editors)
+            editor = self._add_editor(
+                entry, row, is_first=not editors, before=held_before
+            )
+            held_before = []
             self._rows[editor.spec.settings_key] = row
             row.keys.append(editor.spec.settings_key)
             editors.append(editor)
@@ -555,7 +571,7 @@ class SettingsForm(QWidget):
 
         return row
 
-    def _add_editor(self, entry, row, is_first) -> Editor:
+    def _add_editor(self, entry, row, is_first, before=()) -> Editor:
         spec = entry if isinstance(entry, SettingField) else FIELDS[entry]
         key = spec.settings_key
 
@@ -577,11 +593,33 @@ class SettingsForm(QWidget):
                 # right; one that grows takes the room itself
                 lay.addWidget(editor.label, 0 if editor.grows else 1)
 
+        for widget in before:
+            lay.addWidget(widget)
+
         for widget in editor.parts():
             lay.addWidget(widget, 1 if editor.fills or editor.grows else 0)
 
         if self._reset_to is not None and not editor.fills:
             self._reset_button(key)
+
+        lines = []
+        for label, widget in editor.lines_below():
+            # a widget, so the editor can leave the whole line out, reset's room
+            # and all
+            holder = QWidget()
+            line = QHBoxLayout(holder)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(row.line.spacing())
+            line.addWidget(label, 1)
+            line.addWidget(widget)
+            if self._reset_to is not None:
+                # no reset of its own, but its room, to end where the field does
+                self._add_reset(line, self._make_reset())
+            row.layout().addWidget(holder)
+            lines.append(holder)
+
+        if lines:
+            editor.lines_made(lines)
 
         self._check_available(spec, row)
 
@@ -591,6 +629,7 @@ class SettingsForm(QWidget):
     def _note_searched(searched: _Searched, editor: Editor):
         if editor.spec.label:
             searched.names.append(editor.spec.label)
+        searched.names.extend(label.text() for label, _ in editor.lines_below())
         if editor.tooltip:
             searched.tooltips.append(plain_text(editor.tooltip))
         if editor.fills:
@@ -607,7 +646,7 @@ class SettingsForm(QWidget):
     @staticmethod
     def _add_reset(lay, reset):
         if reset is not None:
-            lay.addWidget(reset, alignment=Qt.AlignVCenter)
+            lay.addWidget(reset, alignment=Qt.AlignmentFlag.AlignVCenter)
 
     def _reset_button(self, key):
         reset = self._make_reset()
@@ -623,7 +662,7 @@ class SettingsForm(QWidget):
         reset.setIconSize(QSize(RESET_ICON_PX, RESET_ICON_PX))
         reset.setAutoRaise(True)
         reset.setToolTip(translate("SettingsDialog", "Reset"))
-        reset.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        reset.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
         # taking up its room while hidden, so nothing moves when it shows
         policy = reset.sizePolicy()
@@ -722,7 +761,9 @@ class SettingsForm(QWidget):
 
         # brought by a row the search shows, as it would be without the search
         return is_met and any(
-            self._rows.get(rule.key) in self._search_shown for rule in rules
+            self._rows.get(one.key) in self._search_shown
+            for rule in rules
+            for one in rule.rules
         )
 
     def _point_out(self, rows):
@@ -759,7 +800,7 @@ class SettingsForm(QWidget):
         self._settle()
 
         self._into_view(self._rows[key])
-        self._editors[key].widget.setFocus(Qt.OtherFocusReason)
+        self._editors[key].widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _into_view(self, widget: QWidget):
         scroll = self._scroll_area()
@@ -778,7 +819,7 @@ class SettingsForm(QWidget):
         squeezed for a moment.
         """
 
-        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
 
     def _out_of_reach(self, key) -> bool:
         return key in self._unavailable
@@ -824,6 +865,9 @@ class SettingsForm(QWidget):
         if self._out_of_reach(key) or self._is_forced(key, is_on):
             return False
 
+        if key in self._held_off:
+            return False
+
         spec = self._editors[key].spec
         for rule in (spec.shown_when, spec.enabled_when):
             if rule is not None and not self._is_met(rule, is_on):
@@ -831,7 +875,10 @@ class SettingsForm(QWidget):
 
         return True
 
-    def _is_met(self, rule: When, is_on) -> bool:
+    def _is_met(self, rule: When | AnyOf, is_on) -> bool:
+        return any(self._is_one_met(one, is_on) for one in rule.rules)
+
+    def _is_one_met(self, rule: When, is_on) -> bool:
         driver = self._editors.get(rule.key)
 
         # a form leaves a field alone when what it names isn't there
@@ -883,6 +930,15 @@ class SettingsForm(QWidget):
         self._editors[key].set_value(self._shown(key, value))
 
     # for the dialogs
+
+    def hold_off(self, key: str, is_off: bool):
+        """Greyed out or not by what a rule can't see, being on another page."""
+
+        if is_off == (key in self._held_off):
+            return
+
+        self._held_off.symmetric_difference_update({key})
+        self._sync((key,))
 
     def keys(self) -> list[str]:
         return list(self._editors)
@@ -986,6 +1042,8 @@ class SettingsForm(QWidget):
             row.set_hint(
                 None
                 if option is None
+                #: under a setting the Settings search found by one of its choices;
+                #: OPTION is that choice
                 else translate("SettingsDialog", "Option: {OPTION}").format(
                     OPTION=option
                 )
@@ -1046,10 +1104,11 @@ class SettingsForm(QWidget):
         while keys:
             spec = self._editors[keys.pop()].spec
             for rule in (spec.shown_when, spec.enabled_when):
-                row = None if rule is None else self._rows.get(rule.key)
-                if row is not None and row not in belonged and row not in rows:
-                    belonged.add(row)
-                    keys.append(rule.key)
+                for one in () if rule is None else rule.rules:
+                    row = self._rows.get(one.key)
+                    if row is not None and row not in belonged and row not in rows:
+                        belonged.add(row)
+                        keys.append(one.key)
         return belonged
 
     def _mark(self, query: Query, searched: _Searched):
@@ -1067,7 +1126,7 @@ class SettingsForm(QWidget):
 
             self._marked_labels.append((label, text, label.textFormat()))
             color = theme_color(label, "highlight").name()
-            label.setTextFormat(Qt.RichText)
+            label.setTextFormat(Qt.TextFormat.RichText)
             label.setText(
                 query.marked(
                     text,
@@ -1161,7 +1220,7 @@ class SettingsForm(QWidget):
 
         # the label as wide as its words, and the room it took after the mark
         lay.setStretch(at, 0)
-        lay.insertWidget(at + 1, mark, 0, Qt.AlignVCenter)
+        lay.insertWidget(at + 1, mark, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.insertStretch(at + 2, 1)
 
     def text_of(self, key: str, value) -> str | None:

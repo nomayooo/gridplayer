@@ -9,10 +9,11 @@ plays within what was loaded is here.
 
 from pathlib import Path
 
-from PyQt5.QtWidgets import QFileDialog
+from PyQt6.QtWidgets import QFileDialog
 
 from gridplayer.dialogs.audio_delay import SetAudioDelayDialog, audio_delay_txt
 from gridplayer.dialogs.input_dialog import QCustomTextInput
+from gridplayer.models.audio_effects import AudioEffects, Levelling
 from gridplayer.models.audio_selection import (
     AudioDefault,
     AudioDisabled,
@@ -42,6 +43,9 @@ from gridplayer.widgets.video_block_guards import (
     only_initialized,
     only_local_file,
 )
+
+# a volume key's step, 1.0 for 100%
+VOLUME_KEY_STEP = 0.05
 
 
 def _file_names(file_paths) -> str:
@@ -138,7 +142,7 @@ class AudioControl(VideoBlockPart):
         if language is not None:
             return AudioLanguage(tag=language)
 
-        return AudioTrackId(id=track_id)
+        return AudioTrackId.of(track_id, self.tracks)
 
     def set_device(self, device) -> None:
         """Send this video's sound another way out of the machine.
@@ -151,12 +155,21 @@ class AudioControl(VideoBlockPart):
 
         self._block._log.debug(f"Set audio device {device}")
 
+        was_picked = self._block.video_params.audio_device is not None
+
         self._block.video_params.audio_device = device
 
         # a video part way through a load is told when it gets there, by
         # whatever opens it; see PlayerBase._apply_wanted_audio_device
-        if self._block.is_video_initialized:
-            self._block.video_driver.set_audio_device(device)
+        if not self._block.is_video_initialized:
+            return
+
+        driver = self._block.video_driver
+
+        driver.set_audio_device(device)
+
+        if device is None and was_picked and driver.must_reload_for_system_device:
+            self._block.reload()
 
     def restore_selection(self, selection) -> None:
         """Put a remembered choice of sound back in force, as a snapshot does."""
@@ -296,6 +309,7 @@ class AudioControl(VideoBlockPart):
                 "Header",
             ),
             initial_value=self._block.video_params.audio_languages,
+            #: example of what to type: language codes, keep them as they are
             placeholder=translate("Dialog - Set preferred audio languages", "en, ja"),
         )
 
@@ -452,11 +466,12 @@ class AudioControl(VideoBlockPart):
         return None if wanted is None else wanted.as_uri()
 
     @only_local_file
-    def add_external_dialog(self) -> None:
-        """Pick audio files to play this video with."""
+    def add_external_dialog(self, parent=None) -> None:
+        """Pick audio files to play this video with, in a dialog over the
+        parent: the player's window, else."""
 
         file_names, _ = QFileDialog.getOpenFileNames(
-            self._block.parent(),
+            parent or self._block.parent(),
             translate("Dialog - Add external audio", "Add External Audio", "Header"),
             str(self._block.video_params.uri.parent),
             _files_filter(),
@@ -549,6 +564,9 @@ class AudioControl(VideoBlockPart):
         them, and being told beats a track that sits there silently.
         """
 
+        if not self._block.driver_class.is_picky_about_audio_files:
+            return
+
         unplayable = unplayable_as_audio_slave(file_paths)
         silenced = silenced_by_seeking(file_paths)
 
@@ -556,6 +574,7 @@ class AudioControl(VideoBlockPart):
 
         if unplayable:
             warnings.append(
+                #: FILES is the names of audio files
                 translate(
                     "Warning",
                     "VLC cannot play {FILES} alongside a video.",
@@ -564,6 +583,7 @@ class AudioControl(VideoBlockPart):
 
         if silenced:
             warnings.append(
+                #: FILES is the names of audio files
                 translate(
                     "Warning",
                     "{FILES} will fall silent once the video is seeked.",
@@ -685,34 +705,48 @@ class AudioControl(VideoBlockPart):
         self._block.is_muted_change.emit(self._block.video_params.is_muted)
 
     @only_initialized
-    def set_volume(self, percent):
-        self._block.video_params.volume = round(percent, 2)
+    def set_volume(self, volume: float):
+        """1.0 for 100%; past the video's maximum kept, played at it."""
 
-        self._block.video_driver.audio_set_volume(self._block.video_params.volume)
+        self._block.video_params.volume = round(volume, 2)
 
-        self._block.volume_change.emit(percent)
+        self._send_volume()
+
+    def set_volume_max(self, percent: int):
+        """How loud it may be set: one of VOLUME_MAXIMUMS. For a video not
+        loaded too, which plays it once it is."""
+
+        self._block.video_params.volume_max = percent
+
+        if self._block.is_video_initialized:
+            self._send_volume()
+
+    def _send_volume(self):
+        params = self._block.video_params
+
+        self._block.video_driver.audio_set_volume(params.played_volume)
+
+        self._block.volume_change.emit(params.played_volume, params.volume_limit)
 
     @only_initialized
     def volume_increase(self):
-        self.set_muted(False)
-
-        self._block.video_params.volume += 0.05
-        self._block.video_params.volume = min(
-            round(self._block.video_params.volume, 2), 1.0
-        )
-
-        self.set_volume(self._block.video_params.volume)
+        self._step_volume(VOLUME_KEY_STEP)
 
     @only_initialized
     def volume_decrease(self):
+        self._step_volume(-VOLUME_KEY_STEP)
+
+    def _step_volume(self, step: float):
+        """From the volume as it plays, up to its maximum at most."""
+
         self.set_muted(False)
 
-        self._block.video_params.volume -= 0.05
-        self._block.video_params.volume = max(
-            round(self._block.video_params.volume, 2), 0
-        )
+        params = self._block.video_params
+        volume = min(max(round(params.played_volume + step, 2), 0), params.volume_limit)
 
-        self.set_volume(self._block.video_params.volume)
+        # up at its maximum: one held there keeps its own
+        if volume != params.played_volume:
+            self.set_volume(volume)
 
     @only_initialized
     def set_channel_mode(self, mode):
@@ -721,6 +755,43 @@ class AudioControl(VideoBlockPart):
 
         self._block.video_params.audio_channel_mode = mode
         self._block.video_driver.set_audio_channel_mode(mode)
+
+    def set_effects(self, effects: AudioEffects) -> None:
+        """Its volume evened out, night mode and the equalizer. Kept on a
+        video not playing, for its load to set."""
+
+        if effects == self._block.video_params.audio_effects:
+            return
+
+        self._block.video_params.audio_effects = effects
+
+        self.send_effects()
+
+    def set_levelling(self, levelling: Levelling) -> None:
+        self._set_effect("levelling", levelling)
+
+    def set_night_mode(self, is_on: bool) -> None:
+        self._set_effect("is_night_mode", is_on)
+
+    def toggle_night_mode(self) -> None:
+        self.set_night_mode(not self._block.video_params.audio_effects.is_night_mode)
+
+    def set_eq_preset(self, preset: str) -> None:
+        self._set_effect("eq_preset", preset)
+
+    def _set_effect(self, name: str, value) -> None:
+        self.set_effects(
+            self._block.video_params.audio_effects.with_setting(name, value)
+        )
+
+    def send_effects(self) -> None:
+        """Its effects to its player, one playing: the player leaves alone
+        what it has already."""
+
+        if self._block.is_video_initialized:
+            self._block.video_driver.set_audio_effects(
+                self._block.video_params.audio_effects
+            )
 
     @only_initialized
     def set_delay(self, delay_ms, is_silent=False):
@@ -756,7 +827,7 @@ class AudioControl(VideoBlockPart):
             self._block, parent=self._block.parent()
         )
 
-        dialog.exec_()
+        dialog.exec()
 
     @only_initialized
     def get_delay(self):

@@ -10,20 +10,27 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtCore import QObject, QSettings, pyqtSignal
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import QObject, QSettings, pyqtSignal
+from PyQt6.QtWidgets import QWidget
 
 from gridplayer.models.chapter import Chapter
 from gridplayer.models.seek_mark import SeekMark, SeekMarkKind
 from gridplayer.models.stream import Stream, Streams
 from gridplayer.models.video import Video
-from gridplayer.params.static import VideoEndAction, VideoInitialState
+from gridplayer.params.static import (
+    SeekAim,
+    SeekSyncMode,
+    VideoEndAction,
+    VideoInitialState,
+)
 from gridplayer.player.managers.active_block import ActiveBlockManager
 from gridplayer.player.managers.lists import MediaListsRegistry
+from gridplayer.player.managers.video_blocks import VideoBlocksManager
 from gridplayer.settings import Settings
 from gridplayer.utils.url_resolve.static import ResolvedVideo
 from gridplayer.widgets import video_block as video_block_module
 from gridplayer.widgets.video_block import VideoBlock
+from gridplayer.widgets.video_block_bookmarker import Bookmarker
 from gridplayer.widgets.video_frame_dummy import VideoFrameDummy
 
 LENGTH = 60000
@@ -53,7 +60,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -118,9 +127,13 @@ class TestTheBar:
     def test_chapters_the_file_lists_late_are_marked_when_they_come(self, block):
         late = (Chapter(0, "A"), Chapter(30000, "B"))
 
+        media = block.video_driver.media
+
         block.video_driver._on_chapters_changed(late)
 
         assert block.chapters.all == late
+        # the tracks chosen go on this one, which the driver has too
+        assert block.video_driver.media is media
         assert [mark.label for mark in _marks(block)] == ["A", "B"]
 
     def test_stopping_takes_the_marks_away(self, block):
@@ -325,7 +338,9 @@ class TestJumpingOnAStream:
         _reported(block, LANDING_ON_A_STREAM_MS + 5)
         _reported(block, 25400)
 
-        assert [call.args for call in set_time.call_args_list] == [(25000,)]
+        assert [call.args for call in set_time.call_args_list] == [
+            (25000, SeekAim.EXACT)
+        ]
         assert block.time == 25400
 
 
@@ -435,6 +450,8 @@ def url_block(monkeypatch):
             resolving = pyqtSignal(str)
             reading = pyqtSignal(str)
             failed = pyqtSignal(object)
+            link_read = pyqtSignal(object)
+            unplayable = pyqtSignal()
 
             def resolve(self, url, headers=None):
                 self.url_resolved.emit(resolved)
@@ -514,3 +531,196 @@ class TestSiteChapters:
 
         assert block.is_video_initialized
         assert block.chapters.all == ()
+
+
+class TestWhatASeekIsFor:
+    """How exact it has to be, for a driver that has the choice."""
+
+    @pytest.fixture
+    def aims(self, block, mocker):
+        block._ctx.seek_sync_mode = SeekSyncMode.DISABLED
+        set_time = mocker.spy(block.video_driver, "set_time")
+
+        return lambda: [call.args[1] for call in set_time.call_args_list]
+
+    @pytest.mark.parametrize(
+        ("command", "args"),
+        [
+            ("seek_percent", (0.5,)),
+            ("seek_shift_percent", (5,)),
+            ("seek_step", ("short", 1)),
+            ("seek_random", ()),
+        ],
+    )
+    def test_the_bar_and_the_seek_keys_are_by_hand(self, block, aims, command, args):
+        block.manual_seek(command, *args)
+
+        assert aims() == [SeekAim.HAND]
+
+    def test_a_time_typed_in_is_a_mark(self, block, aims):
+        block.manual_seek("seek", 12000)
+
+        assert aims() == [SeekAim.MARK]
+
+    def test_a_chapter_is_a_mark(self, block, aims):
+        block.manual_seek("chapters.seek", 2)
+        # landed, or the next would wait for it
+        block.video_driver.time_changed.emit(block._seek_target + 100)
+        block.chapters.next()
+
+        assert aims() == [SeekAim.MARK, SeekAim.MARK]
+
+    def test_a_frame_step_is_exact(self, block, aims):
+        block.manual_seek("next_frame")
+
+        assert aims() == [SeekAim.EXACT]
+
+    def test_with_the_others_following_it_is_exact(self, block, aims):
+        block._ctx.seek_sync_mode = SeekSyncMode.PERCENT
+
+        block.manual_seek("seek_percent", 0.5)
+
+        assert aims() == [SeekAim.EXACT]
+
+    def test_a_bookmark_is_a_mark(self):
+        block = MagicMock()
+        block.bookmarks = [SimpleNamespace(time_ms=7000, name="Here")]
+        block.video_params.uri = "/films/movie.mkv"
+
+        Bookmarker(block)._seek(0)
+
+        block.seek.assert_called_once_with(7000, aim=SeekAim.MARK)
+
+
+class TestAStepByThePlayersOwnFrames:
+    """MPV's: it lands on the video's next frame or the one before, wherever that
+    is, and says once it has. The others follow it there, not to a guess."""
+
+    @pytest.fixture
+    def stepping(self, block, mocker):
+        mocker.patch.object(block.video_driver, "steps_own_frames", return_value=True)
+        set_time = mocker.spy(block.video_driver, "set_time")
+
+        sent = []
+        for name in ("sync_percent", "sync_time", "sync_stepped"):
+            getattr(block, name).connect(lambda *args, n=name: sent.append(n))
+
+        block.seek(5000)
+        set_time.reset_mock()
+
+        return SimpleNamespace(
+            aims=lambda: [call.args[1] for call in set_time.call_args_list],
+            sent=sent,
+        )
+
+    def _land(self, block, at_ms):
+        block.video_driver.time_changed.emit(at_ms)
+        block.video_driver.frame_stepped.emit()
+
+    def test_it_says_which_way(self, block, stepping):
+        block._ctx.seek_sync_mode = SeekSyncMode.DISABLED
+
+        block.manual_seek("next_frame")
+        block.manual_seek("previous_frame")
+
+        assert stepping.aims() == [SeekAim.NEXT_FRAME, SeekAim.PREVIOUS_FRAME]
+
+    def test_the_others_follow_once_it_lands(self, block, stepping):
+        block._ctx.seek_sync_mode = SeekSyncMode.TIMECODE
+
+        block.manual_seek("next_frame")
+        assert stepping.sent == []
+
+        self._land(block, 5200)
+        assert stepping.sent == ["sync_stepped"]
+
+        # and only that once
+        self._land(block, 5200)
+        assert stepping.sent == ["sync_stepped"]
+
+    def test_with_nothing_synced_nobody_follows(self, block, stepping):
+        block._ctx.seek_sync_mode = SeekSyncMode.DISABLED
+
+        block.manual_seek("next_frame")
+        self._land(block, 5200)
+
+        assert "sync_stepped" not in stepping.sent
+
+    def test_a_seek_made_before_it_lands_is_followed_instead(self, block, stepping):
+        block._ctx.seek_sync_mode = SeekSyncMode.TIMECODE
+
+        block.manual_seek("next_frame")
+        block.manual_seek("seek", 20000)
+        self._land(block, 20000)
+
+        assert stepping.sent == ["sync_percent", "sync_time"]
+
+    def test_one_overtaken_by_another_seek_is_followed_by_nobody(self, block, stepping):
+        """Another cell's synced seek reaches it before it lands: the step never
+        will, and a step of its own later, as Next frame [ALL] makes, isn't one
+        for the others to follow."""
+
+        block._ctx.seek_sync_mode = SeekSyncMode.TIMECODE
+
+        block.manual_seek("next_frame")
+        block.seek(20000)
+        block.next_frame()
+        self._land(block, 20040)
+
+        assert stepping.sent == []
+
+    def test_where_it_lands_is_where_it_is(self, block, stepping):
+        block._ctx.seek_sync_mode = SeekSyncMode.DISABLED
+
+        block.manual_seek("next_frame")
+        self._land(block, 5200)
+
+        assert not block.is_seek_on_its_way
+        assert block.arriving_time == 5200
+
+    def test_by_time_the_others_follow_at_once(self, block, stepping, mocker):
+        """VLC's."""
+        mocker.patch.object(block.video_driver, "steps_own_frames", return_value=False)
+        block._ctx.seek_sync_mode = SeekSyncMode.TIMECODE
+
+        block.manual_seek("next_frame")
+
+        assert stepping.aims() == [SeekAim.EXACT]
+        assert stepping.sent == ["sync_percent", "sync_time"]
+
+
+class TestTheOthersFollowingAStep:
+    @pytest.fixture
+    def cells(self):
+        leader = SimpleNamespace(time=5200, position=0.25)
+        others = [MagicMock(), MagicMock()]
+        manager = SimpleNamespace(
+            _ctx=SimpleNamespace(video_blocks=[others[0], leader, others[1]])
+        )
+
+        return manager, leader, others
+
+    @pytest.mark.parametrize(
+        ("mode", "method", "arg"),
+        [
+            (SeekSyncMode.TIMECODE, "seek", 5200),
+            (SeekSyncMode.PERCENT, "seek_percent", 0.25),
+        ],
+    )
+    def test_all_but_the_leader_go_there(self, cells, mode, method, arg):
+        manager, leader, others = cells
+        manager._ctx.seek_sync_mode = mode
+
+        VideoBlocksManager.sync_frame_step(manager, leader)
+
+        for vb in others:
+            getattr(vb, method).assert_called_once_with(arg)
+
+    def test_none_where_seeks_are_not_synced(self, cells):
+        manager, leader, others = cells
+        manager._ctx.seek_sync_mode = SeekSyncMode.DISABLED
+
+        VideoBlocksManager.sync_frame_step(manager, leader)
+
+        for vb in others:
+            assert not vb.method_calls

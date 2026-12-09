@@ -1,6 +1,20 @@
 from types import MappingProxyType
 
-from gridplayer.params.static import ASPECT_RATIO_PRESETS, CROP_RATIO_PRESETS
+from gridplayer.params.actions import EQUALIZER_ITEMS, LEVELLING_ITEMS
+from gridplayer.params.static import (
+    ASPECT_RATIO_PRESETS,
+    CROP_RATIO_PRESETS,
+    GRID_CROPS,
+    GRID_TEMPLATES,
+    SINGLE_MODE_CROPS,
+    TILE_CROPS,
+    VOLUME_MAXIMUMS,
+    GridMode,
+    TileOverlap,
+    TilePull,
+    TileResize,
+)
+from gridplayer.utils.command_helpers import NOT
 from gridplayer.utils.qt import translate
 
 SUBMENUS = MappingProxyType(
@@ -49,12 +63,74 @@ SUBMENUS = MappingProxyType(
         "Position": {"title": translate("Actions", "Position"), "icon": "anchor"},
         "Move Past Edges": {"title": translate("Actions", "Move Past Edges")},
         "Transform": {"title": translate("Actions", "Transform"), "icon": "rotate"},
+        #: submenu: the video's brightness, contrast and the rest
+        "Picture": {"title": translate("Actions", "Picture"), "icon": "params-picture"},
         "Deinterlace": {
             "title": translate("Actions", "Deinterlace"),
             "icon": "deinterlace",
         },
         "[ALL]": {"title": translate("Actions", "[ALL]"), "icon": "all"},
         "Grid": {"title": translate("Actions", "Grid"), "icon": "grid"},
+        "Allow Cropping": {
+            "title": translate("Allow Cropping", "Allow Cropping"),
+            "icon": "crop",
+        },
+        "Strip Mode": {
+            "title": translate("Playlist Settings", "Strip Mode"),
+            "icon": "single-mode-strip",
+        },
+        "Allow Cropping When Big": {
+            "title": translate("Playlist Settings", "Crop Limit"),
+            "icon": "crop",
+        },
+        # Free Tiles' Arrange Tiles and how it arranges them; in Mosaic, how
+        # it does, put in the menu itself
+        "Arrange": {
+            "title": translate("Actions", "Arrange"),
+            "icon": "grid-arrange-tiles",
+            "inline_if": ("is_grid_mode_set_to", GridMode.MOSAIC),
+        },
+        "Tile Crop Limit": {
+            "title": translate("Tile Crop", "Crop Limit"),
+            "icon": "crop",
+        },
+        "Pull to Edge": {
+            "title": translate("Pull to Edge", "Pull to Edge"),
+            "icon": "grid-pull-to-edge",
+        },
+        "Tile Overlap": {
+            "title": translate("Tile Overlap", "Tile Overlap"),
+            "icon": "grid-tile-overlap",
+        },
+        "On Window Resize": {
+            "title": translate("On Window Resize", "On Window Resize"),
+            "icon": "grid-window-resize",
+        },
+        # Snap Tiles and what they snap to; in the other grids, Snap Lines
+        # alone, put in the menu itself
+        "Snap": {
+            "title": translate("Actions", "Snap"),
+            "icon": "snap",
+            "inline_if": NOT("is_grid_free"),
+        },
+        "Recently Closed": {
+            "title": translate("Actions", "Recently Closed"),
+            "icon": "reopen-closed",
+            # grayed out with nothing closed
+            "enable_if": "is_any_video_closed",
+        },
+        # a Fixed Grid of any size, or of a template; ticked as the grid
+        # mode it is, with the others
+        "Fixed Grid": {
+            "title": translate("Grid Mode", "Fixed Grid"),
+            "icon": "grid",
+            "check_if": ("is_grid_mode_set_to", GridMode.FIXED),
+            "is_choice": True,
+        },
+        "Cell Size": {
+            "title": translate("Actions", "Cell Size"),
+            "icon": "grid-cell-size",
+        },
         "Sync": {"title": translate("Actions", "Sync"), "icon": "sync"},
         "Seek Sync": {"title": translate("Actions", "Seek"), "icon": "seek-sync"},
         "Sync Others": {
@@ -81,6 +157,19 @@ SUBMENUS = MappingProxyType(
             "title": translate("Actions", "Audio Delay"),
             "icon": "delay",
         },
+        "Maximum Volume": {
+            "title": translate("Actions", "Maximum Volume"),
+            "icon": "volume-max",
+        },
+        "Even Out Volume": {
+            "title": translate("Actions", "Even Out Volume"),
+            "icon": "even-out-volume",
+        },
+        "Night Mode": {
+            "title": translate("Actions", "Night Mode"),
+            "icon": "night-mode",
+        },
+        "Equalizer": {"title": translate("Actions", "Equalizer"), "icon": "equalizer"},
         "Subtitles": {"title": translate("Actions", "Subtitles"), "icon": "subtitles"},
         "Subtitle Delay": {
             "title": translate("Actions", "Subtitle Delay"),
@@ -105,7 +194,41 @@ SECTIONS = MappingProxyType(
             "Play / Pause",
             "Stop",
             "---",
+            (
+                "Cell Size",
+                "Make Cell Bigger",
+                "Make Cell Smaller",
+                "Reset Cell Size",
+                "---",
+                "Make Cell Wider",
+                "Make Cell Narrower",
+                "Make Cell Taller",
+                "Make Cell Shorter",
+            ),
+            "Fill Space",
+            "Fit Tile to Video",
+            "Bring to Front",
+            "Send to Back",
+            "Make Room",
+            "Lock Tile",
+            "Show Big",
             "Single Mode ON / OFF",
+            (
+                "Strip Mode",
+                "Single Mode Strip Off",
+                "Single Mode Strip",
+                "Single Mode Fixed Strip",
+                "---",
+                "Strip Side Auto",
+                "Strip Side Right",
+                "Strip Side Left",
+                "Strip Side Bottom",
+                "Strip Side Top",
+            ),
+            (
+                "Allow Cropping When Big",
+                *(f"Crop When Big {crop}%" for crop in SINGLE_MODE_CROPS),
+            ),
             "Previous Video",
             "Next Video",
             "---",
@@ -136,6 +259,19 @@ SECTIONS = MappingProxyType(
                 "Audio Volume - Increase",
                 "Audio Volume - Decrease",
                 "Audio Volume - Mute / Unmute",
+                (
+                    "Maximum Volume",
+                    *(f"Maximum Volume {percent}%" for percent in VOLUME_MAXIMUMS),
+                ),
+                "---",
+                ("Even Out Volume", *(name for name, _ in LEVELLING_ITEMS)),
+                "Night Mode",
+                (
+                    "Equalizer",
+                    *(name for name, _ in EQUALIZER_ITEMS),
+                    "---",
+                    "Equalizer - Custom",
+                ),
             ),
             (
                 "Video",
@@ -208,6 +344,22 @@ SECTIONS = MappingProxyType(
                     "Transpose",
                     "Anti-transpose",
                     "No Transform",
+                ),
+                (
+                    "Picture",
+                    "Brightness Up",
+                    "Brightness Down",
+                    "Contrast Up",
+                    "Contrast Down",
+                    "---",
+                    "Invert",
+                    "Grayscale",
+                    "Sepia",
+                    "Posterize",
+                    "Sharpen",
+                    "Grain",
+                    "---",
+                    "Reset Picture",
                 ),
                 (
                     "Deinterlace",
@@ -407,6 +559,7 @@ SECTIONS = MappingProxyType(
             "Export Loops",
             "---",
             "Delete File",
+            "Video Parameters",
             "Close",
         ],
         "video_all": [
@@ -443,6 +596,25 @@ SECTIONS = MappingProxyType(
                     "Audio Volume - Decrease [ALL]",
                     "Audio Volume - Mute [ALL]",
                     "Audio Volume - Unmute [ALL]",
+                    (
+                        "Maximum Volume",
+                        *(
+                            f"Maximum Volume {percent}% [ALL]"
+                            for percent in VOLUME_MAXIMUMS
+                        ),
+                    ),
+                    "---",
+                    (
+                        "Even Out Volume",
+                        *(f"{name} [ALL]" for name, _ in LEVELLING_ITEMS),
+                    ),
+                    ("Night Mode", "Night Mode On [ALL]", "Night Mode Off [ALL]"),
+                    (
+                        "Equalizer",
+                        *(f"{name} [ALL]" for name, _ in EQUALIZER_ITEMS),
+                        "---",
+                        "Equalizer - Custom [ALL]",
+                    ),
                 ),
                 (
                     "Video",
@@ -521,6 +693,7 @@ SECTIONS = MappingProxyType(
                         "Anti-transpose [ALL]",
                         "No Transform [ALL]",
                     ),
+                    "Reset Picture [ALL]",
                     "---",
                     "Take Screenshot [ALL]",
                 ),
@@ -646,6 +819,8 @@ SECTIONS = MappingProxyType(
                     ),
                 ),
                 "---",
+                "Video Parameters [ALL]",
+                "---",
                 "Reload [ALL]",
                 "Auto Reload [ALL]",
                 "---",
@@ -707,17 +882,83 @@ SECTIONS = MappingProxyType(
             ),
             (
                 "Grid",
+                "Undo Grid Change",
+                "Redo Grid Change",
+                "---",
                 "Shuffle Grid",
                 "Shuffle Grid On Load",
                 "---",
                 "Rows First",
                 "Columns First",
-                "Fixed Grid",
+                "Fit Shapes",
+                (
+                    "Fixed Grid",
+                    "Fixed Grid",
+                    "---",
+                    *(f"Grid Template {name}" for name in GRID_TEMPLATES),
+                    "---",
+                    "Own Grid Templates",
+                    "---",
+                    "Save Grid Template",
+                    "Delete Grid Template",
+                ),
+                "Free Tiles",
+                "Mosaic",
                 "---",
+                (
+                    "Arrange",
+                    "Arrange Tiles",
+                    "Arrange Reorder to Fit",
+                    ("Tile Crop Limit", *(f"Tile Crop {crop}%" for crop in TILE_CROPS)),
+                    "---",
+                    "Ask Before Auto-Arranging",
+                ),
+                (
+                    "Pull to Edge",
+                    *(f"Pull to Edge {pull.name.title()}" for pull in TilePull),
+                ),
+                "Animate Tiles",
+                "Lock Tiles You Move",
+                "Unlock All Tiles",
+                "Fit Tiles to Window",
+                (
+                    "On Window Resize",
+                    *(f"On Window Resize {r.name.title()}" for r in TileResize),
+                ),
+                (
+                    "Tile Overlap",
+                    *(f"Tile Overlap {o.name.title()}" for o in TileOverlap),
+                ),
                 "Size: %v",
                 "Fit Cells",
+                "Match Shapes",
+                (
+                    "Allow Cropping",
+                    *(f"Allow Cropping {crop}%" for crop in GRID_CROPS),
+                ),
+                "Reorder to Fit",
+                "Reset Sizes",
                 "Grid Size: %v",
                 "Show All Cells",
+                "---",
+                "Fit Lines to Videos",
+                "Reset Lines",
+                "---",
+                (
+                    "Snap",
+                    "Snap Lines",
+                    "---",
+                    "Snap to Tile Edges",
+                    "Snap to Tile Middles",
+                    "Snap to Window Edges",
+                    "Snap to Window Middle",
+                    "Snap to Old Place",
+                    "Snap to Video Shape",
+                    "Snap to Equal Gaps",
+                ),
+                "Link Rows",
+                "---",
+                "Edit Grid",
             ),
             (
                 "Playlist Settings",
@@ -733,6 +974,7 @@ SECTIONS = MappingProxyType(
                 "Disable Mouse Wheel Events",
                 "Disable Overlay",
                 "Show Overlay Border",
+                "Show Grid Lines",
                 "Hide Overlay After Timeout",
             ),
         ],
@@ -756,6 +998,12 @@ SECTIONS = MappingProxyType(
             ),
             "Save Session to Favourites",
             "New Window",
+            (
+                "Recently Closed",
+                "Reopen Closed Video",
+                "---",
+                "Recently Closed Videos",
+            ),
             "Open Playlist",
             "Open Playlist Folder",
             "Open Playlist (Recent)",

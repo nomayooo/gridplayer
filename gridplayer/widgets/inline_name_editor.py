@@ -5,8 +5,8 @@ typed, Escape leaving it as it was.
 A popup window of its own, as the overlay a name is shown on takes no keys:
 it takes them while it is open, and closes on a click anywhere else."""
 
-from PyQt5.QtCore import QRect, Qt, pyqtSignal
-from PyQt5.QtWidgets import QLineEdit
+from PyQt6.QtCore import QRect, Qt, pyqtSignal
+from PyQt6.QtWidgets import QLineEdit
 
 
 class InlineNameEditor(QLineEdit):
@@ -16,8 +16,8 @@ class InlineNameEditor(QLineEdit):
     def __init__(self, text: str, placeholder: str = "", parent=None):
         super().__init__(text, parent)
 
-        self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setPlaceholderText(placeholder)
         self.setFrame(False)
         self.selectAll()
@@ -30,15 +30,15 @@ class InlineNameEditor(QLineEdit):
         self.setGeometry(rect)
         self.show()
         self.activateWindow()
-        self.setFocus(Qt.PopupFocusReason)
+        self.setFocus(Qt.FocusReason.PopupFocusReason)
 
     def keyPressEvent(self, event):
-        if event.key() in {Qt.Key_Return, Qt.Key_Enter}:
+        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
             self._finish(self.text())
             self.close()
             return
 
-        if event.key() == Qt.Key_Escape:
+        if event.key() == Qt.Key.Key_Escape:
             self._finish(None)
             self.close()
             return

@@ -11,8 +11,8 @@ still held is tried again for a while before giving up on it.
 
 from pathlib import Path
 
-from PyQt5.QtCore import QTimer, pyqtSignal
-from PyQt5.QtWidgets import QMessageBox
+from PyQt6.QtCore import QTimer, pyqtSignal
+from PyQt6.QtWidgets import QMessageBox
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.player.managers.base import ManagerBase
@@ -104,7 +104,7 @@ class DeleteFilesManager(ManagerBase):
             ),
         )
 
-        return answer == QMessageBox.Yes
+        return answer == QMessageBox.StandardButton.Yes
 
     def _delete_pending(self):
         for path, tries_left in list(self._pending.items()):

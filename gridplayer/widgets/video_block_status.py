@@ -6,13 +6,16 @@ When to fail and what comes after is the block's and its recovery's (see
 VideoBlock.error and RecoveryControl); this is how it is shown.
 """
 
-from datetime import datetime, timezone
+import dataclasses
+from datetime import UTC, datetime
+from pathlib import Path
 
 from gridplayer.dialogs.error_details import (
     DetailRows,
     ErrorDetailsDialog,
     code_rows,
 )
+from gridplayer.utils.gl_window_size import repaint_now
 from gridplayer.utils.list_errors import ReadErrorKind
 from gridplayer.utils.qt import translate
 from gridplayer.utils.video_errors import (
@@ -50,23 +53,30 @@ class StatusControl(VideoBlockPart):
         self.set_text(error.title)
 
     def player_error(self, message: str, vlc_lines: tuple[str, ...]) -> ShownError:
-        """Why VLC could not play it: the file gone, what the proxy was
-        told fetching the stream, or what VLC said."""
+        """Why the player could not play it: the file gone, what the proxy was
+        told fetching the stream, or what the player said."""
 
-        uri = self._block.video_params.uri
+        uri = self._block.played_uri
+        media_lib = self._block.driver_class.media_lib
 
-        if self._block.video_params.is_local_file:
+        if self._block.is_playing_file:
             if not uri.exists():
                 return file_error(ReadErrorKind.MISSING, uri)
 
-            return player_error(message, vlc_lines)
+            return player_error(message, vlc_lines, media_lib=media_lib)
 
         failure = self._block.stream.proxy_failure()
 
         if failure is not None:
-            return proxy_error(failure, vlc_lines)
+            error = proxy_error(failure, vlc_lines, media_lib)
 
-        return player_error(message, vlc_lines, url=str(uri))
+            # the server's answer for the sound, the video itself playing
+            if failure is self._block.stream.sound_failure():
+                error = dataclasses.replace(error, title=message)
+
+            return error
+
+        return player_error(message, vlc_lines, str(uri), media_lib)
 
     def show_error_card(self, tries: int = 0):
         """Why it failed, on the cell: in a few words, what that means,
@@ -107,7 +117,7 @@ class StatusControl(VideoBlockPart):
             error, self._error_rows(error), parent=self._block.window()
         )
         dialog.try_again.connect(self._block.reload)
-        dialog.exec_()
+        dialog.exec()
         dialog.deleteLater()
 
         # left as it was: on through the list, the count started over
@@ -133,16 +143,20 @@ class StatusControl(VideoBlockPart):
             place = self._block.navigation.place()
 
             if place is not None and place.is_found:
+                #: in the error details: the list, and where in it the video is, as
+                #: "Music, 3 of 20"
                 name = translate("Error Details", "{LIST}, {PLACE} of {COUNT}").format(
                     LIST=name, PLACE=place.index + 1, COUNT=len(media_list.items)
                 )
 
             rows.append((translate("Error Details", "List"), name))
 
-        if self._block.video_params.is_local_file:
-            rows.append((translate("Error Details", "File"), str(uri)))
-        else:
-            rows.append((translate("Error Details", "Link"), str(uri)))
+        # and what a .strm file links to
+        for place in dict.fromkeys((uri, self._block.played_uri)):
+            if isinstance(place, Path):
+                rows.append((translate("Error Details", "File"), str(place)))
+            else:
+                rows.append((translate("Error Details", "Link"), place))
 
         step = {
             LoadStage.LIST: translate("Error Details", "Reading the list"),
@@ -152,6 +166,7 @@ class StatusControl(VideoBlockPart):
         }.get(self._error_stage)
 
         if step:
+            #: row name in the error details: what the cell was doing when it failed
             rows.append((translate("Error Details", "Step"), step))
 
         rows.extend(code_rows(error))
@@ -166,12 +181,13 @@ class StatusControl(VideoBlockPart):
             else:
                 tries = str(self._error_tries)
 
+            #: row name in the error details: how many times opening it was tried
             rows.append((translate("Error Details", "Tries"), tries))
 
         rows.append(
             (
                 translate("Error Details", "When"),
-                datetime.fromtimestamp(error.at, tz=timezone.utc)
+                datetime.fromtimestamp(error.at, tz=UTC)
                 .astimezone()
                 .strftime("%H:%M:%S"),
             )
@@ -193,11 +209,11 @@ class StatusControl(VideoBlockPart):
         self.sync_overlay_mode()
         self._block.overlay.lay_out_now()
 
-        self._block.repaint()
+        repaint_now(self._block)
 
         # a window of its own is not painted along with the cell
-        if self._block.overlay.isWindow() and self._block.overlay.isVisible():
-            self._block.overlay.repaint()
+        if self._block.overlay.isWindow() and self._block.overlay.is_shown:
+            repaint_now(self._block.overlay)
 
     def _overlay_mode(self) -> OverlayMode:
         if self._block.is_error:
@@ -287,6 +303,7 @@ class StatusControl(VideoBlockPart):
     def on_driver_status(self, status: str, percent: int = 0):
         """What the player says as it opens the video, said plainly."""
 
+        #: what the player says while it fills its buffer
         if status in {"Buffering", translate("Video Status", "Buffering")}:
             self.show_stage(
                 LoadStage.VIDEO,
@@ -310,7 +327,7 @@ class StatusControl(VideoBlockPart):
     def show_load_start(self):
         """The first stage of a load begun afresh: its link, or its video."""
 
-        is_link = self._block.video_params.is_http_url
+        is_link = self._block.is_resolved_first
         self.load_steps = (*((LoadStage.LINK,) if is_link else ()), LoadStage.VIDEO)
 
         if is_link:

@@ -1,13 +1,26 @@
-"""The settings pages' own controls: a switch for what is on or off, and a
-row of buttons for a choice short enough to show all of it."""
+"""The settings pages' own controls: a switch for what is on or off, a
+row of buttons for a choice short enough to show all of it, and buttons
+that stay pressed for some of a few."""
 
-from PyQt5.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPixmap
+from PyQt6.QtWidgets import (
+    QAbstractButton,
     QAbstractSpinBox,
     QCheckBox,
     QFrame,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QSizePolicy,
@@ -38,16 +51,21 @@ DISABLED_OPACITY = 0.4
 SEGMENT_PADDING = 10
 SEGMENTS_HEIGHT = 24
 SEGMENTS_RADIUS = 4
+# a segment's icon, in place of its text
+SEGMENT_ICON = 16
+
+# between the buttons of ToggleChips, and between their lines
+CHIPS_SPACING = 6
 
 
 # the theme's colours, by the names gridplayer.params.theme gives them,
 # as it put them in the palette
 _ROLES = {
-    "text": QPalette.Text,
-    "base": QPalette.Base,
-    "window": QPalette.Window,
-    "button": QPalette.Button,
-    "highlight": QPalette.Highlight,
+    "text": QPalette.ColorRole.Text,
+    "base": QPalette.ColorRole.Base,
+    "window": QPalette.ColorRole.Window,
+    "button": QPalette.ColorRole.Button,
+    "highlight": QPalette.ColorRole.Highlight,
 }
 
 
@@ -59,19 +77,59 @@ def theme_color(widget: QWidget, name: str) -> QColor:
     Always the active colours: a greyed-out control fades as a whole.
     """
 
-    return widget.palette().color(QPalette.Active, _ROLES[name])
+    return widget.palette().color(QPalette.ColorGroup.Active, _ROLES[name])
 
 
-def _is_dark(widget: QWidget) -> bool:
+def has_keyboard_focus(widget: QWidget) -> bool:
+    """Whether a control shows its focus ring: it has the focus, and the
+    keyboard gave it (Tab, or a label's shortcut), not a click, code or the
+    window opening. Qt keeps how the focus last moved on the window."""
+
+    return widget.hasFocus() and widget.window().testAttribute(
+        Qt.WidgetAttribute.WA_KeyboardFocusChange
+    )
+
+
+def is_dark(widget: QWidget) -> bool:
     return theme_color(widget, "base").lightness() < 128
 
 
+def field_color(widget: QWidget) -> QColor:
+    """What a field on a card is filled with: the card's colour, a shade
+    lighter in the dark theme (fit_fields)."""
+
+    fill = theme_color(widget, "base")
+    if is_dark(widget):
+        fill = fill.lighter(FIELD_LIGHTER)
+    return fill
+
+
+def tinted(widget: QWidget, icon: QIcon, size: int, color: QColor) -> QPixmap:
+    """An icon all in one colour, as text beside it would be, sharp on the
+    widget's screen."""
+
+    ratio = widget.devicePixelRatioF()
+    side = round(size * ratio)
+    pixmap = QPixmap(side, side)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    painter.drawPixmap(pixmap.rect(), icon.pixmap(QSize(side, side)))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), color)
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    return pixmap
+
+
 def icon_button(icon: str, tooltip: str = "") -> QPushButton:
-    """An icon alone, with what it does in its tooltip. Not the dialog's
-    default once clicked: Enter is still OK."""
+    """An icon alone, with what it does in its tooltip and its accessible
+    name, which stays when the tooltip says why it's greyed out. Not the
+    dialog's default once clicked: Enter is still OK."""
 
     button = QPushButton(QIcon.fromTheme(icon), "")
     button.setToolTip(tooltip)
+    button.setAccessibleName(tooltip)
     button.setFixedSize(ICON_BUTTON_SIZE)
     button.setAutoDefault(False)
     return button
@@ -82,7 +140,7 @@ def paint_card(widget: QWidget) -> QPainter:
     for what else goes on it."""
 
     painter = QPainter(widget)
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(theme_color(widget, "highlight"))
     painter.setBrush(theme_color(widget, "base"))
     painter.drawRoundedRect(
@@ -98,14 +156,28 @@ def fit_fields(card: QWidget):
     where they are filled with the card's own colour and their edge is
     barely darker than it. Again on each change of theme."""
 
-    fill = theme_color(card, "base")
-    if _is_dark(card):
-        fill = fill.lighter(FIELD_LIGHTER)
+    fill = field_color(card)
 
     for field in card.findChildren((QLineEdit, QAbstractSpinBox)):
         palette = field.palette()
-        palette.setColor(QPalette.Base, fill)
+        palette.setColor(QPalette.ColorRole.Base, fill)
         field.setPalette(palette)
+
+
+class FittedFields:
+    """For a card (a QWidget) whose fields fit_fields fills: again on each
+    change of theme, and once more after it. The theme sets its style sheet
+    after its palette, and the style sheet puts back the palette a field had
+    as it was last polished: the old theme's fill."""
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.PaletteChange:
+            fit_fields(self)
+            QTimer.singleShot(0, self._fit_fields)
+        super().changeEvent(event)
+
+    def _fit_fields(self):
+        fit_fields(self)
 
 
 class RoundedBox(QWidget):
@@ -115,7 +187,7 @@ class RoundedBox(QWidget):
     def __init__(self, view: QFrame):
         super().__init__()
 
-        view.setFrameShape(QFrame.NoFrame)
+        view.setFrameShape(QFrame.Shape.NoFrame)
         self.setSizePolicy(view.sizePolicy())
         # by name in the theme's style sheet, which gives a table's header
         # no edges of its own, only a line under it
@@ -139,8 +211,8 @@ class Switch(QCheckBox):
         super().__init__(parent)
 
         # by the keyboard, not by a click, so the ring shows only for keys
-        self.setFocusPolicy(Qt.TabFocus)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self):
         return SWITCH_SIZE + QSize(2 * FOCUS_MARGIN, 2 * FOCUS_MARGIN)
@@ -153,7 +225,7 @@ class Switch(QCheckBox):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         if not self.isEnabled():
             painter.setOpacity(DISABLED_OPACITY)
@@ -168,13 +240,13 @@ class Switch(QCheckBox):
 
         if self.hasFocus():
             painter.setPen(theme_color(self, "text"))
-            painter.setBrush(Qt.NoBrush)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             ring = track.adjusted(-1.5, -1.5, 1.5, 1.5)
             painter.drawRoundedRect(ring, radius + 1.5, radius + 1.5)
 
         is_on = self.isChecked()
 
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(theme_color(self, "text" if is_on else "highlight"))
         painter.drawRoundedRect(track, radius, radius)
 
@@ -185,7 +257,7 @@ class Switch(QCheckBox):
         else:
             left = track.left() + SWITCH_KNOB_MARGIN
             # light on the grey either way: dark on dark would be lost
-            fill = "text" if _is_dark(self) else "base"
+            fill = "text" if is_dark(self) else "base"
         painter.setBrush(theme_color(self, fill))
         painter.drawEllipse(QRectF(left, track.top() + SWITCH_KNOB_MARGIN, knob, knob))
 
@@ -200,7 +272,7 @@ class ToggleLabel(QLabel):
 
     def mouseReleaseEvent(self, event):
         if (
-            event.button() == Qt.LeftButton
+            event.button() == Qt.MouseButton.LeftButton
             and self.rect().contains(event.pos())
             and self._switch.isEnabled()
         ):
@@ -208,8 +280,189 @@ class ToggleLabel(QLabel):
         super().mouseReleaseEvent(event)
 
 
+class FlowLayout(QLayout):
+    """Left to right, onto the next line where the line is full."""
+
+    def __init__(self, parent=None, spacing: int = 0):
+        super().__init__(parent)
+        self._items = []
+        self._spacing = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._lay_out(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._lay_out(rect, move=True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _lay_out(self, rect, move):
+        x, y, line_height = rect.x(), rect.y(), 0
+
+        for item in self._items:
+            # a hidden one takes no room, nor the spacing after it
+            if item.isEmpty():
+                continue
+            hint = item.sizeHint()
+            if x + hint.width() > rect.right() + 1 and line_height > 0:
+                x = rect.x()
+                y += line_height + self._spacing
+                line_height = 0
+            if move:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + self._spacing
+            line_height = max(line_height, hint.height())
+
+        return y + line_height - rect.y()
+
+
+class ToggleBox(QAbstractButton):
+    """A name in a box, filled while it is on, as the part of a
+    SegmentedChoice picked is."""
+
+    padding = SEGMENT_PADDING
+    box_height = SEGMENTS_HEIGHT
+    # None for round ends, a pill
+    radius: float | None = SEGMENTS_RADIUS
+    # the box while off
+    off_color = "button"
+    # an icon before the name, in the name's colour
+    icon_size = 12
+    icon_gap = 5
+
+    def __init__(self, text: str, icon: QIcon | None = None):
+        super().__init__()
+        self.setText(text)
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+        self._icon = icon
+
+    def _icon_width(self) -> int:
+        return 0 if self._icon is None else self.icon_size + self.icon_gap
+
+    def sizeHint(self):
+        width = self.fontMetrics().horizontalAdvance(self.text())
+        # a little less room before an icon than after the name: the icon's
+        # own edge is blank
+        padding = 2 * self.padding - (3 if self._icon is not None else 0)
+        return QSize(width + self._icon_width() + padding, self.box_height)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        is_enabled = self.isEnabled()
+        if not is_enabled:
+            painter.setOpacity(DISABLED_OPACITY)
+
+        is_on = self.isChecked()
+        if is_on:
+            painter.setPen(theme_color(self, "text"))
+            painter.setBrush(theme_color(self, "text"))
+        else:
+            is_hovered = self.underMouse() and is_enabled
+            painter.setPen(theme_color(self, "highlight"))
+            painter.setBrush(
+                theme_color(self, "highlight" if is_hovered else self.off_color)
+            )
+        if self.hasFocus():
+            painter.setPen(theme_color(self, "text"))
+
+        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = box.height() / 2 if self.radius is None else self.radius
+        painter.drawRoundedRect(box, radius, radius)
+
+        color = theme_color(self, "base" if is_on else "text")
+        text_width = self.fontMetrics().horizontalAdvance(self.text())
+        left = (self.width() - text_width - self._icon_width()) / 2
+
+        if self._icon is not None:
+            top = (self.height() - self.icon_size) / 2
+            painter.drawPixmap(
+                QPointF(left, top), tinted(self, self._icon, self.icon_size, color)
+            )
+            left += self._icon_width()
+
+        painter.setPen(color)
+        painter.drawText(
+            QRectF(left, 0, text_width + 1, self.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            self.text(),
+        )
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+
+class ToggleChips(QWidget):
+    """Some of a few short items, each a button that stays pressed while it
+    is on, onto the next line where the line is full."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, parent=None, chip_class=None, spacing: int = CHIPS_SPACING):
+        super().__init__(parent)
+
+        # each chip, by its value
+        self.chips: dict = {}
+        self._chip_class = ToggleBox if chip_class is None else chip_class
+        self._flow = FlowLayout(self, spacing)
+
+    def set_choices(self, choices: dict) -> None:
+        """value -> text"""
+
+        for value, text in choices.items():
+            chip = self._chip_class(text)
+            chip.toggled.connect(lambda *_: self.changed.emit())
+            self.chips[value] = chip
+            self._flow.addWidget(chip)
+
+    def set_picked(self, picked: frozenset) -> None:
+        for value, chip in self.chips.items():
+            chip.blockSignals(True)
+            chip.setChecked(value in picked)
+            chip.blockSignals(False)
+
+    def picked(self) -> frozenset:
+        return frozenset(v for v, chip in self.chips.items() if chip.isChecked())
+
+
 class SegmentedChoice(QWidget):
-    """A choice of a few short items, side by side as one row of buttons.
+    """A choice of a few short items, side by side as one row of buttons:
+    each its text, or its icon, the text then the tip over it.
 
     Answers what a settings form asks of a QComboBox, so the two can stand
     in for each other.
@@ -221,17 +474,19 @@ class SegmentedChoice(QWidget):
         super().__init__(parent)
 
         self._items: list[tuple[str, object]] = []
+        self._icons: list[QIcon | None] = []
         self._current = -1
         self._hovered = -1
 
         self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.TabFocus)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     # what a combo answers
 
-    def addItem(self, text: str, data=None):
+    def addItem(self, text: str, data=None, icon: QIcon | None = None):
         self._items.append((text, data))
+        self._icons.append(icon)
         if self._current < 0:
             self._current = 0
             self.currentIndexChanged.emit(0)
@@ -240,6 +495,7 @@ class SegmentedChoice(QWidget):
 
     def clear(self):
         self._items = []
+        self._icons = []
         self._current = -1
         self.updateGeometry()
         self.update()
@@ -280,8 +536,9 @@ class SegmentedChoice(QWidget):
     def _widths(self) -> list[int]:
         metrics = self.fontMetrics()
         return [
-            metrics.horizontalAdvance(text) + 2 * SEGMENT_PADDING
-            for text, _ in self._items
+            (SEGMENT_ICON if icon is not None else metrics.horizontalAdvance(text))
+            + 2 * SEGMENT_PADDING
+            for (text, _), icon in zip(self._items, self._icons, strict=True)
         ]
 
     def _segments(self) -> list[QRectF]:
@@ -305,7 +562,7 @@ class SegmentedChoice(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         is_enabled = self.isEnabled()
         if not is_enabled:
@@ -319,7 +576,7 @@ class SegmentedChoice(QWidget):
         shape = QPainterPath()
         shape.addRoundedRect(outline, SEGMENTS_RADIUS, SEGMENTS_RADIUS)
 
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(theme_color(self, "button"))
         painter.drawPath(shape)
 
@@ -333,7 +590,7 @@ class SegmentedChoice(QWidget):
         painter.restore()
 
         painter.setPen(theme_color(self, "highlight"))
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(shape)
         for segment in segments[1:]:
             painter.drawLine(segment.topLeft(), segment.bottomLeft())
@@ -344,17 +601,25 @@ class SegmentedChoice(QWidget):
                 outline.adjusted(1, 1, -1, -1), SEGMENTS_RADIUS, SEGMENTS_RADIUS
             )
 
-        for index, (segment, (text, _)) in enumerate(
-            zip(segments, self._items, strict=True)
+        for index, (segment, (text, _), icon) in enumerate(
+            zip(segments, self._items, self._icons, strict=True)
         ):
             is_current = index == self._current
-            painter.setPen(theme_color(self, "base" if is_current else "text"))
-            painter.drawText(segment, Qt.AlignCenter, text)
+            color = theme_color(self, "base" if is_current else "text")
+            if icon is not None:
+                place = QRectF(0, 0, SEGMENT_ICON, SEGMENT_ICON)
+                place.moveCenter(segment.center())
+                painter.drawPixmap(
+                    place.topLeft(), tinted(self, icon, SEGMENT_ICON, color)
+                )
+                continue
+            painter.setPen(color)
+            painter.drawText(segment, Qt.AlignmentFlag.AlignCenter, text)
 
     # picked
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             index = self._segment_at(event.pos())
             if index >= 0:
                 self.setCurrentIndex(index)
@@ -364,6 +629,9 @@ class SegmentedChoice(QWidget):
         hovered = self._segment_at(event.pos())
         if hovered != self._hovered:
             self._hovered = hovered
+            if hovered >= 0 and self._icons[hovered] is not None:
+                # an icon's text, the tip over it
+                self.setToolTip(self._items[hovered][0])
             self.update()
         super().mouseMoveEvent(event)
 
@@ -373,7 +641,7 @@ class SegmentedChoice(QWidget):
         super().leaveEvent(event)
 
     def keyPressEvent(self, event):
-        steps = {Qt.Key_Left: -1, Qt.Key_Right: 1}
+        steps = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}
         if event.key() in steps and self._items:
             index = self._current + steps[event.key()]
             self.setCurrentIndex(max(0, min(index, len(self._items) - 1)))

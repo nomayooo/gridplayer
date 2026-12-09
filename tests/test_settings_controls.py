@@ -1,14 +1,21 @@
 import pytest
-from PyQt5.QtCore import QDeadlineTimer, QEvent, QPoint, Qt
-from PyQt5.QtGui import QColor, QPalette
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QScrollArea
+from PyQt6.QtCore import QDeadlineTimer, QEvent, QPoint, QPointF, Qt
+from PyQt6.QtGui import QColor, QIcon, QMouseEvent, QPalette, QPixmap
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QScrollArea
 
+from gridplayer.models.tile_snaps import TileSnaps
 from gridplayer.params.settings_fields.kinds import Indented, Section
 from gridplayer.params.settings_fields.registry import FIELDS
-from gridplayer.params.static import ProxyMode
+from gridplayer.params.static import ProxyMode, TileSnap
 from gridplayer.settings import default_value
-from gridplayer.widgets.settings_controls import SegmentedChoice, Switch, ToggleLabel
+from gridplayer.widgets.settings_controls import (
+    SEGMENT_ICON,
+    SEGMENT_PADDING,
+    SegmentedChoice,
+    Switch,
+    ToggleLabel,
+)
 from gridplayer.widgets.settings_editors import make_editor
 from gridplayer.widgets.settings_form import ROW_HEIGHT, SCROLL_MS, SettingsForm
 
@@ -39,7 +46,9 @@ class TestSegmentedChoice:
         picked = []
         choice.currentIndexChanged.connect(picked.append)
 
-        QTest.mouseClick(choice, Qt.LeftButton, pos=QPoint(choice.width() - 3, 5))
+        QTest.mouseClick(
+            choice, Qt.MouseButton.LeftButton, pos=QPoint(choice.width() - 3, 5)
+        )
 
         assert picked == [2]
         assert choice.currentData() == "none"
@@ -47,13 +56,35 @@ class TestSegmentedChoice:
     def test_arrows_step_and_stop_at_the_ends(self):
         choice = _choice(("A", 1), ("B", 2))
 
-        QTest.keyClick(choice, Qt.Key_Right)
-        QTest.keyClick(choice, Qt.Key_Right)
+        QTest.keyClick(choice, Qt.Key.Key_Right)
+        QTest.keyClick(choice, Qt.Key.Key_Right)
         assert choice.currentIndex() == 1
 
-        QTest.keyClick(choice, Qt.Key_Left)
-        QTest.keyClick(choice, Qt.Key_Left)
+        QTest.keyClick(choice, Qt.Key.Key_Left)
+        QTest.keyClick(choice, Qt.Key.Key_Left)
         assert choice.currentIndex() == 0
+
+    def test_an_icon_takes_its_texts_place_the_text_its_tip(self):
+        icon = QIcon(QPixmap(16, 16))
+        choice = _choice(("Fit", "fit"))
+        choice.addItem("Mosaic", "mosaic", icon)
+        choice.resize(choice.sizeHint())
+        widths = choice._widths()
+
+        assert widths[1] == SEGMENT_ICON + 2 * SEGMENT_PADDING
+        at = QPointF(widths[0] + widths[1] / 2, 5)
+        QApplication.sendEvent(
+            choice,
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                at,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        assert choice.toolTip() == "Mosaic"
+        choice.grab()
 
     def test_picking_the_current_one_again_is_not_a_change(self):
         choice = _choice(("A", 1), ("B", 2))
@@ -70,7 +101,7 @@ class TestSwitch:
         switch = Switch()
         label = ToggleLabel("Muted", switch)
 
-        QTest.mouseClick(label, Qt.LeftButton)
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
 
         assert switch.isChecked()
 
@@ -79,7 +110,7 @@ class TestSwitch:
         switch.setEnabled(False)
         label = ToggleLabel("Muted", switch)
 
-        QTest.mouseClick(label, Qt.LeftButton)
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
 
         assert not switch.isChecked()
 
@@ -91,6 +122,47 @@ def test_a_short_choice_is_a_row_of_buttons_and_a_long_one_a_list():
     assert not isinstance(
         make_editor(FIELDS["video_defaults/end_action"]).widget, SegmentedChoice
     )
+
+
+class TestTileSnaps:
+    @pytest.fixture
+    def editor(self):
+        editor = make_editor(FIELDS["playlist/tile_snaps"])
+        editor.set_value(default_value("playlist/tile_snaps"))
+        editor.widget.resize(600, 80)
+        editor.widget.show()
+        return editor
+
+    def _chip(self, editor, text):
+        return next(
+            chip
+            for chip in editor.widget.findChildren(QAbstractButton)
+            if chip.text() == text
+        )
+
+    def test_a_button_each_pressed_while_it_is_on(self, editor):
+        pressed = {
+            chip.text(): chip.isChecked()
+            for chip in editor.widget.findChildren(QAbstractButton)
+        }
+
+        assert len(pressed) == len(TileSnap)
+        assert [text for text, is_on in pressed.items() if not is_on] == ["Equal gaps"]
+
+    def test_a_click_turns_one_on_and_is_a_change(self, editor):
+        changes = []
+        editor.changed.connect(lambda: changes.append(True))
+
+        QTest.mouseClick(self._chip(editor, "Equal gaps"), Qt.MouseButton.LeftButton)
+
+        assert changes == [True]
+        assert editor.value() == TileSnaps(frozenset(TileSnap))
+
+    def test_said_in_words(self, editor):
+        assert editor.text_of(editor.value()) == "All but Equal gaps"
+        assert editor.text_of(TileSnaps(frozenset(TileSnap))) == "All"
+        assert editor.text_of(TileSnaps()) == "None"
+        assert editor.text_of(TileSnaps(frozenset({TileSnap.OLD_PLACE}))) == "Old place"
 
 
 class TestSubOptionsShowOnlyWhenTheyApply:
@@ -175,7 +247,7 @@ class TestARowShownByAChange:
 
         scroll.close()
         scroll.deleteLater()
-        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def test_the_page_is_at_its_new_height_before_it_is_painted(self, page):
         """Laid out in the height it had until the event loop came round, every
@@ -208,12 +280,14 @@ class TestFieldsOnACard:
 
     @staticmethod
     def _fill(widget):
-        return widget.palette().color(QPalette.Active, QPalette.Base)
+        return widget.palette().color(
+            QPalette.ColorGroup.Active, QPalette.ColorRole.Base
+        )
 
     @staticmethod
     def _themed(form, base):
         palette = form.palette()
-        palette.setColor(QPalette.Base, QColor(base))
+        palette.setColor(QPalette.ColorRole.Base, QColor(base))
         form.setPalette(palette)
 
     def test_in_the_dark_one_is_lighter_than_the_card(self, form):

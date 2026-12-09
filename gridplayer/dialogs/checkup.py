@@ -16,10 +16,10 @@ import logging
 import re
 import threading
 
-from PyQt5 import QtWidgets
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QIcon, QImage, QPalette, QPixmap
-from PyQt5.QtWidgets import QApplication, QDialog, QDialogButtonBox
+from PyQt6 import QtWidgets
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QIcon, QImage, QPalette, QPixmap
+from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox
 
 from gridplayer.params.theme import set_html_with_links
 from gridplayer.utils.checkup import (
@@ -138,12 +138,12 @@ class CheckRow(QtWidgets.QWidget):
         lines.addWidget(self.title)
         lines.addWidget(self.summary)
         lines.addWidget(self.hint)
-        lines.addWidget(self.picture, alignment=Qt.AlignLeft)
+        lines.addWidget(self.picture, alignment=Qt.AlignmentFlag.AlignLeft)
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(ICON_GUTTER)
-        layout.addWidget(self.icon, alignment=Qt.AlignTop)
+        layout.addWidget(self.icon, alignment=Qt.AlignmentFlag.AlignTop)
         layout.addLayout(lines, stretch=1)
 
         self.set_pending()
@@ -156,6 +156,7 @@ class CheckRow(QtWidgets.QWidget):
 
     def set_running(self) -> None:
         self._set_icon(PENDING_ICON)
+        #: a check's state in the checkup list: being run now
         self.summary.setText(translate("Checkup", "Running..."))
         self.setEnabled(True)
 
@@ -181,7 +182,10 @@ class CheckRow(QtWidgets.QWidget):
         width, height = PICTURE_MAX
         if image.width() > width or image.height() > height:
             image = image.scaled(
-                width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation
+                width,
+                height,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
             )
 
         self.picture.setPixmap(QPixmap.fromImage(image))
@@ -189,6 +193,7 @@ class CheckRow(QtWidgets.QWidget):
 
     def set_not_run(self) -> None:
         self._set_icon(PENDING_ICON)
+        #: a check's state in the checkup list: not run yet
         self.summary.setText(translate("Checkup", "Not run"))
         self.hint.setVisible(False)
         self.setEnabled(False)
@@ -218,9 +223,9 @@ class CheckRow(QtWidgets.QWidget):
         font.setItalic(True)
         hint.setFont(font)
 
-        hint.setTextFormat(Qt.RichText)
+        hint.setTextFormat(Qt.TextFormat.RichText)
         hint.setOpenExternalLinks(True)
-        hint.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        hint.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
 
         return hint
 
@@ -284,6 +289,7 @@ class CheckupDialog(QDialog):
         self.rows[index].set_running()
 
         self.status.setText(
+            #: TITLE is the check's name
             translate("Checkup", "Step {STEP} of {STEPS}: {TITLE}").format(
                 STEP=index + 1, STEPS=len(self._checks), TITLE=self._checks[index].title
             )
@@ -359,16 +365,16 @@ class CheckupDialog(QDialog):
         buttons = QDialogButtonBox(parent=self)
 
         self.copy_button = buttons.addButton(
-            translate("Checkup", "Copy report"), QDialogButtonBox.ActionRole
+            translate("Checkup", "Copy report"), QDialogButtonBox.ButtonRole.ActionRole
         )
         # the same role the Close button has, because they are the same
         # slot: one of them is on screen at a time and the other takes
         # its place. As a destructive button macOS puts it in the group
         # to the left of that slot and leaves the slot standing empty.
         self.abort_button = buttons.addButton(
-            translate("Checkup", "Stop"), QDialogButtonBox.RejectRole
+            translate("Checkup", "Stop"), QDialogButtonBox.ButtonRole.RejectRole
         )
-        self.close_button = buttons.addButton(QDialogButtonBox.Close)
+        self.close_button = buttons.addButton(QDialogButtonBox.StandardButton.Close)
 
         self.close_button.setVisible(False)
 
@@ -395,11 +401,11 @@ class CheckupDialog(QDialog):
 
         scroll = QtWidgets.QScrollArea(parent=self)
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QtWidgets.QFrame.StyledPanel)
-        scroll.setBackgroundRole(QPalette.Base)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
+        scroll.setBackgroundRole(QPalette.ColorRole.Base)
         scroll.setWidget(checks)
 
-        checks.setBackgroundRole(QPalette.Base)
+        checks.setBackgroundRole(QPalette.ColorRole.Base)
         checks.setAutoFillBackground(True)
 
         return scroll
@@ -427,7 +433,7 @@ class CheckupDialog(QDialog):
 def _wrapping_label(text: str):
     label = QtWidgets.QLabel(text)
     label.setWordWrap(True)
-    label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
     return label
 
@@ -468,18 +474,23 @@ def _summary_line(results) -> str:
     warned = sum(r.status is CheckStatus.WARNING for r in counted)
 
     if failed and warned:
+        #: result of the whole checkup: how many checks failed, and how many gave a
+        #: warning
         return translate("Checkup", "{FAILED} failed, {WARNED} to look at").format(
             FAILED=failed, WARNED=warned
         )
 
     if failed:
+        #: result of the whole checkup: how many checks failed
         return translate("Checkup", "{FAILED} failed").format(FAILED=failed)
 
     if warned:
+        #: result of the whole checkup: how many checks gave a warning
         return translate("Checkup", "Nothing failed, {WARNED} to look at").format(
             WARNED=warned
         )
 
+    #: result of the whole checkup: every check passed
     return translate("Checkup", "All good")
 
 

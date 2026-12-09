@@ -8,8 +8,8 @@ import dataclasses
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.seek_mark import SeekMarkKind
 from gridplayer.models.sponsor_segment import SponsorSegment
@@ -50,7 +50,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
     settings.set("sponsorblock/enabled", True)
 
     yield
@@ -499,6 +501,22 @@ class TestLookingItUp:
         mocker.patch.object(
             sponsorblock.sponsorblock_fetcher(), "fetch", return_value=None
         )
+
+        block.set_video_url(self._resolved())
+        sponsorblock.sponsorblock_fetcher().fetched.emit(VIDEO_ID, (SPONSOR,))
+
+        assert len(_segment_marks(block)) == 1
+
+    def test_taken_up_again_after_a_failed_load_let_go_of_it(self, block, mocker):
+        """cleanup lets go of the lookup; the next load listens again."""
+
+        mocker.patch.object(block.stream, "load_quality")
+        mocker.patch.object(
+            sponsorblock.sponsorblock_fetcher(), "fetch", return_value=None
+        )
+
+        block.sponsorblock.stop_listening()
+        block.sponsorblock.listen()
 
         block.set_video_url(self._resolved())
         sponsorblock.sponsorblock_fetcher().fetched.emit(VIDEO_ID, (SPONSOR,))

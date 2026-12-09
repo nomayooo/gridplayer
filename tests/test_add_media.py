@@ -8,8 +8,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QDialog, QWidget
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QDialog, QWidget
 
 from gridplayer.dialogs.add_choice import AddedItem
 from gridplayer.models.media_list import (
@@ -37,7 +37,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -90,7 +92,7 @@ class _Cell:
     def play_read(self, uri):
         self.video_params.uri = uri
 
-    def close(self):
+    def close(self, notify=True, can_reopen=True):
         self.is_closing = True
 
 
@@ -194,10 +196,61 @@ class TestFiles:
         manager._ctx.commands.add_recent_uris.assert_called_once_with([a])
 
     def test_one_that_is_gone_tells_so(self, manager, tmp_path):
-        _add(manager, [tmp_path / "gone.mp4"])
+        """Named, with why, not taken for something that isn't a video
+        (#240: a file on a share that couldn't be reached)."""
+
+        gone = tmp_path / "gone.mp4"
+
+        _add(manager, [gone])
 
         assert manager.added == []
-        assert manager.errors
+        assert len(manager.errors) == 1
+        assert str(gone) in manager.errors[0]
+
+    def test_one_that_is_gone_beside_one_that_is_there_is_warned_of(
+        self, manager, tmp_path
+    ):
+        (a,) = _touch(tmp_path, "a.mp4")
+        gone = tmp_path / "gone.mp4"
+
+        videos = _add(manager, [a, gone])
+
+        assert [video.uri for video in videos] == [a]
+        assert manager.errors == []
+        assert len(manager.warnings) == 1
+        assert str(gone) in manager.warnings[0]
+
+    def test_one_that_cannot_be_reached_says_why(self, manager, tmp_path, monkeypatch):
+        gone = tmp_path / "share" / "gone.mp4"
+        stat = Path.stat
+
+        def unreachable(path, *args, **kwargs):
+            if path == gone:
+                raise OSError(0, "The semaphore timeout period has expired")
+            return stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", unreachable)
+
+        _add(manager, [gone])
+
+        assert "The semaphore timeout period has expired" in manager.errors[0]
+
+    def test_a_list_that_cannot_be_reached_says_so(
+        self, manager, tmp_path, monkeypatch
+    ):
+        gone = tmp_path / "share" / "list.m3u"
+        stat = Path.stat
+
+        def unreachable(path, *args, **kwargs):
+            if path == gone:
+                raise OSError(0, "The semaphore timeout period has expired")
+            return stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", unreachable)
+
+        _add(manager, [gone])
+
+        assert str(gone) in manager.errors[0]
 
     def test_and_is_not_remembered_as_recent(self, manager, tmp_path):
         _add(manager, [tmp_path / "gone.mp4"])
@@ -434,6 +487,21 @@ class TestACellWaitingForItsList:
 
         reading.assert_not_called()
         assert manager.cells_reading == 0
+
+    def test_several_are_read_together(self, manager, mocker):
+        # read one after another, none would get past the barrier
+        together = threading.Barrier(3, timeout=5)
+
+        def _fetch(url, **kwargs):
+            together.wait()
+            return b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg0.ts\n"
+
+        mocker.patch.object(add_videos, "fetch_list_url", side_effect=_fetch)
+        urls = [f"http://tv/live/{i}/index.m3u8" for i in range(3)]
+
+        videos = _add(manager, urls)
+
+        assert sorted(str(video.uri) for video in videos) == urls
 
     def test_a_link_that_turns_out_to_be_one_video_plays_it(self, manager, mocker):
         mocker.patch.object(
@@ -1366,7 +1434,7 @@ class TestShownAsItIsRead:
         assert what[0].name == "Big"
         assert manager.added == []
 
-        dialog.done(QDialog.Accepted)
+        dialog.done(QDialog.DialogCode.Accepted)
         _wait_for_reading(manager)
 
         (batch,) = manager.added
