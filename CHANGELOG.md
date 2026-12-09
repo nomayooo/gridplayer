@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Take in upstream GridPlayer's latest: Qt 6, MPV as the default driver, the Video Parameters window, Free Tiles and Mosaic, undo in Edit Grid, Recently Closed, picture controls and volume past 100%. Our Duplicate and Delete File stay. With one video shown, its name goes in front of the window's title. Grid Undo is Ctrl+Alt+Z and Redo Ctrl+Y outside the editors, and Bring to Front and Send to Back are Ctrl+Alt+Click and Ctrl+Alt+Shift+Click ([#83](https://github.com/nomayooo/gridplayer/pull/83))
+
 ## [0.6.0] - 2026-11-26
 
 ### Changed
