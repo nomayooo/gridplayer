@@ -11,7 +11,9 @@ set -e
 mkdir -p build/vlc
 curl -fsSL -o "build/$VLC_ARCHIVE" "$VLC_URL"
 echo "$VLC_SHA256 *build/$VLC_ARCHIVE" | sha256sum -c -
-unzip -q -o "build/$VLC_ARCHIVE" -d build/vlc
+# by Windows' own PowerShell: the arm image's Git Bash has no unzip
+powershell -NoProfile -Command \
+    "\$ErrorActionPreference = 'Stop'; Expand-Archive -Force -LiteralPath 'build/$VLC_ARCHIVE' -DestinationPath 'build/vlc'"
 
 libvlc="$PWD/build/vlc/vlc-$VLC_VERSION/libvlc.dll"
 test -f "$libvlc"
