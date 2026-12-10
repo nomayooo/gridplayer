@@ -746,6 +746,8 @@ class ManageFavouritesDialog(QDialog):
 
     # the videos to open here, and the lists of them for new windows
     open_requested = pyqtSignal(object, object)
+    # the lists of videos to open, each in a new window, none here
+    open_apart_requested = pyqtSignal(object)
 
     def __init__(
         self,
@@ -809,6 +811,20 @@ class ManageFavouritesDialog(QDialog):
             QIcon.fromTheme("add-files"), translate("Favourites", "Open"), self
         )
         self.open_button.clicked.connect(self.open_selected)
+
+        self.new_window_button = QPushButton(
+            QIcon.fromTheme("open-in-browser"),
+            translate("Favourites", "Open in New Window"),
+            self,
+        )
+        self.new_window_button.setToolTip(
+            translate(
+                "Favourites",
+                "Opens those selected in a new GridPlayer window,"
+                " this one left as it is",
+            )
+        )
+        self.new_window_button.clicked.connect(self.open_selected_in_new_window)
         self.tree.itemDoubleClicked.connect(lambda item, _: self._open([item]))
 
         # the video under the mouse shown moving, a moment after it rests
@@ -979,6 +995,7 @@ class ManageFavouritesDialog(QDialog):
 
         actions = QHBoxLayout()
         actions.addWidget(self.open_button)
+        actions.addWidget(self.new_window_button)
         for editing in (
             self.new_folder_button,
             self.rename_button,
@@ -989,8 +1006,6 @@ class ManageFavouritesDialog(QDialog):
             # nothing to change in what is only shown
             editing.setVisible(not is_read_only)
         actions.addStretch(1)
-        actions.addWidget(sort_label)
-        actions.addWidget(self.sort_box)
 
         cover_actions = QHBoxLayout()
         cover_actions.addWidget(self.find_cover_button)
@@ -1012,6 +1027,10 @@ class ManageFavouritesDialog(QDialog):
         views_bar.addWidget(self.cover_by_label)
         views_bar.addWidget(self.cover_height_box)
         views_bar.addStretch(1)
+        # how they are shown, as the view is: off the row of buttons, for it
+        # to fit a narrow window
+        views_bar.addWidget(sort_label)
+        views_bar.addWidget(self.sort_box)
 
         layout = QVBoxLayout(self)
         layout.addLayout(views_bar)
@@ -1364,6 +1383,17 @@ class ManageFavouritesDialog(QDialog):
         self.open_selected()
         self.accept()
 
+    def open_selected_in_new_window(self):
+        """Those picked opened as Open opens them, but what Open opens here
+        in a new window of its own; a folder that Open gives a window of its
+        own still one."""
+
+        here, apart = self._to_open(self.tree.selectedItems())
+        windows = ([here] if here else []) + apart
+
+        if windows:
+            self.open_apart_requested.emit(windows)
+
     def _open(self, tree_items):
         here, apart = self._to_open(tree_items)
 
@@ -1639,6 +1669,7 @@ class ManageFavouritesDialog(QDialog):
         self.move_button.setEnabled(bool(selected))
         is_any_to_open = any(self._to_open(selected))
         self.open_button.setEnabled(is_any_to_open)
+        self.new_window_button.setEnabled(is_any_to_open)
         self.open_close_button.setEnabled(is_any_to_open)
 
         self._update_cover_buttons()
@@ -1994,11 +2025,11 @@ class ManageFavouritesDialog(QDialog):
         return answer == QMessageBox.Yes
 
     @classmethod
-    def edit(cls, parent, favourites: Favourites, on_open=None) -> Favourites | None:
+    def edit(
+        cls, parent, favourites: Favourites, on_open=None, on_open_apart=None
+    ) -> Favourites | None:
         dialog = cls(favourites=favourites, parent=parent)
-
-        if on_open is not None:
-            dialog.open_requested.connect(on_open)
+        dialog._connect_open(on_open, on_open_apart)
 
         if dialog.exec():
             return dialog.favourites()
@@ -2006,15 +2037,27 @@ class ManageFavouritesDialog(QDialog):
         return None
 
     @classmethod
-    def browse(cls, parent, favourites: Favourites, title: str, on_open=None) -> None:
+    def browse(
+        cls,
+        parent,
+        favourites: Favourites,
+        title: str,
+        on_open=None,
+        on_open_apart=None,
+    ) -> None:
         """Shown read only, to be looked through and opened from; nothing
         kept from it."""
 
         dialog = cls(
             favourites=favourites, is_read_only=True, title=title, parent=parent
         )
-
-        if on_open is not None:
-            dialog.open_requested.connect(on_open)
+        dialog._connect_open(on_open, on_open_apart)
 
         dialog.exec()
+
+    def _connect_open(self, on_open, on_open_apart):
+        if on_open is not None:
+            self.open_requested.connect(on_open)
+
+        if on_open_apart is not None:
+            self.open_apart_requested.connect(on_open_apart)
