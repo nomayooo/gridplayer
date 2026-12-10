@@ -36,7 +36,7 @@ def opening(stored, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(manager_module.QFileDialog, "getExistingDirectory", pick)
 
-    def browse(parent, favourites, title, on_open=None):
+    def browse(parent, favourites, title, on_open=None, on_open_apart=None):
         state.shown.append((title, favourites, on_open))
 
     monkeypatch.setattr(manager_module.ManageFavouritesDialog, "browse", browse)

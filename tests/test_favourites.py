@@ -766,7 +766,7 @@ class TestMakingOne:
         assert stored["favourites"] == edited
 
     def test_opened_from_the_manager_into_the_grid(self, stored, monkeypatch):
-        def edit(parent, favourites, on_open):
+        def edit(parent, favourites, on_open, on_open_apart=None):
             on_open([favourites.root[0]], [])
             return None
 
@@ -2139,7 +2139,7 @@ class TestOpenedPausedFromTheManager:
         apart_file.write_bytes(b"video")
         apart = FavouriteVideo(name="Apart", path=apart_file)
 
-        def edit(parent, favourites, on_open):
+        def edit(parent, favourites, on_open, on_open_apart=None):
             on_open([favourites.root[0]], [[apart]])
             return None
 
@@ -2276,3 +2276,79 @@ class TestTheOpenAfterBox:
         ImportPlaylistsDialog.ask(None, _favourites(), ["Mix"])
 
         assert "favourites/open_after_import" not in undated
+
+
+class TestOpenInNewWindowFromTheManager:
+    """Open in New Window: each list in a new window of its own, paused;
+    none here, even with this window empty."""
+
+    @pytest.fixture
+    def files(self, tmp_path):
+        made = []
+        for name in ("one", "two"):
+            path = tmp_path / f"{name}.mp4"
+            path.write_bytes(b"video")
+            made.append(FavouriteVideo(name=name, path=path))
+        return made
+
+    def _opened_apart(self, monkeypatch, windows):
+        def edit(parent, favourites, on_open, on_open_apart=None):
+            on_open_apart(windows)
+            return None
+
+        monkeypatch.setattr(manager_module.ManageFavouritesDialog, "edit", edit)
+        manager = _manager()
+        manager._ctx.commands.is_videos = lambda: False
+
+        manager.cmd_manage_favourites()
+
+        return manager._ctx.commands
+
+    def test_none_here_even_with_this_window_empty(self, stored, files, monkeypatch):
+        from gridplayer.params.static import VideoInitialState
+
+        commands = self._opened_apart(monkeypatch, [files])
+
+        commands.add_favourite_videos.assert_not_called()
+        ((videos,), _) = commands.open_in_new_window.call_args
+        assert [v.uri for v in videos] == [f.path for f in files]
+        assert {v.playback_state for v in videos} == {VideoInitialState.PAUSED}
+
+    def test_each_list_a_window_of_its_own(self, stored, files, monkeypatch):
+        commands = self._opened_apart(monkeypatch, [files[:1], files[1:]])
+
+        windows = [c.args[0] for c in commands.open_in_new_window.call_args_list]
+        assert [[v.uri for v in w] for w in windows] == [
+            [files[0].path],
+            [files[1].path],
+        ]
+
+    def test_a_folder_names_its_window(self, stored, files, monkeypatch):
+        from gridplayer.models.favourites import FolderVideos
+
+        commands = self._opened_apart(monkeypatch, [FolderVideos(files, "Beach")])
+
+        assert commands.open_in_new_window.call_args.kwargs == {"title": "Beach"}
+
+    def test_from_a_playlist_folder_too(self, stored, files, monkeypatch, tmp_path):
+        shown = []
+
+        def browse(parent, favourites, title, on_open=None, on_open_apart=None):
+            shown.append(on_open_apart)
+
+        monkeypatch.setattr(manager_module.ManageFavouritesDialog, "browse", browse)
+        monkeypatch.setattr(
+            manager_module.QFileDialog,
+            "getExistingDirectory",
+            lambda *a, **k: str(tmp_path),
+        )
+        manager = _manager()
+        manager._ctx.commands.is_videos = lambda: False
+        # a playlist in it, as read
+        manager._playlists_in = lambda folder, problems: [files[0]]
+
+        manager.cmd_open_playlist_folder()
+        shown[0]([files])
+
+        manager._ctx.commands.add_favourite_videos.assert_not_called()
+        manager._ctx.commands.open_in_new_window.assert_called_once()
