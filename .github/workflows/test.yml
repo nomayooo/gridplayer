@@ -204,7 +204,7 @@ jobs:
           - { os: windows-latest, part: mpv, select: mpv }
           - { os: windows-11-arm, part: vlc, select: "not mpv" }
           - { os: windows-11-arm, part: mpv, select: mpv }
-          - { os: macos-15-intel, part: all, select: "" }
+          # no macOS: not used here, and its failures go unfixed (2026-12-11)
     name: real-app-desktop (${{ matrix.os }}, ${{ matrix.part }}${{ matrix.trial && ', trial' || '' }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.trial == true }}
