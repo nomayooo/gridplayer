@@ -288,6 +288,21 @@ class TestSeeThrough:
 
         title.close()
 
+    def test_the_parameters_button_beside_it_as_much(self):
+        from gridplayer.widgets.video_overlay_buttons import (
+            OverlayExitButton,
+            OverlayParametersButton,
+        )
+
+        parameters = OverlayParametersButton()
+        close = OverlayExitButton()
+
+        assert parameters.fill_color.alphaF() == pytest.approx(0.5, abs=0.01)
+        assert close.fill_color.alphaF() == pytest.approx(0.7, abs=0.01)
+
+        parameters.close()
+        close.close()
+
     def test_the_other_boxes_keep_theirs(self, seek_bar):
         assert BOX_FILL_ALPHA == 0.7
         assert seek_bar.fill_color.alphaF() == pytest.approx(0.7, abs=0.01)
