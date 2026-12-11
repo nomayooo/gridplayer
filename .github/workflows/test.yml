@@ -34,11 +34,8 @@ jobs:
           - { os: ubuntu-latest, python-version: "3.11" }
           - { os: ubuntu-latest, python-version: "3.14" }
           - { os: ubuntu-latest, python-version: "3.15" }
-          # what is only true on the other two shows there. macOS on Intel:
-          # GitHub often has no arm64 Mac to give, and a job left waiting
-          # 15 min is cancelled
+          # what is only true on Windows shows there
           - { os: windows-latest, python-version: "3.14" }
-          - { os: macos-15-intel, python-version: "3.14" }
           # arm64, as the Windows and Linux packages are built for it too
           - { os: windows-11-arm, python-version: "3.14" }
           - { os: ubuntu-24.04-arm, python-version: "3.14" }
@@ -87,10 +84,6 @@ jobs:
         env:
           BUILD_WIN_ARCH: arm64
         run: scripts/windows/ci_unpack_vlc.sh
-
-      - name: Install VLC
-        if: runner.os == 'macOS'
-        run: brew install --cask vlc
 
       - name: Run tests
         run: uv run --locked pytest
@@ -190,11 +183,10 @@ jobs:
             build/real-app
             !build/real-app/**/home
 
-  # Every scenario on Windows and macOS. Windows's VLC ones and MPV ones side
-  # by side, as on Linux; macOS's on one Intel runner: an arm64 one was most
-  # often not to be had, and the job cancelled after 15 min of waiting
-  # (2026-11-18, -19). A system new here goes in with trial: true, which
-  # holds no release up, until it has passed
+  # Every scenario on Windows, its VLC ones and MPV ones side by side, as on
+  # Linux. No macOS: not used here, its failures went unfixed (2026-12-11).
+  # A system new here goes in with trial: true, which holds no release up,
+  # until it has passed
   real-app-desktop:
     strategy:
       fail-fast: false
@@ -204,7 +196,6 @@ jobs:
           - { os: windows-latest, part: mpv, select: mpv }
           - { os: windows-11-arm, part: vlc, select: "not mpv" }
           - { os: windows-11-arm, part: mpv, select: mpv }
-          # no macOS: not used here, and its failures go unfixed (2026-12-11)
     name: real-app-desktop (${{ matrix.os }}, ${{ matrix.part }}${{ matrix.trial && ', trial' || '' }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.trial == true }}
@@ -216,8 +207,7 @@ jobs:
     env:
       UV_PYTHON: "3.14"
       # Software MPV only: Windows runners have no OpenGL Hardware MPV can draw
-      # with, and on macOS's each of its scenarios hung till the time limit
-      # (2026-11-16)
+      # with
       REAL_APP_MPV_DRIVERS: mpv_sw
     steps:
       - uses: actions/checkout@v7
@@ -254,12 +244,6 @@ jobs:
           echo "$LIBMPV_SHA256 *build/$LIBMPV_ARCHIVE" | sha256sum -c -
           7z e -y -obuild/libmpv "build/$LIBMPV_ARCHIVE" libmpv-2.dll > /dev/null
           echo "GP_LIBMPV_PATH=$(cygpath -w "$PWD/build/libmpv/libmpv-2.dll")" >> "$GITHUB_ENV"
-
-      - name: Install requirements
-        if: runner.os == 'macOS'
-        run: |
-          brew install ffmpeg mpv
-          brew install --cask vlc
 
       # on trial, three failures are enough to say it's not there yet
       - name: Run the real app
