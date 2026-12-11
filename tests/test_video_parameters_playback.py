@@ -326,6 +326,16 @@ class TestTheTab:
 
 
 class TestSpeed:
+    @pytest.fixture
+    def still_clock(self, monkeypatch):
+        """The time the manager sees held still: a slider's moves come
+        well within one change's moment however slow the machine is."""
+
+        monkeypatch.setattr(
+            "gridplayer.player.managers.video_parameters.time.monotonic",
+            lambda: 100.0,
+        )
+
     def test_it_goes_to_the_videos_picked(self, files):
         manager, blocks = files
         _pick(manager, blocks[0], blocks[1])
@@ -353,7 +363,7 @@ class TestSpeed:
 
         assert _rates(blocks) == [2.0, 2.0, 1.0]
 
-    def test_a_slider_s_moves_are_one_change_to_undo(self, files):
+    def test_a_slider_s_moves_are_one_change_to_undo(self, files, still_clock):
         manager, blocks = files
         slider = _page(manager).speed_slider
 
@@ -375,7 +385,7 @@ class TestSpeed:
         # its own: the synced others don't follow
         blocks[0].sync_rate.emit.assert_not_called()
 
-    def test_the_synced_followers_undone_with_it(self, files):
+    def test_the_synced_followers_undone_with_it(self, files, still_clock):
         manager, blocks = files
         _synced(manager, blocks)
         page = _page(manager)
