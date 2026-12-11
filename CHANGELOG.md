@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- Make the Parameters button beside a video's name as see-through as the name's box ([#85](https://github.com/nomayooo/gridplayer/pull/85))
 - Take in upstream GridPlayer's latest: Qt 6, MPV as the default driver, the Video Parameters window, Free Tiles and Mosaic, undo in Edit Grid, Recently Closed, picture controls and volume past 100%. Our Duplicate and Delete File stay. With one video shown, its name goes in front of the window's title. Grid Undo is Ctrl+Alt+Z and Redo Ctrl+Y outside the editors, and Bring to Front and Send to Back are Ctrl+Alt+Click and Ctrl+Alt+Shift+Click ([#83](https://github.com/nomayooo/gridplayer/pull/83))
 - Set Loop End with no start set makes a loop from the start of the video to there, instead of doing nothing ([#56](https://github.com/nomayooo/gridplayer/pull/56))
 - A video is dragged only once the mouse has moved 20 pixels with its button held, so a click to pause that wobbles is still a click; the distance is set in Settings ([#53](https://github.com/nomayooo/gridplayer/pull/53)), ([#58](https://github.com/nomayooo/gridplayer/pull/58))
