@@ -3,10 +3,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QPoint, QRect, Qt
-from PyQt5.QtGui import QColor, QImage, QRegion
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QPoint, QRect, Qt
+from PyQt6.QtGui import QColor, QImage, QRegion
+from PyQt6.QtWidgets import QApplication, QWidget
 
+from gridplayer.params import env
 from gridplayer.params.actions import ACTIONS
 from gridplayer.params.static import VideoEndAction
 from gridplayer.player.managers.active_block import ActiveBlockManager
@@ -179,7 +180,8 @@ def test_loading_overlay_offers_stop_only():
 
 def test_error_overlay_offers_what_the_cell_can_do():
     overlay = OverlayBlock()
-    overlay.resize(400, 300)
+    # room for all three, in the tests' wide font
+    overlay.resize(640, 300)
     overlay.show()
 
     overlay.set_mode(OverlayMode.ERROR)
@@ -432,8 +434,8 @@ def test_show_overlay_while_loading(mocker):
 
     block = mocker.Mock()
     block._ctx.is_drag_ui = False
+    block._is_layout_drag = False
     block._ctx.is_disable_overlay = False
-    block.is_overlay_fits = True
     block._ctx.is_overlay_hide_on_timeout = False
     block.is_loading = True
     block._is_error = False
@@ -448,8 +450,8 @@ def test_show_overlay_while_loading(mocker):
 def test_show_overlay_on_error(mocker):
     block = mocker.Mock()
     block._ctx.is_drag_ui = False
+    block._is_layout_drag = False
     block._ctx.is_disable_overlay = False
-    block.is_overlay_fits = True
     block._ctx.is_overlay_hide_on_timeout = False
     block.is_loading = False
     block._is_error = True
@@ -555,7 +557,6 @@ def test_overlay_mode_kept_while_it_stays_hidden(
     block = mocker.Mock()
     block._ctx.is_drag_ui = is_drag_ui
     block._ctx.is_disable_overlay = is_disable_overlay
-    block.is_overlay_fits = True
     block.isVisible.return_value = True
 
     VideoBlock.show_overlay(block)
@@ -567,8 +568,8 @@ def test_overlay_mode_kept_while_it_stays_hidden(
 def test_show_overlay_skipped_when_cell_hidden(mocker):
     block = mocker.Mock()
     block._ctx.is_drag_ui = False
+    block._is_layout_drag = False
     block._ctx.is_disable_overlay = False
-    block.is_overlay_fits = True
     block.is_loading = False
     block._is_error = False
     block.status.is_kept_for_picture = False
@@ -577,53 +578,6 @@ def test_show_overlay_skipped_when_cell_hidden(mocker):
     VideoBlock.show_overlay(block)
 
     block.overlay.show.assert_not_called()
-
-
-def test_show_overlay_skipped_when_cell_too_small(mocker):
-    block = mocker.Mock()
-    block._ctx.is_drag_ui = False
-    block._ctx.is_disable_overlay = False
-    block.is_overlay_fits = False
-    block.is_loading = False
-    block._is_error = False
-    block.status.is_kept_for_picture = False
-    block.isVisible.return_value = True
-
-    VideoBlock.show_overlay(block)
-
-    block.overlay.show.assert_not_called()
-
-
-def test_size_policy_hides_overlay_when_cell_too_small(mocker):
-    block = mocker.Mock()
-    block.is_overlay_fits = False
-
-    VideoBlock._apply_overlay_size_policy(block)
-
-    block.overlay_hide_timer.stop.assert_called_once()
-    block.overlay.hide.assert_called_once()
-    block.show_overlay.assert_not_called()
-
-
-def test_size_policy_shows_overlay_when_cell_fits(mocker):
-    block = mocker.Mock()
-    block.is_overlay_fits = True
-    block._ctx.is_overlay_hide_on_timeout = False
-
-    VideoBlock._apply_overlay_size_policy(block)
-
-    block.show_overlay.assert_called_once()
-
-
-def test_size_policy_keeps_overlay_hidden_on_timeout(mocker):
-    block = mocker.Mock()
-    block.is_overlay_fits = True
-    block._ctx.is_overlay_hide_on_timeout = True
-
-    VideoBlock._apply_overlay_size_policy(block)
-
-    block.show_overlay.assert_not_called()
-    block.overlay.hide.assert_not_called()
 
 
 def test_hide_event_unmaps_overlay_even_when_timeout_disabled(mocker):
@@ -739,9 +693,9 @@ def _badge_pixels(badge, size=120) -> QImage:
     badge.resize(size, size)
     badge.set_indicator(DropIndicator.ARROW_RIGHT)
 
-    image = QImage(size, size, QImage.Format_ARGB32)
-    image.fill(Qt.transparent)
-    badge.render(image, QPoint(0, 0), QRegion(), QWidget.DrawChildren)
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    badge.render(image, QPoint(0, 0), QRegion(), QWidget.RenderFlag.DrawChildren)
 
     return image
 
@@ -868,9 +822,9 @@ def _opaque_ring(border_width):
 
 
 def _ring_row(ring):
-    image = QImage(100, 80, QImage.Format_ARGB32)
-    image.fill(Qt.transparent)
-    ring.render(image, QPoint(0, 0), QRegion(), QWidget.DrawChildren)
+    image = QImage(100, 80, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    ring.render(image, QPoint(0, 0), QRegion(), QWidget.RenderFlag.DrawChildren)
 
     return [image.pixelColor(x, 40) for x in range(ring.border_width + 1)]
 
@@ -905,13 +859,13 @@ def test_sync_cell_background_only_fills_when_stopped(mocker):
     block = mocker.Mock()
     block.is_stopped = True
     VideoBlock._sync_cell_background(block)
-    block.setAttribute.assert_called_with(Qt.WA_StyledBackground, True)
+    block.setAttribute.assert_called_with(Qt.WidgetAttribute.WA_StyledBackground, True)
     block.setAutoFillBackground.assert_called_with(True)
 
     block.reset_mock()
     block.is_stopped = False
     VideoBlock._sync_cell_background(block)
-    block.setAttribute.assert_called_with(Qt.WA_StyledBackground, False)
+    block.setAttribute.assert_called_with(Qt.WidgetAttribute.WA_StyledBackground, False)
     block.setAutoFillBackground.assert_called_with(False)
 
 
@@ -921,10 +875,156 @@ def test_set_drag_ui_hides_opaque_overlay_before_chrome_change(mocker):
     block.overlay.is_opaque = True
     order = []
     block.overlay.hide.side_effect = lambda: order.append("hide")
-    block.overlay.set_is_chrome_visible.side_effect = lambda *_a, **_k: order.append(
-        "chrome"
-    )
+    block._sync_overlay_chrome.side_effect = lambda: order.append("chrome")
 
     VideoBlock.set_drag_ui(block, True)
 
     assert order == ["hide", "chrome"]
+
+
+def test_overlays_are_hidden_while_a_tile_is_dragged_and_shown_again(mocker):
+    block = mocker.Mock()
+    block.overlay.is_shown = True
+    block._is_overlay_marks_only = False
+
+    VideoBlock.set_layout_drag(block, True)
+
+    block.overlay.set_out_of_sight.assert_called_once_with(True)
+    block.overlay_hide_timer.stop.assert_called_once()
+
+    VideoBlock.set_layout_drag(block, False)
+
+    block.overlay.set_out_of_sight.assert_called_with(False)
+    block.show_overlay.assert_called_once()
+    assert not block._is_layout_drag
+
+
+@pytest.fixture
+def floating():
+    holder = QWidget()
+    holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    holder.resize(320, 180)
+    overlay = OverlayBlockFloating(holder)
+    overlay.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    overlay.resize(320, 180)
+    holder.show()
+    overlay.show()
+    opacity = overlay.windowOpacity()
+
+    yield overlay, opacity
+
+    overlay.close()
+    holder.close()
+
+
+def test_a_floating_overlay_dragged_over_stays_up_see_through(mocker, floating):
+    overlay, opacity = floating
+    mocker.patch(
+        "gridplayer.widgets.video_overlay.is_compositor_running", return_value=True
+    )
+    mocker.patch.object(env, "IS_LINUX", True)
+
+    overlay.set_out_of_sight(True)
+
+    # not taken away: the press may be its, held still (see set_out_of_sight)
+    assert overlay.isVisible()
+    assert overlay.windowOpacity() == 0
+    assert not overlay.is_shown
+
+    overlay.set_out_of_sight(False)
+
+    assert overlay.windowOpacity() == pytest.approx(opacity)
+    assert overlay.is_shown
+
+
+def test_a_floating_overlay_hidden_meanwhile_is_hidden_once_it_is_over(
+    mocker, floating
+):
+    overlay, _opacity = floating
+    mocker.patch(
+        "gridplayer.widgets.video_overlay.is_compositor_running", return_value=True
+    )
+    mocker.patch.object(env, "IS_LINUX", True)
+    overlay.set_out_of_sight(True)
+
+    overlay.hide()
+    assert overlay.isVisible()
+
+    overlay.set_out_of_sight(False)
+    assert not overlay.isVisible()
+
+
+def test_with_no_compositor_a_floating_overlay_dragged_over_is_hidden(mocker, floating):
+    overlay, opacity = floating
+    mocker.patch(
+        "gridplayer.widgets.video_overlay.is_compositor_running", return_value=False
+    )
+    mocker.patch.object(env, "IS_LINUX", True)
+    mocker.patch.object(env, "IS_MACOS", False)
+
+    overlay.set_out_of_sight(True)
+
+    assert not overlay.isVisible()
+    assert overlay.windowOpacity() == pytest.approx(opacity)
+
+
+def test_on_windows_a_floating_overlay_dragged_over_is_hidden(mocker, floating):
+    overlay, _opacity = floating
+    mocker.patch(
+        "gridplayer.widgets.video_overlay.is_compositor_running", return_value=True
+    )
+    mocker.patch.object(env, "IS_LINUX", False)
+    mocker.patch.object(env, "IS_MACOS", False)
+
+    overlay.set_out_of_sight(True)
+
+    assert not overlay.isVisible()
+
+
+def test_on_macos_a_floating_overlay_dragged_over_stays_up_see_through(
+    mocker, floating
+):
+    # macOS has no mouse grab: hidden, it would drop the rest of the drag
+    overlay, opacity = floating
+    mocker.patch(
+        "gridplayer.widgets.video_overlay.is_compositor_running", return_value=False
+    )
+    mocker.patch.object(env, "IS_LINUX", False)
+    mocker.patch.object(env, "IS_MACOS", True)
+
+    overlay.set_out_of_sight(True)
+
+    assert overlay.isVisible()
+    assert overlay.windowOpacity() == 0
+
+    overlay.set_out_of_sight(False)
+
+    assert overlay.windowOpacity() == pytest.approx(opacity)
+
+
+def test_an_overlay_not_to_be_shown_once_a_tile_is_let_go_of_is_hidden(mocker):
+    block = mocker.Mock()
+    block.overlay.is_shown = True
+    # the overlay turned off meanwhile, say
+    block.show_overlay.return_value = False
+    block._is_overlay_marks_only = False
+    order = []
+    # hidden, with no marks to keep it up for
+    block.put_overlay_away.side_effect = lambda: order.append("hide")
+    block.overlay.set_out_of_sight.side_effect = lambda is_out: order.append(is_out)
+
+    VideoBlock.set_layout_drag(block, True)
+    VideoBlock.set_layout_drag(block, False)
+
+    # hidden while still out of sight: never seen again
+    assert order == [True, "hide", False]
+
+
+def test_an_overlay_hidden_before_a_tile_is_dragged_stays_hidden(mocker):
+    block = mocker.Mock()
+    block.overlay.is_shown = False
+
+    VideoBlock.set_layout_drag(block, True)
+    VideoBlock.set_layout_drag(block, False)
+
+    block.show_overlay.assert_not_called()

@@ -6,13 +6,13 @@ the grid with their A-B loops.
 The real-app scenario favourites drives them in the player itself.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget
+from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import (
@@ -1551,7 +1551,7 @@ class TestTheManageWindow:
         assert favourites.items_at((1,)) == [_video("Top", loops=[(1000, 2000)])]
 
     def test_removed_with_what_it_holds(self, monkeypatch):
-        asked = _answered(monkeypatch, QMessageBox.Yes)
+        asked = _answered(monkeypatch, QMessageBox.StandardButton.Yes)
         dialog = ManageFavouritesDialog(_favourites())
         _tree_item(dialog, 1).setSelected(True)
         _tree_item(dialog, 0).setSelected(True)
@@ -1562,7 +1562,7 @@ class TestTheManageWindow:
         assert asked == ['Remove the folder "Music" and everything in it?']
 
     def test_a_folder_kept_when_not_sure(self, monkeypatch):
-        _answered(monkeypatch, QMessageBox.No)
+        _answered(monkeypatch, QMessageBox.StandardButton.No)
         dialog = ManageFavouritesDialog(_favourites())
         _tree_item(dialog, 1).setSelected(True)
         _tree_item(dialog, 0).setSelected(True)
@@ -1572,7 +1572,7 @@ class TestTheManageWindow:
         assert dialog.favourites() == _favourites()
 
     def test_folders_asked_about_together(self, monkeypatch):
-        asked = _answered(monkeypatch, QMessageBox.Yes)
+        asked = _answered(monkeypatch, QMessageBox.StandardButton.Yes)
         dialog = ManageFavouritesDialog(_favourites())
         _tree_item(dialog, 1).setSelected(True)
         _tree_item(dialog, 2).setSelected(True)
@@ -1583,7 +1583,7 @@ class TestTheManageWindow:
         assert asked == ["Remove 2 folders and everything in them?"]
 
     def test_videos_alone_removed_without_asking(self, monkeypatch):
-        asked = _answered(monkeypatch, QMessageBox.No)
+        asked = _answered(monkeypatch, QMessageBox.StandardButton.No)
         dialog = ManageFavouritesDialog(_favourites())
         _tree_item(dialog, 0).setSelected(True)
         _tree_item(dialog, 1, 0).setSelected(True)
@@ -1722,7 +1722,7 @@ class TestTheManageWindow:
 
 
 def _at(day: int) -> datetime:
-    return datetime(2026, 10, day, 12, tzinfo=timezone.utc)
+    return datetime(2026, 10, day, 12, tzinfo=UTC)
 
 
 class TestWhenAdded:
@@ -1895,10 +1895,16 @@ class TestSortingTheManageWindow:
 
     def test_dragged_only_in_their_own_order(self):
         dialog = _sorted(FavouritesSort.NAME)
-        assert dialog.tree.dragDropMode() == dialogs.QAbstractItemView.NoDragDrop
+        assert (
+            dialog.tree.dragDropMode()
+            == dialogs.QAbstractItemView.DragDropMode.NoDragDrop
+        )
 
         dialog.sort_box.setCurrentIndex(dialog.sort_box.findData(FavouritesSort.OWN))
-        assert dialog.tree.dragDropMode() == dialogs.QAbstractItemView.InternalMove
+        assert (
+            dialog.tree.dragDropMode()
+            == dialogs.QAbstractItemView.DragDropMode.InternalMove
+        )
 
     def test_open_folders_and_those_picked_stay_so(self):
         dialog = ManageFavouritesDialog(_sortable())

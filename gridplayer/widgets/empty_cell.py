@@ -1,13 +1,14 @@
-from PyQt5.QtCore import QEvent, QRectF, QSize, Qt
-from PyQt5.QtGui import (
+from PyQt6.QtCore import QEvent, QRectF, QSize, Qt
+from PyQt6.QtGui import (
     QFont,
     QPainter,
     QPainterPath,
 )
-from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from gridplayer.params.static import FONT_SIZE_BIG_INFO, INFO_LABEL_MIN_SIZE
 from gridplayer.utils.drop_zone import DropIndicator
+from gridplayer.widgets.canvas import take_canvas_color
 from gridplayer.widgets.cell_chrome import (
     TEXT_ALPHA,
     chrome_color,
@@ -25,15 +26,17 @@ PLUS_BAR_MAX = 6.0
 
 class EmptyCell(QWidget):
     is_empty_cell = True
+    # in the colour picked for behind the videos, see widgets/canvas.py
+    is_on_canvas = True
 
     def __init__(self, message=None, **kwargs):
         super().__init__(**kwargs)
 
         self._message = message
 
-        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setAutoFillBackground(True)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -49,14 +52,15 @@ class EmptyCell(QWidget):
                 self._message,
                 parent=self.parent(),
             )
-            self._message_label.setAlignment(Qt.AlignCenter)
+            self._message_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self._message_label.setWordWrap(True)
             self._message_label.setMargin(20)
-            font = QFont("Hack", FONT_SIZE_BIG_INFO, QFont.Bold)
+            font = QFont("Hack", FONT_SIZE_BIG_INFO, QFont.Weight.Bold)
             self._message_label.setFont(font)
 
             layout.addWidget(self._message_label)
 
+        take_canvas_color(self)
         self._apply_colors()
 
     def set_drop_indicator(self, indicator: DropIndicator):
@@ -96,7 +100,7 @@ class EmptyCell(QWidget):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == QEvent.PaletteChange:
+        if event.type() == QEvent.Type.PaletteChange:
             self._apply_colors()
 
     def _apply_colors(self):
@@ -142,5 +146,5 @@ class EmptyCell(QWidget):
             QRectF(cx - bar / 2, cy - plus, bar, plus * 2), cap, cap
         )
 
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.fillPath(horizontal.united(vertical), chrome_color(self))

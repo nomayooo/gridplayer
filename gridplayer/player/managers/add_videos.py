@@ -4,12 +4,13 @@ import itertools
 import logging
 import threading
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
 from pydantic import ValidationError
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, qApp
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog
 
 from gridplayer.dialogs.add_choice import (
     AddChoiceDialog,
@@ -30,6 +31,7 @@ from gridplayer.models.video_uri import URL_ALLOWED_SCHEMES
 from gridplayer.params.extensions import (
     SUPPORTED_AUDIO_EXT,
     SUPPORTED_MEDIA_EXT,
+    SUPPORTED_STRM_EXT,
     SUPPORTED_VIDEO_EXT,
 )
 from gridplayer.params.static import (
@@ -52,6 +54,7 @@ from gridplayer.utils.list_files import (
     ListTooLargeError,
     decode_list_text,
     is_list_file_name,
+    is_list_path,
     looks_like_list,
 )
 from gridplayer.utils.list_progress import ReadingStopped, Throttled, reading_txt
@@ -68,6 +71,7 @@ from gridplayer.utils.media_import import (
     recent_uris,
 )
 from gridplayer.utils.misc import is_url
+from gridplayer.utils.network_errors import log_failure
 from gridplayer.utils.next_file import MAX_MISSING_FILES, ScanRules
 from gridplayer.utils.off_thread import interface_first
 from gridplayer.utils.qt import count_txt, translate
@@ -83,6 +87,11 @@ from gridplayer.utils.web_lists import (
 # at, to stop there if it is no list: a live stream behind a link like a
 # list's would otherwise be read for as long as it goes on
 LIST_SNIFF_BYTES = 64 * 1024
+
+# links read together for the cells waiting on them, to tell a list from a
+# stream: one at a time, 16 links to HLS streams took 2.5-5.5 s on Windows
+# before the last was read. Each may be a list as large as player/list_max_mb
+CELLS_READ_AT_ONCE = 8
 
 # what the viewer picked in place of the ways to put things into cells
 _ADD_TO_CELL = "add_to_cell"
@@ -191,7 +200,7 @@ class _Reader(QObject):
         except ReadingStopped:
             expanded = Expanded()
         except Exception as e:
-            logging.getLogger(__name__).exception("Failed to read what was added")
+            log_failure(logging.getLogger(__name__), "Failed to read what was added", e)
             expanded = Expanded(
                 failed=tuple((uri, str(e)) for uri in reading.request.uris)
             )
@@ -235,8 +244,9 @@ class _Reader(QObject):
 
 
 class _CellReader(QObject):
-    """Reads the lists cells wait for, off the interface thread, one cell's
-    after another, and says how far each has got."""
+    """Reads the lists cells wait for, off the interface thread, up to
+    CELLS_READ_AT_ONCE cells' at a time, whoever asked, and says how far each
+    has got. Each is done as it is read, in no order."""
 
     # the waiting cell's video id, what is told, how many, and of what: the
     # bytes downloaded of those there are to come, if that is known, or the
@@ -247,42 +257,40 @@ class _CellReader(QObject):
     # the cell waits no more, closed
     done = pyqtSignal(object, object)
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self._pool = ThreadPoolExecutor(
+            max_workers=CELLS_READ_AT_ONCE, thread_name_prefix="add-media-cells"
+        )
+
     def read(self, cells: list[tuple], rules: ScanRules, max_list_bytes: int) -> None:
-        threading.Thread(
-            target=self._read,
-            args=(cells, rules, max_list_bytes),
-            daemon=True,
-            name="add-media-cells",
-        ).start()
-
-    def _read(self, cells, rules, max_list_bytes):
-        with interface_first():
-            self._read_each(cells, rules, max_list_bytes)
-
-    def _read_each(self, cells, rules, max_list_bytes):
         for video_id, uris, stop in cells:
-            if stop.is_set():
-                self.done.emit(video_id, None)
-                continue
+            self._pool.submit(self._read, video_id, uris, stop, rules, max_list_bytes)
 
-            tell = Throttled(
-                lambda what, count, of=None, video_id=video_id: self.progress.emit(
-                    video_id, what, count, of
-                ),
-                stop=stop,
-            )
+    def _read(self, video_id, uris, stop, rules, max_list_bytes):
+        with interface_first():
+            self._read_one(video_id, uris, stop, rules, max_list_bytes)
 
-            try:
-                expanded = expand_inputs(
-                    uris, rules, **list_readers(tell, max_list_bytes)
-                )
-            except ReadingStopped:
-                expanded = None
-            except Exception as e:
-                logging.getLogger(__name__).exception("Failed to read what was added")
-                expanded = Expanded(failed=tuple((uri, str(e)) for uri in uris))
+    def _read_one(self, video_id, uris, stop, rules, max_list_bytes):
+        if stop.is_set():
+            self.done.emit(video_id, None)
+            return
 
-            self.done.emit(video_id, expanded)
+        tell = Throttled(
+            lambda what, count, of=None: self.progress.emit(video_id, what, count, of),
+            stop=stop,
+        )
+
+        try:
+            expanded = expand_inputs(uris, rules, **list_readers(tell, max_list_bytes))
+        except ReadingStopped:
+            expanded = None
+        except Exception as e:
+            log_failure(logging.getLogger(__name__), "Failed to read what was added", e)
+            expanded = Expanded(failed=tuple((uri, str(e)) for uri in uris))
+
+        self.done.emit(video_id, expanded)
 
 
 def fetch_list_url(url: str, progress=None, max_bytes=None) -> bytes:
@@ -378,13 +386,7 @@ def _is_read_slowly(uri: str) -> bool:
     if is_url(uri):
         return is_list_url(uri) or is_web_list_url(uri)
 
-    if is_list_file_name(uri):
-        return True
-
-    try:
-        return Path(uri).is_dir()
-    except OSError:
-        return False
+    return is_list_path(Path(uri))
 
 
 class AddVideosManager(ManagerBase):
@@ -454,7 +456,7 @@ class AddVideosManager(ManagerBase):
             parent=self.parent(),
             caption=translate("Dialog - Add Files", "Add Files", "Header"),
         )
-        dialog.setFileMode(QFileDialog.ExistingFiles)
+        dialog.setFileMode(QFileDialog.FileMode.ExistingFiles)
 
         dialog.setNameFilters(media_name_filters())
 
@@ -490,10 +492,10 @@ class AddVideosManager(ManagerBase):
         if not self.is_clipboard_full():
             return
 
-        self.add_media(extract_mime_uris(qApp.clipboard().mimeData()))
+        self.add_media(extract_mime_uris(QApplication.clipboard().mimeData()))
 
     def is_clipboard_full(self):
-        return bool(extract_mime_uris(qApp.clipboard().mimeData()))
+        return bool(extract_mime_uris(QApplication.clipboard().mimeData()))
 
     def add_media(self, uris, drop=None):
         """Put files, folders, list files and links into cells.
@@ -562,9 +564,11 @@ class AddVideosManager(ManagerBase):
                 translate("Adding", "Add just this video, or its playlist?"),
                 [AddedItem(uri, "add-url")],
                 [
+                    #: choice for a link to a video inside a YouTube playlist
                     AddOption("video", translate("Adding", "Just this video")),
                     AddOption(
                         "playlist",
+                        #: choice for a link to a video inside a YouTube playlist
                         translate("Adding", "The whole playlist"),
                         about=translate(
                             "Adding", "Plays the playlist from this video."
@@ -598,7 +602,7 @@ class AddVideosManager(ManagerBase):
 
         self._is_reading = True
         self._is_cursor_busy = True
-        QApplication.setOverrideCursor(Qt.BusyCursor)
+        QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
 
         self._reading = _Reading(request)
         self._told = None
@@ -702,7 +706,7 @@ class AddVideosManager(ManagerBase):
             return
 
         request, expanded, groups = asked
-        choice = dialog.choice() if result == QDialog.Accepted else None
+        choice = dialog.choice() if result == QDialog.DialogCode.Accepted else None
 
         if choice is not None:
             self._place_as(request, expanded, groups, choice)
@@ -713,7 +717,7 @@ class AddVideosManager(ManagerBase):
         dialog, self._dialog = self._dialog, None
 
         if dialog is not None:
-            dialog.done(QDialog.Rejected)
+            dialog.done(QDialog.DialogCode.Rejected)
             dialog.deleteLater()
 
     def _restore_cursor(self):
@@ -858,7 +862,7 @@ class AddVideosManager(ManagerBase):
         groups = list(expanded.groups)
 
         if not groups:
-            block.close()
+            block.close(can_reopen=False)
             self.failed.emit(expanded.failed, True)
             return
 
@@ -884,7 +888,7 @@ class AddVideosManager(ManagerBase):
         first = _first_playable(read)
 
         if first is None:
-            block.close()
+            block.close(can_reopen=False)
             self.failed.emit((), True)
             return False
 
@@ -963,8 +967,10 @@ class AddVideosManager(ManagerBase):
                 recent_uris(group for group in groups if _is_openable(group))
             )
 
-        if expanded.failed:
-            self.failed.emit(expanded.failed, False)
+        failed = (*expanded.failed, *_files_not_there(groups))
+
+        if failed:
+            self.failed.emit(failed, not is_opened)
 
     def _add_mode(self, groups, drop, ask=None):
         """How to put the groups into cells, as the playlist says or as the
@@ -1045,18 +1051,15 @@ class AddVideosManager(ManagerBase):
         is_added, is_warned_again = ManyCellsDialog.ask(cells, self.parent())
 
         if is_added and not is_warned_again:
-            Settings().set("playlist/warn_many_cells", False)
-
-            if PlaylistSettings().is_overridden("playlist/warn_many_cells"):
-                PlaylistSettings().set("playlist/warn_many_cells", False)
+            PlaylistSettings().set_from_now_on("playlist/warn_many_cells", False)
 
         return is_added
 
     def _open_in_cells(self, cells, drop) -> bool:
         videos = [video for video in map(self._video_for, cells) if video is not None]
 
+        # what could not be opened is told along with the rest
         if not videos:
-            self.failed.emit((), True)
             return False
 
         self._put_in_cells(videos, drop)
@@ -1134,8 +1137,11 @@ class _Question(NamedTuple):
 
 def _question_txt(count: int) -> str:
     if count == 1:
+        #: heading of the window asking how to add what was dropped or opened
         return translate("Adding", "Add 1 item")
 
+    #: heading of the window asking how to add what was dropped or opened; items are
+    #: files, folders or links
     return translate("Adding", "Add {COUNT} items").format(COUNT=count_txt(count))
 
 
@@ -1215,7 +1221,8 @@ def favourite_as_video(favourite, is_paused: bool = False) -> Video | None:
 def _video(uri, **fields) -> Video | None:
     try:
         return Video(uri=uri, **{k: v for k, v in fields.items() if v is not None})
-    except ValidationError:
+    # before 3.14, Path.is_file() raises on a share that can't be reached
+    except (ValidationError, OSError):
         return None
 
 
@@ -1261,6 +1268,28 @@ def _places_to_try(count: int, start: int):
     return itertools.islice(places, MAX_MISSING_FILES)
 
 
+def _files_not_there(groups) -> list[tuple[str, str]]:
+    """The files added that can't be opened, as (where, why): gone, or on a
+    drive or share that can't be reached, saying which."""
+
+    failed = []
+
+    for group in groups:
+        if isinstance(group, ListInput) or _is_openable(group):
+            continue
+
+        try:
+            Path(group.uri).stat()
+        except OSError as e:
+            why = e.strerror or str(e)
+        else:
+            why = "not a file"
+
+        failed.append((str(group.uri), why))
+
+    return failed
+
+
 def _is_openable(group) -> bool:
     """Whether a thing added can be put into a cell: a list, or a file
     there or a link."""
@@ -1278,7 +1307,13 @@ def _waiting_video(uri: str) -> Video | None:
 
     path = Path(uri)
 
-    return _video(path if path.is_file() else str(path), read_as_list=True)
+    # before 3.14, is_file() raises on a share that can't be reached
+    try:
+        is_file = path.is_file()
+    except OSError:
+        is_file = False
+
+    return _video(path if is_file else str(path), read_as_list=True)
 
 
 def _cell_dropped_on(drop):
@@ -1332,6 +1367,8 @@ def add_options(groups, choices, target, free) -> list:
 
     # one file, asked of only where it may go in the cell it was dropped on
     if len(groups) == 1 and not isinstance(groups[0], ListInput):
+        #: a choice in the window asking how to add what was dropped or opened, for one
+        #: file dropped on a cell
         title = translate("Adding", "In a new cell")
         options = [option._replace(title=title, note="") for option in options]
 
@@ -1340,6 +1377,8 @@ def add_options(groups, choices, target, free) -> list:
 
     to_cell = AddOption(
         _ADD_TO_CELL,
+        #: a choice in the window asking how to add what was dropped or opened: onto the
+        #: list of the cell it was dropped on, to play next
         translate("Adding", "After this cell's video"),
         about=translate("Adding", "The cell plays them next, as a list."),
     )
@@ -1354,30 +1393,41 @@ def _mode_option(groups, mode, free) -> AddOption:
     if mode == AddMode.ONE_CELL:
         return AddOption(
             mode,
+            #: a choice in the window asking how to add what was dropped or opened: all
+            #: in one cell, playing one after another
             translate("Adding", "All in one cell"),
             about=translate("Adding", "Plays all {COUNT} videos as a list.").format(
                 COUNT=count_txt(count_cells(groups, AddMode.CELL_PER_FILE))
             ),
+            #: shown beside a way of adding: how many cells it would take
             note=translate("Adding", "1 cell"),
         )
 
     if mode == AddMode.CELL_PER_FILE:
         option = AddOption(
             mode,
+            #: a choice in the window asking how to add what was dropped or opened: one
+            #: cell for each video
             translate("Adding", "Each video in its own cell"),
             about=translate("Adding", "Videos inside folders and playlists too."),
         )
     elif not lists:
+        #: a choice in the window asking how to add what was dropped or opened: one cell
+        #: for each video
         option = AddOption(mode, translate("Adding", "Each video in its own cell"))
     elif len(groups) == 1:
         option = AddOption(
             mode,
+            #: a choice in the window asking how to add what was dropped or opened, for
+            #: one folder or playlist: it plays in one cell, as a list
             translate("Adding", "In one cell"),
             about=translate("Adding", "Plays as a list."),
         )
     else:
         option = AddOption(
             mode,
+            #: a choice in the window asking how to add what was dropped or opened: one
+            #: cell for each file, folder and playlist
             translate("Adding", "Each item in its own cell"),
             about=translate("Adding", "Folders and playlists play as lists."),
         )
@@ -1386,12 +1436,16 @@ def _mode_option(groups, mode, free) -> AddOption:
         return option
 
     if free is not None and cells > free:
+        #: shown beside a way of adding: how many cells it would take, and how many of
+        #: them the grid has room for
         note = translate("Adding", "{COUNT} cells ({FREE} fit)").format(
             COUNT=count_txt(cells), FREE=count_txt(free)
         )
     elif cells == 1:
+        #: shown beside a way of adding: how many cells it would take
         note = translate("Adding", "1 cell")
     else:
+        #: shown beside a way of adding: how many cells it would take
         note = translate("Adding", "{COUNT} cells").format(COUNT=count_txt(cells))
 
     return option._replace(note=note)
@@ -1405,6 +1459,8 @@ def _name_of(group) -> AddedItem:
         return AddedItem(
             group.name,
             _list_icon(group),
+            #: under the name of a folder or playlist being added: how many videos it
+            #: has
             translate("Adding", "{COUNT} items").format(
                 COUNT=count_txt(len(group.items))
             ),
@@ -1433,8 +1489,9 @@ def _list_icon(group: ListInput) -> str:
 def media_name_filters() -> list[str]:
     ext_types = [
         {
+            #: a kind of file in the open window: videos, audio and playlists
             "name": translate("Dialog - Add Files", "Media", "File formats"),
-            "extensions": SUPPORTED_MEDIA_EXT | LIST_FILE_EXT,
+            "extensions": SUPPORTED_MEDIA_EXT | LIST_FILE_EXT | SUPPORTED_STRM_EXT,
         },
         {
             "name": translate("Dialog - Add Files", "Video", "File formats"),
@@ -1445,6 +1502,7 @@ def media_name_filters() -> list[str]:
             "extensions": SUPPORTED_AUDIO_EXT,
         },
         {
+            #: a kind of file in the open window: playlist files
             "name": translate("Dialog - Add Files", "Playlists", "File formats"),
             "extensions": LIST_FILE_EXT,
         },

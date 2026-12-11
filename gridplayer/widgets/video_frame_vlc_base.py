@@ -1,11 +1,10 @@
-import dataclasses
 import logging
 import math
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from pathlib import Path
 
-from PyQt5.QtCore import (
+from PyQt6.QtCore import (
     QElapsedTimer,
     QMargins,
     QPoint,
@@ -18,13 +17,15 @@ from PyQt5.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt5.QtGui import QImage, QPainter, QPixmap
-from PyQt5.QtWidgets import QStackedLayout, QWidget
+from PyQt6.QtGui import QImage, QPainter, QPixmap
+from PyQt6.QtWidgets import QStackedLayout, QWidget
 
 from gridplayer.models.chapter import Chapter
+from gridplayer.models.stream import Stream
 from gridplayer.params import env
 from gridplayer.params.static import (
     HWCropBorderOffset,
+    SeekAim,
     VideoAnchor,
     VideoCellViewMode,
     VideoCrop,
@@ -41,6 +42,7 @@ from gridplayer.utils.aspect_calc import (
     calc_followed_view,
     calc_moved_shift,
     calc_picture_rect,
+    calc_picture_shape,
     calc_ratio_crop,
     calc_selection_zoom,
     calc_shared_view,
@@ -52,6 +54,7 @@ from gridplayer.utils.aspect_calc import (
     calc_whole_placement,
     calc_zoomed_shift,
 )
+from gridplayer.utils.media_libs import MediaLib
 from gridplayer.utils.qt import MILLISECONDS, QABC, qt_connect
 from gridplayer.utils.screenshots import ScreenshotView
 from gridplayer.utils.win32_vlc_vout import (
@@ -59,7 +62,7 @@ from gridplayer.utils.win32_vlc_vout import (
     fit_vlc_vout_windows,
     vlc_picture,
 )
-from gridplayer.vlc_player.static import Media, MediaInput
+from gridplayer.vlc_player.static import VLC_OUTPUT_DROPS_DEVICES, Media, MediaInput
 from gridplayer.vlc_player.video_driver_base import VLCVideoDriver
 from gridplayer.widgets.video_status import VideoStatus
 
@@ -108,7 +111,7 @@ VLC_WINDOWS_CROP_BORDER_PX = 8
 VLC_WINDOWS_PICTURE_ROW_BLOCK = 4
 
 # How much the surface is grown by at most for that, across and down.
-_PICTURE_BLOCK_MAX_PAD = 7
+PICTURE_BLOCK_MAX_PAD = 7
 
 # How far off a whole pixel a picture edge can be and still count as on it,
 # for the float error in working it out.
@@ -169,15 +172,15 @@ def calc_picture_block_padding(
     it whole is kept, split between both sides to keep the picture centred.
     Nothing where nothing within reach does, or where it is not known.
     """
-    for total in range(2 * _PICTURE_BLOCK_MAX_PAD + 1):
+    for total in range(2 * PICTURE_BLOCK_MAX_PAD + 1):
         for pad_w in range(
-            max(total - _PICTURE_BLOCK_MAX_PAD, 0),
-            min(total, _PICTURE_BLOCK_MAX_PAD) + 1,
+            max(total - PICTURE_BLOCK_MAX_PAD, 0),
+            min(total, PICTURE_BLOCK_MAX_PAD) + 1,
         ):
             pad_h = total - pad_w
             height = picture_height(
-                _native_px(surface_size.width() + pad_w, ratio),
-                _native_px(surface_size.height() + pad_h, ratio),
+                native_px(surface_size.width() + pad_w, ratio),
+                native_px(surface_size.height() + pad_h, ratio),
             )
 
             if height is None:
@@ -191,11 +194,32 @@ def calc_picture_block_padding(
     return QMargins()
 
 
-def _native_px(length: int, ratio: float) -> int:
+def fill_black(widget: QWidget) -> None:
+    """Have Qt paint the widget black, not in its palette's window colour."""
+
+    palette = widget.palette()
+    palette.setColor(widget.backgroundRole(), Qt.GlobalColor.black)
+    widget.setPalette(palette)
+    widget.setAutoFillBackground(True)
+
+
+def native_px(length: float, ratio: float) -> int:
     """A length or position in Qt pixels in the window's own, rounded the
     way Qt does: halves up, -13.5 to -13 too."""
 
     return math.floor(length * ratio + 0.5)
+
+
+def native_rect(
+    x: float, y: float, width: float, height: float, ratio: float
+) -> tuple[int, int, int, int]:
+    """A rect in Qt pixels in the window's own, its edges rounded as Qt does:
+    x, y, width and height. Plain numbers, as it's asked for each frame."""
+
+    left, top = native_px(x, ratio), native_px(y, ratio)
+    right, bottom = native_px(x + width, ratio), native_px(y + height, ratio)
+
+    return left, top, right - left, bottom - top
 
 
 def apply_vlc_hw_surface_geometry(
@@ -234,11 +258,7 @@ def apply_vlc_hw_surface_geometry(
     if width <= 0 or height <= 0:
         return
 
-    frame_rect = QRect(0, 0, width, height)
-    clip_rect = frame_rect if shown is None else frame_rect & _pixels_in(shown)
-
-    if clip_rect.isEmpty():
-        clip_rect = frame_rect
+    clip_rect = calc_vlc_hw_clip_rect(frame.size(), shown)
 
     surface_geometry = calc_vlc_hw_surface_rect(
         frame.size(), offset, target, padding
@@ -252,6 +272,16 @@ def apply_vlc_hw_surface_geometry(
     fit_vlc_vout_windows(
         surface, was_shown, _shown_of(clip_rect.size(), surface_geometry)
     )
+
+
+def calc_vlc_hw_clip_rect(frame_size: QSize, shown: Rect | None = None) -> QRect:
+    """Where apply_vlc_hw_surface_geometry puts the clip, in the frame: the
+    part on show, or all of the frame where that's nothing of it."""
+
+    frame_rect = QRect(QPoint(0, 0), frame_size)
+    clip_rect = frame_rect if shown is None else frame_rect & _pixels_in(shown)
+
+    return frame_rect if clip_rect.isEmpty() else clip_rect
 
 
 def calc_vlc_hw_surface_rect(
@@ -363,7 +393,7 @@ class PauseSnapshot(QWidget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
         self._snapshot_pixmap: QPixmap | None = None
         self._is_blank = False
@@ -376,7 +406,7 @@ class PauseSnapshot(QWidget):
         # failed snapshot
         if not snapshot_file:
             pixmap = QPixmap(1, 1)
-            pixmap.fill(Qt.black)
+            pixmap.fill(Qt.GlobalColor.black)
             self.set_pixmap(pixmap)
             self._is_blank = True
             return
@@ -410,7 +440,9 @@ class PauseSnapshot(QWidget):
             return
 
         if rect is None:
-            fitted = self._snapshot_pixmap.size().scaled(size, Qt.KeepAspectRatio)
+            fitted = self._snapshot_pixmap.size().scaled(
+                size, Qt.AspectRatioMode.KeepAspectRatio
+            )
             rect = (
                 (size.width() - fitted.width()) // 2,
                 (size.height() - fitted.height()) // 2,
@@ -427,8 +459,8 @@ class PauseSnapshot(QWidget):
         self._picture = self._snapshot_pixmap.scaled(
             max(right - left, 1),
             max(bottom - top, 1),
-            Qt.IgnoreAspectRatio,
-            Qt.SmoothTransformation,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
         )
         self._picture.setDevicePixelRatio(ratio)
         self._picture_pos = QPointF(left / ratio, top / ratio)
@@ -447,7 +479,7 @@ class PauseSnapshot(QWidget):
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), Qt.black)
+        painter.fillRect(self.rect(), Qt.GlobalColor.black)
 
         if self._picture is not None:
             painter.drawPixmap(self._picture_pos, self._picture)
@@ -459,7 +491,38 @@ class PauseSnapshot(QWidget):
 
 
 class VideoFrameVLC(QWidget, metaclass=QABC):
+    # some audio files play badly beside a video, see utils/external_audio.py
+    is_picky_about_audio_files = True
+
+    # It can't be moved to no device in particular, with no name to ask for the
+    # default one by. Opened again it's there.
+    must_reload_for_system_device = VLC_OUTPUT_DROPS_DEVICES
+    # shows a subtitle only from the next line, or from a seek: see
+    # SubtitleControl._nudge_into_view
+    is_late_with_subtitles = True
+    # see is_deinterlace_reload_needed
+    must_reload_for_automatic_deinterlace = True
+    # as an error's tag has it
+    media_lib = MediaLib.VLC
+    # see SEEK_RETRIES in video_block
+    has_adaptive_demuxer = True
+
+    @staticmethod
+    def stream_to_play(stream: Stream, max_height: int, languages: str) -> Stream:
+        """A stream as this driver plays it: VLC follows a live DASH manifest itself."""
+
+        return stream
+
+    @staticmethod
+    def streams_to_open(stream: Stream) -> tuple[Stream, tuple[str, Stream] | None]:
+        """What of a stream the proxy serves it: the picture, and the sound by its name
+        where it's opened apart. VLC takes the one playlist the proxy makes of them."""
+
+        return stream, None
+
     time_changed = pyqtSignal(MILLISECONDS)
+    # see VLCVideoDriver.frame_stepped
+    frame_stepped = pyqtSignal()
     playback_status_changed = pyqtSignal(bool)
 
     video_ready = pyqtSignal()
@@ -471,6 +534,9 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
     # The view taken after another video's once the frame's size came in,
     # a ViewParams: see follow_view.
     view_followed = pyqtSignal(object)
+    # How wide the picture is for its height, now that it is known or
+    # since it changed: see picture_shape.
+    picture_shape_changed = pyqtSignal(float)
 
     # the error, and what VLC said went wrong with the video as it did
     error = pyqtSignal(str, tuple)
@@ -496,6 +562,8 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
     # Nothing the cell paints shows over such a video, so the cell puts its
     # overlay in a window of its own (see VideoBlock.init_overlay).
     is_native_surface = False
+    # not hidden while its video loads, see VideoBlock._hide_video_driver
+    is_shown_while_loading = False
 
     def __init__(self, vlc_options, **kwargs):
         super().__init__(**kwargs)
@@ -529,6 +597,8 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         self._zoom_kept = None
         # another video's view, to follow once the frame's size is known
         self._shared_to_follow: SharedView | None = None
+        # the picture's shape last said with picture_shape_changed
+        self._picture_shape: float | None = None
 
         self._is_status_change_in_progress = False
         self._is_cleanup_requested = False
@@ -675,6 +745,9 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
     @abstractmethod
     def driver_setup(self, vlc_options) -> VLCVideoDriver: ...
 
+    def update_on_show(self) -> None:
+        """The window minimized, put in the tray or back: see VideoFrameMpv."""
+
     @abstractmethod
     def ui_video_surface(self) -> QWidget: ...
 
@@ -687,13 +760,15 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
 
         video_clip = QWidget(self)
         video_clip.setMouseTracking(True)
-        video_clip.setWindowFlags(Qt.WindowTransparentForInput)
-        video_clip.setAttribute(Qt.WA_TransparentForMouseEvents)
+        video_clip.setWindowFlags(Qt.WindowType.WindowTransparentForInput)
+        video_clip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
         return video_clip
 
-    def _place_native_surface(self) -> None:
-        """Put the surface VLC presents into over the video.
+    def _place_native_surface(self, layout=None) -> QMargins:
+        """Put the surface VLC presents into over the video, and say what it
+        was grown by. By `layout` where it's worked out already, see
+        _native_surface_layout.
 
         See apply_vlc_hw_surface_geometry. Where VLC draws all of the frame
         (see calc_whole_placement), it is cut down to the part on show.
@@ -701,7 +776,7 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         black.
         """
 
-        offset, target, shown, padding = self._native_surface_layout()
+        offset, target, shown, padding = layout or self._native_surface_layout()
 
         apply_vlc_hw_surface_geometry(
             self,
@@ -716,6 +791,9 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         if not self.native_surface_rect().contains(self.rect()):
             self._fill_uncovered_black(is_letterboxed=True)
 
+        if not self._log.isEnabledFor(logging.DEBUG):
+            return padding
+
         window_size = self._window_size()
 
         self._log.debug(
@@ -725,6 +803,8 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
             f", clip={self.video_clip.geometry().getRect()}"
             f", surface={self.video_surface.geometry().getRect()}"
         )
+
+        return padding
 
     def _native_surface_layout(
         self,
@@ -796,6 +876,7 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
                 self.playback_status_changed_emit,
             ),
             (self.video_driver.time_changed, self.time_changed_emit),
+            (self.video_driver.frame_stepped, self.frame_stepped),
             (self.video_driver.load_finished, self.load_video_finish),
             (self.video_driver.tracks_changed, self._on_tracks_changed),
             (self.video_driver.chapters_changed, self._on_chapters_changed),
@@ -809,15 +890,15 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         )
 
     def ui_setup(self) -> None:
-        self.setWindowFlags(Qt.WindowTransparentForInput)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setWindowFlags(Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
         self.setMouseTracking(True)
 
         QStackedLayout(self)
         self.layout().setSpacing(0)
         self.layout().setContentsMargins(0, 0, 0, 0)
-        self.layout().setStackingMode(QStackedLayout.StackAll)
+        self.layout().setStackingMode(QStackedLayout.StackingMode.StackAll)
 
     def _fill_uncovered_black(self, is_letterboxed: bool = False) -> None:
         """Paint whatever the native surface does not cover black.
@@ -843,21 +924,23 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         if self.autoFillBackground():
             return
 
-        frame_palette = self.palette()
-        frame_palette.setColor(self.backgroundRole(), Qt.black)
-        self.setPalette(frame_palette)
-
-        self.setAutoFillBackground(True)
+        fill_black(self)
 
     def ui_helper_widgets(self) -> None:
         self.audio_only_placeholder.setMouseTracking(True)
-        self.audio_only_placeholder.setWindowFlags(Qt.WindowTransparentForInput)
-        self.audio_only_placeholder.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.audio_only_placeholder.setWindowFlags(
+            Qt.WindowType.WindowTransparentForInput
+        )
+        self.audio_only_placeholder.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        )
         self.audio_only_placeholder.hide()
 
         self.pause_snapshot.setMouseTracking(True)
-        self.pause_snapshot.setWindowFlags(Qt.WindowTransparentForInput)
-        self.pause_snapshot.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.pause_snapshot.setWindowFlags(Qt.WindowType.WindowTransparentForInput)
+        self.pause_snapshot.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        )
         self.pause_snapshot.hide()
 
     def crash_emit(self, exception_txt) -> None:
@@ -907,6 +990,11 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         # once loaded, and by its shape, which the aspect ratio changes
         self._view = self._view._replace(crop=self.shown_crop())
 
+        shape = self.picture_shape()
+        if shape is not None and shape != self._picture_shape:
+            self._picture_shape = shape
+            self.picture_shape_changed.emit(shape)
+
         if self.pause_snapshot.isVisible():
             self.pause_snapshot.adjust_view(self.size(), self._shown_picture_rect())
 
@@ -946,14 +1034,19 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
             return
 
         if not is_paused and self.pause_snapshot.isVisible():
-            self.pause_snapshot.hide()
-            self.pause_snapshot.reset()
-            # Live pause is stop/play, which rebuilds the vout.
-            self.adjust_view()
+            self._on_unpaused_from_snapshot()
 
         self._is_status_change_in_progress = False
 
         self.playback_status_changed.emit(is_paused)
+
+    def _on_unpaused_from_snapshot(self) -> None:
+        """A live stream played again, its paused picture still up."""
+
+        self.pause_snapshot.hide()
+        self.pause_snapshot.reset()
+        # Live pause is stop/play, which rebuilds the vout.
+        self.adjust_view()
 
     def time_changed_emit(self, new_time) -> None:
         self.time_changed.emit(new_time)
@@ -963,7 +1056,6 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
 
         self._view = media_input.view
         self._list_ratios = (media_input.list_aspect_ratio, media_input.list_crop_ratio)
-        # changing it reloads the video, so it holds for as long as this does
         self._transform = video.transform
         self._shared_to_follow = None
 
@@ -1172,6 +1264,11 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         if self._orientation() == VideoTransform.NONE:
             return None
 
+        return self._calc_whole_placement()
+
+    def _calc_whole_placement(self) -> ViewPlacement | None:
+        """See calc_whole_placement, whatever the file says."""
+
         return calc_whole_placement(
             self._view_frame_size(),
             self._pane_size(),
@@ -1222,8 +1319,8 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         offset, target, _, padding = self._native_surface_layout()
         surface = calc_vlc_hw_surface_rect(self.size(), offset, target, padding)
         ratio = self.video_surface.devicePixelRatioF()
-        window_w = _native_px(surface.width(), ratio)
-        window_h = _native_px(surface.height(), ratio)
+        window_w = native_px(surface.width(), ratio)
+        window_h = native_px(surface.height(), ratio)
 
         picture = self._vlc_picture_rect((window_w, window_h))
 
@@ -1240,8 +1337,8 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
             y = window_h - y - height
 
         return (
-            (_native_px(surface.x(), ratio) + x) / ratio,
-            (_native_px(surface.y(), ratio) + y) / ratio,
+            (native_px(surface.x(), ratio) + x) / ratio,
+            (native_px(surface.y(), ratio) + y) / ratio,
             width / ratio,
             height / ratio,
         )
@@ -1462,6 +1559,18 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
             pixel_aspect=self._pixel_aspect(),
         )
 
+    def picture_shape(self) -> float | None:
+        """How wide the picture is for its height on screen: turned, in the
+        aspect ratio picked and cut by the crop, at no zoom. None until the
+        frame's size is known."""
+
+        return calc_picture_shape(
+            self._frame_size(),
+            self._view.crop,
+            self._transform,
+            self._pixel_aspect(),
+        )
+
     def picture_rect(self) -> Rect | None:
         """Where all of the picture is, in the pane or past its edges."""
 
@@ -1519,11 +1628,21 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
 
         return self.pause_snapshot.frame_image()
 
-    def set_time(self, seek_ms) -> None:
+    def set_time(self, seek_ms, aim=SeekAim.EXACT) -> None:
         self.video_driver.set_time(seek_ms)
 
     def set_playback_rate(self, rate) -> None:
         self.video_driver.set_playback_rate(rate)
+
+    def steps_own_frames(self) -> bool:
+        """See VLCVideoDriver.steps_own_frames."""
+
+        return self.video_driver.steps_own_frames()
+
+    def makes_every_seek(self) -> bool:
+        """See VLCVideoDriver.makes_every_seek."""
+
+        return self.video_driver.makes_every_seek()
 
     def get_ms_per_frame(self) -> float:
         # Not rounded to whole milliseconds: at 23.976 fps a frame lasts
@@ -1546,6 +1665,15 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         self._view = self._view._replace(cell_view_mode=mode)
 
         self.adjust_view()
+
+    def set_fill_limit(self, fill_limit: int) -> None:
+        """See ViewParams.fill_limit. Before the video is loaded too: until
+        then, nothing is shown to change, and it loads with its own."""
+
+        self._view = self._view._replace(fill_limit=fill_limit)
+
+        if self.is_video_initialized:
+            self.adjust_view()
 
     def set_aspect_ratio(self, aspect_ratio: str) -> None:
         self._repick(aspect_ratio=aspect_ratio)
@@ -1671,6 +1799,10 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
     def _on_tracks_changed(self, media: Media) -> None:
         """Take a track list that grew after the load, without reloading."""
 
+        # a video let go of in between has nothing left to put it on
+        if self.media is None:
+            return
+
         self.media = media
 
         self.tracks_changed.emit()
@@ -1683,7 +1815,7 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
         if self.media is None:
             return
 
-        self.media = dataclasses.replace(self.media, chapters=chapters)
+        self.media.chapters = chapters
 
         self.chapters_changed.emit()
 
@@ -1727,11 +1859,35 @@ class VideoFrameVLC(QWidget, metaclass=QABC):
     def set_deinterlace(self, deinterlace, mode):
         self.video_driver.set_deinterlace(deinterlace, mode)
 
+    def set_picture(self, picture):
+        self.video_driver.set_picture(picture)
+
+    def set_transform(self, transform: VideoTransform) -> None:
+        """Turned or flipped as it plays. The frame's copy at once, with the
+        player's: told alone, a player draws a turn wrong (stretched or
+        small), its view still worked out for the picture as it was."""
+
+        self._transform = transform
+        self.video_driver.set_transform(transform)
+
+        self.adjust_view()
+
+    def unavailable_picture_fields(self) -> frozenset[str]:
+        """What of the picture this player can't change: VLC can all."""
+
+        return frozenset()
+
     def set_audio_delay(self, delay_ms):
         self.video_driver.set_audio_delay(delay_ms)
 
     def set_subtitle_delay(self, delay_ms):
         self.video_driver.set_subtitle_delay(delay_ms)
+
+    def set_subtitle_style(self, style):
+        self.video_driver.set_subtitle_style(style)
+
+    def set_audio_effects(self, effects):
+        self.video_driver.set_audio_effects(effects)
 
 
 class VideoFrameVLCProcess(VideoFrameVLC, ABC):

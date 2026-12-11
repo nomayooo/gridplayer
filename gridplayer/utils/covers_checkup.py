@@ -293,7 +293,7 @@ class _SiteSteps:
         if self._link is None:
             return self._skipped()
 
-        from PyQt5.QtGui import QImage
+        from PyQt6.QtGui import QImage
 
         picture = self._client.get(self._link, MAX_COVER_BYTES)
 

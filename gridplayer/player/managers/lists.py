@@ -13,8 +13,8 @@ from pathlib import Path
 from uuid import UUID
 
 from pydantic import ValidationError
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from gridplayer.dialogs.make_list import MakeFrom, MakeListDialog
 from gridplayer.dialogs.media_list import ListReading, MediaListDialog
@@ -44,6 +44,7 @@ from gridplayer.utils.media_import import (
     plan_cells,
     read_source,
 )
+from gridplayer.utils.network_errors import failure_txt
 from gridplayer.utils.off_thread import OffThread
 from gridplayer.utils.qt import translate
 from gridplayer.utils.thumbnails import fetch_thumbnail
@@ -471,6 +472,7 @@ class ListsManager(ManagerBase):
             "is_any_videos_list_cell": self.is_any_videos_list_cell,
             "is_active_video_set": self.is_active_video_set,
             "manage_list": self.cmd_manage_list,
+            "make_list_for": self.make_list_for,
             "list_window_for": self.list_window_for,
             "lists_in_playlist": self.cmd_lists_in_playlist,
             "let_go_of_list_window": self.let_go_of_list_window,
@@ -639,7 +641,7 @@ class ListsManager(ManagerBase):
                 self._end_linked_reading(reading)
                 return
 
-            self._log.warning(f"Linked list not read again: {error}")
+            self._log.warning(f"Linked list not read again: {failure_txt(error)}")
 
             media_list = self._registry.get(reading.list_id)
             source = None if media_list is None else media_list.source
@@ -739,10 +741,26 @@ class ListsManager(ManagerBase):
             self.list_window_for(block)
             return
 
+        self.make_list_for(block)
+
+    def make_list_for(self, block, parent=None):
+        """A cell that plays one video made to play a list, of it alone or
+        of its folder, as asked; over the window given, or the player."""
+
+        if (
+            block.video_params is None
+            or block.media_list is not None
+            or self._reading_for
+            or self._registry.is_waiting(block.video_params.id)
+        ):
+            return
+
         params = block.video_params
         folder = params.uri.parent if isinstance(params.uri, Path) else None
 
-        choice = MakeListDialog.ask(folder, params.is_dir_recursive, self.parent())
+        choice = MakeListDialog.ask(
+            folder, params.is_dir_recursive, parent or self.parent()
+        )
 
         if choice is None:
             return
@@ -760,7 +778,7 @@ class ListsManager(ManagerBase):
             return
 
         self._reading_for = block
-        QApplication.setOverrideCursor(Qt.BusyCursor)
+        QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
 
         self._off_thread.run(
             "folder", folder_list, folder, scan_rules(), choice.is_recursive
@@ -851,7 +869,7 @@ class ListsManager(ManagerBase):
         if block is None:
             self._modal_list_id = list_id
             try:
-                dialog.exec_()
+                dialog.exec()
             finally:
                 self._modal_list_id = None
             dialog.deleteLater()
@@ -923,14 +941,16 @@ class ListsManager(ManagerBase):
         name = media_list.name if media_list is not None else None
 
         if name:
+            #: asked as the List window is closed with changes not yet kept
             question = translate(
                 "Dialog - List", "Keep your changes to “{NAME}”?"
             ).format(NAME=name)
         else:
+            #: asked as the List window is closed with changes not yet kept
             question = translate("Dialog - List", "Keep your changes to the list?")
 
         box = QCustomMessageBox(
-            QMessageBox.Question,
+            QMessageBox.Icon.Question,
             translate("Dialog - List", "List", "Header"),
             question,
             parent=dialog,
@@ -943,15 +963,17 @@ class ListsManager(ManagerBase):
         )
 
         keep = box.addButton(
-            translate("Dialog - List", "Keep Changes"), QMessageBox.AcceptRole
+            translate("Dialog - List", "Keep Changes"),
+            QMessageBox.ButtonRole.AcceptRole,
         )
         discard = box.addButton(
-            translate("Dialog - List", "Discard Changes"), QMessageBox.DestructiveRole
+            translate("Dialog - List", "Discard Changes"),
+            QMessageBox.ButtonRole.DestructiveRole,
         )
-        box.addButton(QMessageBox.Cancel)
+        box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(keep)
 
-        box.exec_()
+        box.exec()
 
         clicked = box.clickedButton()
 

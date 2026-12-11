@@ -34,9 +34,15 @@ PLAYLIST_PAGE = (
     ),
     Section(
         translate("SettingsDialog", "Playback"),
-        "playlist/pause_background_videos",
         "playlist/pause_minimized",
         "playlist/bookmarks_shared",
+    ),
+    Section(
+        translate("SettingsDialog", "Single Mode"),
+        "playlist/pause_background_videos",
+        "playlist/single_mode_strip",
+        "playlist/single_mode_strip_side",
+        "playlist/single_mode_crop",
     ),
     Section(
         translate("SettingsDialog", "Step Sizes"),
@@ -68,8 +74,10 @@ PLAYLIST_PAGE = (
         translate("SettingsDialog", "Overlay"),
         "playlist/disable_overlay",
         "playlist/show_overlay_border",
+        "playlist/show_grid_lines",
         "playlist/overlay_hide_on_timeout",
         Indented("playlist/overlay_timeout"),
+        Indented("playlist/overlay_on_keys"),
     ),
     Section(
         translate("SettingsDialog", "Grid"),
@@ -77,9 +85,25 @@ PLAYLIST_PAGE = (
         "playlist/grid_mode",
         "playlist/grid_size",
         "playlist/grid_fit",
+        "playlist/grid_match_shapes",
+        "playlist/grid_crop",
+        "playlist/grid_reorder",
         "playlist/grid_rows",
         "playlist/grid_cols",
         "playlist/grid_preallocate",
+        "playlist/grid_link",
+        "playlist/grid_line_snap",
+        "playlist/tile_snaps",
+        "playlist/tile_overlap",
+        "playlist/tile_resize",
+        "playlist/tile_crop",
+        "playlist/tile_pull",
+        "playlist/tile_animate",
+        "playlist/tile_auto_lock",
+        "playlist/tile_ask_arrange",
+        "playlist/background",
+        Indented("playlist/background_color"),
+        Indented("playlist/background_title_bar_theme"),
     ),
     Section(
         translate("SettingsDialog", "Drag-n-Drop"),
@@ -109,14 +133,11 @@ VIDEO_PAGE = (
         "video_defaults/external_audio_autodiscover",
         "video_defaults/audio_mode",
         "video_defaults/volume",
+        "video_defaults/volume_max",
         "video_defaults/muted",
-    ),
-    Section(
-        translate("SettingsDialog", "Subtitles"),
-        "video_defaults/subtitle_track_mode",
-        Indented("video_defaults/subtitle_languages"),
-        "video_defaults/subtitle_encoding",
-        "video_defaults/external_subtitle_autodiscover",
+        "video_defaults/audio_levelling",
+        "video_defaults/night_mode",
+        "video_defaults/equalizer",
     ),
     Section(
         translate("SettingsDialog", "Video"),
@@ -151,28 +172,36 @@ VIDEO_PAGE = (
         Indented("video_defaults/network_retry_times"),
         "video_defaults/auto_reload_timer",
     ),
-)
-
-SUBTITLE_STYLE_PAGE = (
     Section(
-        translate("SettingsDialog", "Text"),
-        "subtitles/font",
-        "subtitles/size_scale",
-        "subtitles/color",
-        "subtitles/bold",
+        translate("SettingsDialog", "Subtitles"),
+        "video_defaults/subtitle_track_mode",
+        Indented("video_defaults/subtitle_languages"),
+        "video_defaults/subtitle_encoding",
+        "video_defaults/external_subtitle_autodiscover",
     ),
     Section(
-        translate("SettingsDialog", "Effects"),
-        "subtitles/outline",
-        Indented("subtitles/outline_color"),
-        "subtitles/shadow",
-        Indented("subtitles/shadow_color"),
-        "subtitles/background",
-        Indented("subtitles/background_color"),
+        translate("SettingsDialog", "Subtitle Look"),
+        Note(
+            translate(
+                "SettingsDialog",
+                "Applies to text subtitles. ASS and SSA subtitles keep their own"
+                " style, except the position.",
+            )
+        ),
+        "video_defaults/subtitle_size",
+        "video_defaults/subtitle_margin",
+        "video_defaults/subtitle_color",
+        "video_defaults/subtitle_font",
+        "video_defaults/subtitle_bold",
     ),
     Section(
-        translate("SettingsDialog", "Position"),
-        "subtitles/margin",
+        translate("SettingsDialog", "Subtitle Effects"),
+        "video_defaults/subtitle_outline",
+        Indented("video_defaults/subtitle_outline_color"),
+        "video_defaults/subtitle_shadow",
+        Indented("video_defaults/subtitle_shadow_color"),
+        "video_defaults/subtitle_background",
+        Indented("video_defaults/subtitle_background_color"),
     ),
 )
 
@@ -210,10 +239,13 @@ PAGES = (
                 "player/show_bookmark_list",
                 Indented("player/bookmark_list_position"),
                 "player/bookmark_lead_s",
+                "player/video_title_in_window",
             ),
             Section(
                 tray_text(
                     translate("SettingsDialog", "Tray"),
+                    #: section title; macOS only, where the tray icon sits in the menu
+                    #: bar at the top of the screen
                     translate("SettingsDialog", "Menu bar"),
                 ),
                 "player/tray_icon",
@@ -267,17 +299,6 @@ PAGES = (
                 Indented("screenshots/jpg_quality"),
             ),
             icon="page-player",
-        ),
-        Page(
-            "subtitle_style",
-            translate("SettingsDialog", "Subtitle Style"),
-            *SUBTITLE_STYLE_PAGE,
-            icon="page-subtitles",
-            note=translate(
-                "SettingsDialog",
-                "Applies to text subtitles. ASS and SSA subtitles keep their own"
-                " style, except the position.",
-            ),
         ),
         Page(
             "shortcuts",
@@ -351,7 +372,7 @@ PAGES = (
             ),
             Section(
                 translate("SettingsDialog", "Resolver priority patterns"),
-                "streaming/resolver_priority_patterns",
+                "streaming/resolver_patterns",
             ),
             scroll=False,
             icon="page-resolution",
@@ -375,6 +396,10 @@ PAGES = (
             translate("SettingsDialog", "Cookies"),
             "cookies/enabled",
             "cookies/allow_update",
+            Section(
+                translate("SettingsDialog", "From browser"),
+                Slot("browser_cookies", under_card=True),
+            ),
             Section(
                 translate("SettingsDialog", "Stored cookies"),
                 Slot("cookies_list", fills=True),
@@ -400,6 +425,7 @@ PAGES = (
             Section(
                 translate("SettingsDialog", "Connection"),
                 "network/timeout",
+                "network/buffering_timeout",
                 "network/user_agent",
                 "network/force_ipv4",
                 Slot("network_test"),
@@ -414,7 +440,7 @@ PAGES = (
                 "SettingsDialog",
                 "These settings apply to http and https links. Other links,"
                 " such as rtsp and rtmp, are opened by the player itself,"
-                " and only the user agent applies to them.",
+                " and only the user agent and the buffering timeout apply to them.",
             ),
         ),
     ),
@@ -426,7 +452,15 @@ PAGES = (
             Section(
                 translate("SettingsDialog", "Video Decoder"),
                 "player/video_driver",
-                "player/video_driver_players",
+                Indented("player/video_driver_players"),
+                Indented(Row("player/mpv_output", Slot("mpv_output_help"))),
+                Indented("player/mpv_picture_quality"),
+                Indented("player/mpv_cpu_decoding"),
+                Indented("player/mpv_direct_rendering"),
+                Indented("player/mpv_skip_frames"),
+                Indented("player/mpv_seek_precision"),
+                "player/display_server",
+                Slot("driver_notice", under_card=True),
             ),
             Section(
                 translate(
@@ -437,10 +471,16 @@ PAGES = (
             ),
             Section(
                 translate("SettingsDialog", "Experimental"),
+                Row(
+                    Slot("mpv_conf_open", before_field=True),
+                    Slot("mpv_conf_check", before_field=True),
+                    "player/mpv_conf",
+                ),
                 "internal/opaque_hw_overlay",
                 "internal/fake_overlay_invisibility",
                 "internal/force_native_drag_events",
                 "internal/hw_crop_border_offset",
+                "internal/gl_line_fix",
             ),
             icon="page-decoder",
         ),
@@ -456,6 +496,7 @@ PAGES = (
                 translate("SettingsDialog", "Logging levels"),
                 "logging/log_level",
                 "logging/log_level_vlc",
+                "logging/log_level_mpv",
             ),
             icon="page-logging",
         ),

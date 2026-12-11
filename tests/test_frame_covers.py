@@ -11,8 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtGui import QColor, QImage, QPainter
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtGui import QColor, QImage, QPainter
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs.favourites import COLUMN_COVER, ManageFavouritesDialog
 from gridplayer.models.favourites import FavouriteFolder, Favourites
@@ -44,16 +44,16 @@ FFMPEG = shutil.which("ffmpeg")
 
 
 def _jpeg(image: QImage) -> bytes:
-    from PyQt5.QtCore import QBuffer, QIODevice
+    from PyQt6.QtCore import QBuffer, QIODevice
 
     buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "JPG")
     return bytes(buffer.data())
 
 
 def _flat(color="black") -> QImage:
-    image = QImage(64, 36, QImage.Format_RGB32)
+    image = QImage(64, 36, QImage.Format.Format_RGB32)
     image.fill(QColor(color))
     return image
 

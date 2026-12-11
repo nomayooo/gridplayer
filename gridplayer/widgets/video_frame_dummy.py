@@ -1,9 +1,10 @@
 import random
 
-from PyQt5.QtCore import QTimer
-from PyQt5.QtGui import QColor, QPainter
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtWidgets import QWidget
 
+from gridplayer.params.static import SeekAim
 from gridplayer.vlc_player.static import Media, MediaInput, VideoTrack
 from gridplayer.vlc_player.video_driver_base import VLCVideoDriver
 from gridplayer.widgets.video_frame_vlc_base import VideoFrameVLC
@@ -25,7 +26,7 @@ class VideoDriverDummy(VLCVideoDriver):
 
     def set_pause(self, is_paused): ...
 
-    def set_time(self, seek_ms): ...
+    def set_time(self, seek_ms, aim=SeekAim.EXACT): ...
 
     def set_playback_rate(self, rate): ...
 
@@ -49,9 +50,17 @@ class VideoDriverDummy(VLCVideoDriver):
 
     def set_deinterlace(self, deinterlace, mode): ...
 
+    def set_picture(self, picture): ...
+
+    def set_transform(self, transform): ...
+
     def set_audio_delay(self, delay_ms): ...
 
     def set_subtitle_delay(self, delay_ms): ...
+
+    def set_subtitle_style(self, style): ...
+
+    def set_audio_effects(self, effects): ...
 
 
 class VideoFrameDummy(VideoFrameVLC):
@@ -113,11 +122,20 @@ class VideoFrameDummy(VideoFrameVLC):
 
         self.playback_status_changed.emit(is_paused)
 
-    def set_time(self, seek_ms):
+    def set_time(self, seek_ms, aim=SeekAim.EXACT):
         self._fake_player_time = seek_ms
 
     def get_ms_per_frame(self):
         return self._ms_per_frame
+
+    def cleanup_start(self) -> None:
+        # Stopped, as a player is: a frame let go of has no media, and is
+        # deleted only once the event loop gets to it. A tick in between,
+        # on a slow runner, raised in a slot and aborted the tests (macOS,
+        # 2026-11-20)
+        self._fake_player_timer.stop()
+
+        super().cleanup_start()
 
     def _fake_player_forward(self):
         if self._fake_player_time + self._ms_per_frame > self.length:

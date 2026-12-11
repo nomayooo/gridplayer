@@ -4,7 +4,7 @@ in order, in folders made, renamed, moved about and removed."""
 
 from pathlib import Path
 
-from PyQt5.QtCore import (
+from PyQt6.QtCore import (
     QDateTime,
     QEvent,
     QItemSelectionModel,
@@ -15,8 +15,8 @@ from PyQt5.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QCursor, QIcon, QKeySequence, QPixmap
-from PyQt5.QtWidgets import (
+from PyQt6.QtGui import QColor, QCursor, QIcon, QKeySequence, QPixmap, QShortcut
+from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
@@ -30,7 +30,6 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QShortcut,
     QSpinBox,
     QStackedWidget,
     QStyle,
@@ -74,14 +73,14 @@ from gridplayer.utils.time_txt import ms_time_txt
 # for each folder it is within, in pixels
 FOLDER_INDENT = 20
 # where a folder of such a list keeps how deep it is
-ITEM_DEPTH = Qt.UserRole + 10
+ITEM_DEPTH = Qt.ItemDataRole.UserRole + 10
 
 # what an item of the tree is: a video's favourite, or nothing for a folder
-ITEM_FAVOURITE = Qt.UserRole
+ITEM_FAVOURITE = Qt.ItemDataRole.UserRole
 # when a folder was added, None for one added before favourites kept it
-ITEM_ADDED = Qt.UserRole + 1
+ITEM_ADDED = Qt.ItemDataRole.UserRole + 1
 # where it is in the folder's own order, while they are shown sorted
-ITEM_ORDER = Qt.UserRole + 2
+ITEM_ORDER = Qt.ItemDataRole.UserRole + 2
 
 COLUMN_ADDED = 4
 COLUMN_COVER = 5
@@ -98,7 +97,8 @@ def _added_txt(added) -> str:
         return ""
 
     return QLocale().toString(
-        QDateTime.fromSecsSinceEpoch(int(added.timestamp())), QLocale.ShortFormat
+        QDateTime.fromSecsSinceEpoch(int(added.timestamp())),
+        QLocale.FormatType.ShortFormat,
     )
 
 
@@ -138,13 +138,13 @@ class _IndentedFolders(QStyledItemDelegate):
     def paint(self, painter, option, index):
         depth = index.data(ITEM_DEPTH) or 0
 
-        if option.state & QStyle.State_Selected:
+        if option.state & QStyle.StateFlag.State_Selected:
             painter.fillRect(option.rect, option.palette.highlight())
 
         shifted = QStyleOptionViewItem(option)
         shifted.rect = option.rect.adjusted(FOLDER_INDENT * depth, 0, 0, 0)
         # no frame of its own around the part drawn in
-        shifted.state &= ~QStyle.State_HasFocus
+        shifted.state &= ~QStyle.StateFlag.State_HasFocus
 
         super().paint(painter, shifted, index)
 
@@ -199,11 +199,13 @@ class _InFolderDialog(QDialog):
         self.new_folder_button.clicked.connect(self.new_folder)
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        self.ok_button = self.buttons.button(QDialogButtonBox.Ok)
+        self.ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
 
     def _folder_row(self) -> QHBoxLayout:
         folder_row = QHBoxLayout()
@@ -546,9 +548,13 @@ class MoveToFolderDialog(QDialog):
             self.folder.setCurrentIndex(shown.index(selected))
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
-        buttons.button(QDialogButtonBox.Ok).setText(translate("Favourites", "Move"))
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            translate("Favourites", "Move")
+        )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -590,18 +596,18 @@ class HoverPreview(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self.setWindowFlags(Qt.ToolTip | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WA_StyledBackground)
+        self.setWindowFlags(Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(
             "HoverPreview { background: black; border: 1px solid palette(mid); }"
         )
 
         self.frame = QLabel(self)
-        self.frame.setAlignment(Qt.AlignCenter)
+        self.frame.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.cover = QLabel(self)
-        self.cover.setAlignment(Qt.AlignCenter)
+        self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.cover.hide()
 
         layout = QHBoxLayout(self)
@@ -633,7 +639,9 @@ class HoverPreview(QWidget):
 
         height = pixmap.height()
         if self._cover_picture is not None and self._cover_height != height:
-            cover = self._cover_picture.scaledToHeight(height, Qt.SmoothTransformation)
+            cover = self._cover_picture.scaledToHeight(
+                height, Qt.TransformationMode.SmoothTransformation
+            )
             self.cover.setPixmap(cover)
             self.cover.setFixedSize(cover.size())
             self._cover_height = height
@@ -764,8 +772,8 @@ class ManageFavouritesDialog(QDialog):
         # made as big as the screen, and back
         self.setWindowFlags(
             self.windowFlags()
-            | Qt.WindowMaximizeButtonHint
-            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowMinimizeButtonHint
         )
 
         self.tree = HoverTree(self)
@@ -780,15 +788,16 @@ class ManageFavouritesDialog(QDialog):
                 translate("Favourites", "Cover"),
             ]
         )
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Interactive)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         self.tree.header().resizeSection(0, 260)
-        self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.tree.setDragDropMode(QAbstractItemView.InternalMove)
-        self.tree.setDefaultDropAction(Qt.MoveAction)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.tree.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.tree.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.tree.setEditTriggers(
-            QAbstractItemView.NoEditTriggers
+            QAbstractItemView.EditTrigger.NoEditTriggers
             if is_read_only
-            else QAbstractItemView.EditKeyPressed | QAbstractItemView.SelectedClicked
+            else QAbstractItemView.EditTrigger.EditKeyPressed
+            | QAbstractItemView.EditTrigger.SelectedClicked
         )
 
         self.new_folder_button = QPushButton(
@@ -842,10 +851,10 @@ class ManageFavouritesDialog(QDialog):
         self._preview_timer.setInterval(PREVIEW_DELAY_MS)
         self._preview_timer.timeout.connect(self._show_preview)
 
-        QShortcut(QKeySequence.Delete, self.tree, self.remove_selected)
+        QShortcut(QKeySequence.StandardKey.Delete, self.tree, self.remove_selected)
 
         self.sort_box = QComboBox(self)
-        self.sort_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.sort_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         for sort, title in (
             (FavouritesSort.OWN, translate("Favourites", "Your Order")),
             (FavouritesSort.NAME, translate("Favourites", "Name (A to Z)")),
@@ -922,8 +931,10 @@ class ManageFavouritesDialog(QDialog):
         self.gallery.opened.connect(lambda tree_item: self._open([tree_item]))
         self.gallery.hovered.connect(self._gallery_hovered)
         self.gallery.scroll.verticalScrollBar().valueChanged.connect(self.stop_preview)
-        QShortcut(QKeySequence.Delete, self.gallery, self.remove_selected)
-        QShortcut(QKeySequence.SelectAll, self.gallery, self.gallery.select_all)
+        QShortcut(QKeySequence.StandardKey.Delete, self.gallery, self.remove_selected)
+        QShortcut(
+            QKeySequence.StandardKey.SelectAll, self.gallery, self.gallery.select_all
+        )
 
         self.views = QStackedWidget(self)
         self.views.addWidget(self.gallery)
@@ -977,10 +988,11 @@ class ManageFavouritesDialog(QDialog):
         self._is_picking = False
 
         buttons = QDialogButtonBox(
-            QDialogButtonBox.Close
+            QDialogButtonBox.StandardButton.Close
             if is_read_only
-            else QDialogButtonBox.Ok | QDialogButtonBox.Cancel,
-            Qt.Horizontal,
+            else QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
             self,
         )
         buttons.accepted.connect(self.accept)
@@ -988,7 +1000,8 @@ class ManageFavouritesDialog(QDialog):
 
         # opens those picked, then closes as OK does, the changes kept
         self.open_close_button = buttons.addButton(
-            translate("Favourites", "Open and Close"), QDialogButtonBox.ActionRole
+            translate("Favourites", "Open and Close"),
+            QDialogButtonBox.ButtonRole.ActionRole,
         )
         self.open_close_button.setIcon(QIcon.fromTheme("add-files"))
         self.open_close_button.clicked.connect(self.open_selected_and_close)
@@ -1096,7 +1109,7 @@ class ManageFavouritesDialog(QDialog):
         self.resize(width, height)
 
         if Settings().get("favourites/window_maximized"):
-            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
 
     def _keep_size(self):
         """How big it was left, for the next time: maximized, and as big as
@@ -1179,7 +1192,9 @@ class ManageFavouritesDialog(QDialog):
         self._is_picking = True
         self.tree.clearSelection()
         if tree_item is not None:
-            self.tree.setCurrentItem(tree_item, 0, QItemSelectionModel.ClearAndSelect)
+            self.tree.setCurrentItem(
+                tree_item, 0, QItemSelectionModel.SelectionFlag.ClearAndSelect
+            )
         self._is_picking = False
 
     def _gallery_picked_many(self, tree_items):
@@ -1190,7 +1205,9 @@ class ManageFavouritesDialog(QDialog):
         self.tree.clearSelection()
         for tree_item in tree_items:
             tree_item.setSelected(True)
-        self.tree.setCurrentItem(tree_items[-1], 0, QItemSelectionModel.NoUpdate)
+        self.tree.setCurrentItem(
+            tree_items[-1], 0, QItemSelectionModel.SelectionFlag.NoUpdate
+        )
         self._is_picking = False
         self._update_buttons()
 
@@ -1220,18 +1237,18 @@ class ManageFavouritesDialog(QDialog):
         tree_item.setIcon(0, QIcon.fromTheme("favourites-folder"))
         tree_item.setData(0, ITEM_ADDED, added)
         tree_item.setFlags(
-            Qt.ItemIsEnabled
-            | Qt.ItemIsSelectable
-            | Qt.ItemIsEditable
-            | Qt.ItemIsDragEnabled
-            | Qt.ItemIsDropEnabled
+            Qt.ItemFlag.ItemIsEnabled
+            | Qt.ItemFlag.ItemIsSelectable
+            | Qt.ItemFlag.ItemIsEditable
+            | Qt.ItemFlag.ItemIsDragEnabled
+            | Qt.ItemFlag.ItemIsDropEnabled
         )
         self._keep_read_only(tree_item)
         return tree_item
 
     def _keep_read_only(self, tree_item) -> None:
         if self.is_read_only:
-            tree_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            tree_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
 
     def _video_item(self, video: FavouriteVideo) -> QTreeWidgetItem:
         loops = [count_txt(len(video.loops))] if video.loops else []
@@ -1259,10 +1276,10 @@ class ManageFavouritesDialog(QDialog):
         tree_item.setData(0, ITEM_FAVOURITE, video)
         # nothing is dropped into a video, only next to it
         tree_item.setFlags(
-            Qt.ItemIsEnabled
-            | Qt.ItemIsSelectable
-            | Qt.ItemIsEditable
-            | Qt.ItemIsDragEnabled
+            Qt.ItemFlag.ItemIsEnabled
+            | Qt.ItemFlag.ItemIsSelectable
+            | Qt.ItemFlag.ItemIsEditable
+            | Qt.ItemFlag.ItemIsDragEnabled
         )
         self._keep_read_only(tree_item)
         return tree_item
@@ -1416,7 +1433,7 @@ class ManageFavouritesDialog(QDialog):
         self.stop_preview()
 
         # not while one is dragged about, or for a file that is gone
-        if QApplication.mouseButtons() != Qt.NoButton:
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             return
         if not Path(video.path).is_file():
             return
@@ -1441,7 +1458,7 @@ class ManageFavouritesDialog(QDialog):
 
         video = tree_item.data(0, ITEM_FAVOURITE)
 
-        if QApplication.mouseButtons() != Qt.NoButton:
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             return
         if not Path(video.path).is_file():
             return
@@ -1511,15 +1528,15 @@ class ManageFavouritesDialog(QDialog):
 
     def eventFilter(self, watched, event):
         if watched is self.tree.viewport() and event.type() in {
-            QEvent.Leave,
-            QEvent.MouseButtonPress,
-            QEvent.Wheel,
+            QEvent.Type.Leave,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.Wheel,
         }:
             self.stop_preview()
 
             # the rows move under the mouse as they scroll: marked again
             # as it next moves
-            if event.type() != QEvent.MouseButtonPress:
+            if event.type() != QEvent.Type.MouseButtonPress:
                 self.tree.set_hovered(None)
 
         return super().eventFilter(watched, event)
@@ -1553,9 +1570,9 @@ class ManageFavouritesDialog(QDialog):
         self.sort = sort
 
         self.tree.setDragDropMode(
-            QAbstractItemView.InternalMove
+            QAbstractItemView.DragDropMode.InternalMove
             if sort == FavouritesSort.OWN and not self.is_read_only
-            else QAbstractItemView.NoDragDrop
+            else QAbstractItemView.DragDropMode.NoDragDrop
         )
 
         self._sort_all(self.tree.invisibleRootItem())
@@ -1634,7 +1651,9 @@ class ManageFavouritesDialog(QDialog):
         for item in expanded:
             item.setExpanded(True)
         if current in within:
-            self.tree.setCurrentItem(current, 0, QItemSelectionModel.NoUpdate)
+            self.tree.setCurrentItem(
+                current, 0, QItemSelectionModel.SelectionFlag.NoUpdate
+            )
         for item in selected:
             item.setSelected(True)
 
@@ -1997,7 +2016,9 @@ class ManageFavouritesDialog(QDialog):
         self.tree.clearSelection()
         for tree_item in moved:
             tree_item.setSelected(True)
-        self.tree.setCurrentItem(moved[0], 0, QItemSelectionModel.NoUpdate)
+        self.tree.setCurrentItem(
+            moved[0], 0, QItemSelectionModel.SelectionFlag.NoUpdate
+        )
         self.tree.scrollToItem(moved[0])
 
     def _is_removing_sure(self, selected) -> bool:
@@ -2022,7 +2043,7 @@ class ManageFavouritesDialog(QDialog):
             self, translate("Favourites", "Remove"), question
         )
 
-        return answer == QMessageBox.Yes
+        return answer == QMessageBox.StandardButton.Yes
 
     @classmethod
     def edit(

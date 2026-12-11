@@ -1,4 +1,4 @@
-from PyQt5.QtCore import QTimer, pyqtSignal
+from PyQt6.QtCore import QTimer, pyqtSignal
 
 from gridplayer.params import env
 from gridplayer.player.managers.base import ManagerBase

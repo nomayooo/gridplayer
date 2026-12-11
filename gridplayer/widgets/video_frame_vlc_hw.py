@@ -1,8 +1,8 @@
 from multiprocessing import Semaphore
 from threading import Event
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QWidget
 
 from gridplayer.params import env
 from gridplayer.vlc_player.instance import InstanceProcessVLC
@@ -52,6 +52,10 @@ class InstanceProcessVLCHW(InstanceProcessVLC):
 
 
 class PlayerProcessSingleVLCHW(VlcPlayerThreaded):
+    is_picture_on_gpu = True
+    is_gl_output = env.IS_LINUX
+    is_placed_by_vlc = True
+
     def __init__(
         self,
         player_id,
@@ -153,6 +157,11 @@ class VideoDriverVLCHW(VLCVideoDriverThreaded):
 class VideoFrameVLCHW(VideoFrameVLCProcess):
     resize_view_interval_ms = NATIVE_VIEW_RESIZE_INTERVAL_MS
     is_native_surface = True
+    # Not hidden while loading on Windows: the first picture comes out glitchy and
+    # takes time to normalize. Possibly related: a short ~100-300ms
+    # "freeze-frame" lag before the video starts playing, especially on streams,
+    # which happens on Linux too.
+    is_shown_while_loading = env.IS_WINDOWS
 
     def driver_setup(self, vlc_options):
         return VideoDriverVLCHW(
@@ -170,8 +179,8 @@ class VideoFrameVLCHW(VideoFrameVLCProcess):
 
         video_surface = QWidget(self.video_clip)
         video_surface.setMouseTracking(True)
-        video_surface.setWindowFlags(Qt.WindowTransparentForInput)
-        video_surface.setAttribute(Qt.WA_TransparentForMouseEvents)
+        video_surface.setWindowFlags(Qt.WindowType.WindowTransparentForInput)
+        video_surface.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
         return video_surface
 

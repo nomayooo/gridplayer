@@ -5,8 +5,10 @@ from enum import Enum
 from pathlib import Path
 
 from pydantic import BaseModel, Field
-from PyQt5.QtCore import QSettings
+from PyQt6.QtCore import QSettings
 
+from gridplayer.models.audio_effects import EQ_OFF, Levelling
+from gridplayer.models.browser_cookie_source import BrowserCookieSource
 from gridplayer.models.cover_sources import (
     CoverNameRemovals,
     CoverSource,
@@ -14,6 +16,7 @@ from gridplayer.models.cover_sources import (
 )
 from gridplayer.models.favourites import Favourites
 from gridplayer.models.file_bookmarks import RememberedBookmarks
+from gridplayer.models.grid_templates import OwnGridTemplates
 from gridplayer.models.keymap_overrides import KeymapOverrides
 from gridplayer.models.recent_list import (
     RecentList,
@@ -21,6 +24,7 @@ from gridplayer.models.recent_list import (
     RecentListVideos,
 )
 from gridplayer.models.resolver_patterns import ResolverPatterns
+from gridplayer.models.tile_snaps import TileSnaps
 from gridplayer.params import env
 from gridplayer.params.gestures import (
     GESTURE_DROP_SWITCH,
@@ -33,25 +37,39 @@ from gridplayer.params.static import (
     AddMode,
     AudioChannelMode,
     AudioTrackMode,
+    Background,
     BookmarkListPosition,
     CacheMode,
     CellCorner,
     ColorScheme,
+    DisplayServer,
     DropAction,
     FavouritesSort,
     FavouritesView,
+    GLLineFix,
     GridMode,
     HWCropBorderOffset,
     ListEndAction,
     ListFailAction,
     ListUpdate,
     ListView,
+    MpvCpuDecoding,
+    MpvOutput,
+    MpvPictureQuality,
     NetworkRetryMode,
     ProxyMode,
     ScreenshotFormat,
+    SeekPrecision,
     SeekSyncMode,
     SponsorBlockMode,
+    StripMode,
+    StripSide,
+    SubtitleOutline,
     SubtitleTrackMode,
+    TileOverlap,
+    TilePull,
+    TileResize,
+    TileSnap,
     UnsavedChangesMode,
     URLResolver,
     VideoAnchor,
@@ -65,7 +83,6 @@ from gridplayer.params.static import (
     VideoTransform,
 )
 from gridplayer.params.subtitle_encodings import DEFAULT_ENCODING
-from gridplayer.params.subtitle_style import SUBTITLE_STYLE_DEFAULTS
 from gridplayer.utils.app_dir import get_app_data_dir
 from gridplayer.utils.log_config import DISABLED
 from gridplayer.utils.loop_export import (
@@ -79,8 +96,16 @@ SETTINGS = None
 
 
 _default_settings = {
-    "player/video_driver": VideoDriver.VLC_HW,
+    "player/video_driver": VideoDriver.MPV_HW,
     "player/video_driver_players": 4,
+    "player/mpv_skip_frames": False,
+    "player/mpv_cpu_decoding": MpvCpuDecoding.AUTO,
+    "player/mpv_picture_quality": MpvPictureQuality.AUTO,
+    "player/mpv_conf": False,
+    "player/mpv_direct_rendering": True,
+    "player/mpv_seek_precision": SeekPrecision.EXACT,
+    "player/mpv_output": MpvOutput.READBACK,
+    "player/display_server": DisplayServer.AUTO,
     "player/video_init_timeout": 120,
     "player/inhibit_screensaver": True,
     "player/seek_preview": True,
@@ -91,6 +116,8 @@ _default_settings = {
     "player/bookmark_lead_s": 0.5,
     "player/bookmark_list_position": BookmarkListPosition.TOP_LEFT,
     "player/media_keys_background": True,
+    # a video shown alone named in the window's title, as mpv does
+    "player/video_title_in_window": True,
     "player/one_instance": True,
     "player/stay_on_top": False,
     "player/start_maximized": False,
@@ -104,9 +131,12 @@ _default_settings = {
     # the note that the player is still running, shown the first time it
     # is closed to the tray
     "player/tray_note_shown": False,
+    "player/equalizer_bands_shown": False,
     "player/language": get_system_language(),
     "player/color_scheme": ColorScheme.SYSTEM,
     "player/keymap": KeymapOverrides({}),
+    # the Fixed Grid templates of one's own, saved from the menu
+    "player/grid_templates": OwnGridTemplates(),
     "player/recent_list_enabled": True,
     "player/recent_list_max_size": 10,
     "player/reopen_last_playlist": False,
@@ -145,10 +175,63 @@ _default_settings = {
     "cache/max_mb": 1024,
     "playlist/grid_mode": GridMode.AUTO_ROWS,
     "playlist/grid_fit": True,
+    # on Auto, the column count goes by the videos' shapes and the window's
+    "playlist/grid_match_shapes": True,
+    # in Fit Shapes, the percent of each video its tile may cut off to fill
+    # the window
+    "playlist/grid_crop": 0,
+    # in Fit Shapes, the videos put in the order that shows them biggest,
+    # those of like shapes together
+    "playlist/grid_reorder": False,
+    # on Auto, the lines between a row's videos go across all the rows, else
+    # each row's are its own
+    "playlist/grid_link": True,
     "playlist/grid_size": 0,
     "playlist/grid_rows": 3,
     "playlist/grid_cols": 3,
     "playlist/grid_preallocate": False,
+    # a line between cells being dragged stops where a video fits its cell or
+    # the cells on either side are even
+    "playlist/grid_line_snap": True,
+    # what a tile moved or sized in Free Tiles snaps to: all but the gaps
+    "playlist/tile_snaps": TileSnaps(
+        frozenset(
+            {
+                TileSnap.TILE_EDGES,
+                TileSnap.TILE_MIDDLES,
+                TileSnap.WINDOW_EDGES,
+                TileSnap.WINDOW_MIDDLE,
+                TileSnap.OLD_PLACE,
+                TileSnap.VIDEO_SHAPE,
+            }
+        )
+    ),
+    "playlist/tile_overlap": TileOverlap.OFF,
+    # in Free Tiles, the tiles scaled together to fill the window as it is
+    # resized, or kept as big as they were made
+    "playlist/tile_resize": TileResize.FIT,
+    # in Mosaic, and Free Tiles' Arrange, how much of each picture may be
+    # cut to fill the room, in percent
+    "playlist/tile_crop": 20,
+    # in Mosaic, a tile moved lands against the window's edge it is let go
+    # of near, leaving no strip too thin for the others
+    "playlist/tile_pull": TilePull.NEAR,
+    # in Mosaic, the others slide to their places around a tile moved or
+    # sized, not jump there
+    "playlist/tile_animate": True,
+    # in Mosaic, a tile moved by hand is locked once let go of (one sized
+    # by hand is, whatever this says)
+    "playlist/tile_auto_lock": False,
+    # in Free Tiles and Mosaic, asked before all the tiles are arranged
+    # anew to make room for new videos, where that loses tiles placed by
+    # hand, or for the tiles Make Room moves
+    "playlist/tile_ask_arrange": True,
+    # what is behind the videos, around and between the cells and on those
+    # with no picture: the colour scheme's, or the colour below
+    "playlist/background": Background.THEME,
+    "playlist/background_color": "#000000",
+    # on Windows 11, the title bar in the theme's colour, not that one
+    "playlist/background_title_bar_theme": False,
     "playlist/save_paths_relative": False,
     # every setting written into the playlist, not only those it changes
     "playlist/save_all_settings": False,
@@ -182,10 +265,20 @@ _default_settings = {
     "playlist/disable_mouse_wheel_events": False,
     "playlist/disable_overlay": False,
     "playlist/pause_background_videos": True,
+    # in Single Mode, the other videos in a strip beside the one shown big
+    "playlist/single_mode_strip": StripMode.OFF,
+    "playlist/single_mode_strip_side": StripSide.AUTO,
+    # in Single Mode, the most of the video shown big, as a percentage, cut
+    # to fill the window where it is in Fill; more, and it is shown whole
+    "playlist/single_mode_crop": 20,
     "playlist/pause_minimized": True,
     "playlist/show_overlay_border": True,
+    # the line between two cells shown when the pointer is on it, not only
+    # once pressed to move it
+    "playlist/show_grid_lines": True,
     "playlist/overlay_hide_on_timeout": True,
     "playlist/overlay_timeout": 3,
+    "playlist/overlay_on_keys": True,
     "video_defaults/cell_view_mode": VideoCellViewMode.FILL,
     "video_defaults/aspect_ratio": "",
     "video_defaults/transform": VideoTransform.NONE,
@@ -211,6 +304,10 @@ _default_settings = {
     "video_defaults/scale": 1.0,
     "video_defaults/zoom_to_cursor": False,
     "video_defaults/volume": 1.0,
+    "video_defaults/volume_max": 100,
+    "video_defaults/audio_levelling": Levelling.OFF,
+    "video_defaults/night_mode": False,
+    "video_defaults/equalizer": EQ_OFF,
     "video_defaults/color": "#ffffff",
     "video_defaults/crop": VideoCrop(0, 0, 0, 0),
     "video_defaults/crop_ratio": "",
@@ -221,9 +318,18 @@ _default_settings = {
     "video_defaults/network_retry_mode": NetworkRetryMode.TIMES,
     "video_defaults/network_retry_times": 3,
     "video_defaults/auto_reload_timer": 0,
-    # what subtitles look like, which VLC settles per process rather
-    # than per video; see gridplayer.params.subtitle_style
-    **SUBTITLE_STYLE_DEFAULTS,
+    # how text subtitles look, VLC's own; see models/subtitle_style.py
+    "video_defaults/subtitle_font": "",
+    "video_defaults/subtitle_size": 100,
+    "video_defaults/subtitle_color": "#ffffff",
+    "video_defaults/subtitle_bold": False,
+    "video_defaults/subtitle_margin": 0,
+    "video_defaults/subtitle_outline": SubtitleOutline.NORMAL,
+    "video_defaults/subtitle_outline_color": "#000000",
+    "video_defaults/subtitle_shadow": True,
+    "video_defaults/subtitle_shadow_color": "#000000",
+    "video_defaults/subtitle_background": False,
+    "video_defaults/subtitle_background_color": "#000000",
     "misc/mouse_hide": True,
     "misc/mouse_hide_timeout": 5,
     # how far, in pixels, the mouse moves with its button down on a video
@@ -236,6 +342,7 @@ _default_settings = {
     "misc/vlc_options": "",
     "logging/log_level": logging.WARNING,
     "logging/log_level_vlc": DISABLED,
+    "logging/log_level_mpv": DISABLED,
     "logging/log_limit": False,
     "logging/log_limit_size": 10,
     "logging/log_limit_backups": 1,
@@ -243,9 +350,10 @@ _default_settings = {
     "internal/fake_overlay_invisibility": False,
     "internal/force_native_drag_events": False,
     "internal/hw_crop_border_offset": HWCropBorderOffset.AUTO,
+    "internal/gl_line_fix": GLLineFix.AUTO,
     "streaming/hls_via_streamlink": True,
     "streaming/resolver_priority": URLResolver.STREAMLINK,
-    "streaming/resolver_priority_patterns": ResolverPatterns([]),
+    "streaming/resolver_patterns": ResolverPatterns([]),
     # empty means look in the usual places, which is most of them.
     # See gridplayer.utils.js_runtime for what those are and why
     "streaming/js_runtime_path": "",
@@ -266,6 +374,9 @@ _default_settings = {
     "sponsorblock/poi_highlight": SponsorBlockMode.SHOW,
     "cookies/enabled": True,
     "cookies/allow_update": True,
+    # where the cookies of some sites were last taken from a browser, to
+    # take them again as the app starts (see browser_cookies)
+    "cookies/browser_source": BrowserCookieSource(),
     "network/proxy_mode": ProxyMode.SYSTEM,
     "network/proxy_url": "",
     # empty means the one built in, which is what every request goes out
@@ -278,6 +389,8 @@ _default_settings = {
     # zero leaves each library on its own default rather than imposing one
     # number on clients that have thought about it separately
     "network/timeout": 0,
+    # a network video playing that stops moving, before it's loaded again
+    "network/buffering_timeout": 30,
     "network/verify_tls": True,
     # Streamlink refuses an http link in an https playlist; VLC, mpv and
     # ffmpeg follow it, and some IPTV hosts depend on that
@@ -328,8 +441,22 @@ _default_settings = {
     "last_playlist": "",
 }
 
-if env.IS_MACOS:
+# Every package carries libmpv. Without it, from source, VLC stands in.
+# Before macOS 12 the package's won't load: VLC there from the start, rather
+# than a box saying so at every launch. macOS can't draw another process's
+# video.
+if env.IS_MACOS_BEFORE_12:
     _default_settings["player/video_driver"] = VideoDriver.VLC_HW_SP
+
+# mpv into a window of its own a cell, the least work for the CPU and the GPU.
+# On Linux it takes X11, and Copy works on Wayland too.
+if env.IS_WINDOWS:
+    _default_settings["player/mpv_output"] = MpvOutput.WINDOW
+
+# macOS has no Direct; Shared reads no frame back, which on a Mac with an
+# Intel HD 4600 played 9 videos at 39 fps where Copy did 27
+if env.IS_MACOS:
+    _default_settings["player/mpv_output"] = MpvOutput.GL
 
 
 class _Settings:
@@ -346,7 +473,7 @@ class _Settings:
     def __init__(self):
         settings_path = get_app_data_dir() / "settings.ini"
 
-        self.settings = QSettings(str(settings_path), QSettings.IniFormat)
+        self.settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
 
         logging.getLogger("Settings").debug(f"Settings path: {settings_path}")
 
@@ -362,6 +489,18 @@ class _Settings:
             "player/show_overlay_border": "playlist/show_overlay_border",
             "misc/overlay_hide": "playlist/overlay_hide_on_timeout",
             "misc/overlay_timeout": "playlist/overlay_timeout",
+            # 0.6.0's subtitle style, for every video; now New Videos'
+            "subtitles/font": "video_defaults/subtitle_font",
+            "subtitles/size_scale": "video_defaults/subtitle_size",
+            "subtitles/color": "video_defaults/subtitle_color",
+            "subtitles/bold": "video_defaults/subtitle_bold",
+            "subtitles/margin": "video_defaults/subtitle_margin",
+            "subtitles/outline": "video_defaults/subtitle_outline",
+            "subtitles/outline_color": "video_defaults/subtitle_outline_color",
+            "subtitles/shadow": "video_defaults/subtitle_shadow",
+            "subtitles/shadow_color": "video_defaults/subtitle_shadow_color",
+            "subtitles/background": "video_defaults/subtitle_background",
+            "subtitles/background_color": "video_defaults/subtitle_background_color",
         }
         for old_key, new_key in renames.items():
             if self.settings.contains(old_key) and not self.settings.contains(new_key):
@@ -375,9 +514,39 @@ class _Settings:
         self._migrate_repeat_to_end_action()
         self._migrate_mouse_triggers()
         self._migrate_aspect_to_cell_view_mode()
+        self._migrate_resolver_patterns()
 
         # kept now by each window, for itself (see FavouritesManager)
         self.settings.remove("favourites/last_folder")
+
+    def _migrate_resolver_patterns(self):
+        """URL Regex patterns were matched from the start of the link, and
+        are now matched anywhere in it: those saved before get a ^, so they
+        go on picking the links they did. The key is new so that this is
+        done once."""
+
+        old_key = "streaming/resolver_priority_patterns"
+        new_key = "streaming/resolver_patterns"
+
+        if not self.settings.contains(old_key):
+            return
+
+        if not self.settings.contains(new_key):
+            try:
+                patterns = ResolverPatterns.model_validate_json(
+                    self.settings.value(old_key)
+                )
+            except (ValueError, TypeError):
+                # kept as it is, for a version that can read it
+                return
+
+            anchored = patterns.anchored()
+            # none at all, the default: not written, for a later default to
+            # reach it
+            if anchored != _default_settings[new_key]:
+                self.set(new_key, anchored)
+
+        self.settings.remove(old_key)
 
     def _migrate_one_cover_source(self):
         """The one site covers were looked for on, before there could be

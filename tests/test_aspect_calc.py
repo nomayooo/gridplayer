@@ -4,6 +4,7 @@ import random
 import pytest
 
 from gridplayer.params.static import (
+    NO_FILL_LIMIT,
     VideoAnchor,
     VideoCellViewMode,
     VideoCrop,
@@ -17,6 +18,7 @@ from gridplayer.utils.aspect_calc import (
     calc_followed_view,
     calc_moved_shift,
     calc_picture_rect,
+    calc_picture_shape,
     calc_ratio_crop,
     calc_selection_zoom,
     calc_shared_view,
@@ -935,6 +937,71 @@ class TestPictureRect:
         assert calc_picture_rect((0, 0), SQUARE, _view()) is None
 
 
+PHONE = (1080, 1920)
+
+
+def _limited(fill_limit, **kwargs):
+    return _view(**kwargs)._replace(fill_limit=fill_limit)
+
+
+class TestFillLimit:
+    """Fill, where it would cut more of the picture than the limit, shows
+    it whole."""
+
+    def test_no_limit_fills_whatever_it_cuts(self):
+        # 1600x2844.4, 68% of it cut
+        _, top, width, _ = calc_picture_rect(PHONE, PANE, _limited(NO_FILL_LIMIT))
+
+        assert width == pytest.approx(1600)
+        assert top == pytest.approx(-(1600 * 16 / 9 - 900) / 2)
+
+    def test_one_cut_more_than_the_limit_is_shown_whole(self):
+        assert calc_picture_rect(PHONE, PANE, _limited(30)) == _approx(
+            ((1600 - 506.25) / 2, 0, 506.25, 900)
+        )
+
+    def test_one_cut_less_than_the_limit_fills(self):
+        # 43.75% of 1600 cut to fill the square
+        assert calc_picture_rect(VIDEO, SQUARE, _limited(50)) == _approx(
+            (-350, 0, 1600, 900)
+        )
+        assert calc_picture_rect(VIDEO, SQUARE, _limited(40)) == _approx(
+            (0, (900 - 506.25) / 2, 900, 506.25)
+        )
+
+    def test_none_allowed_shows_any_cut_whole(self):
+        assert calc_picture_rect(VIDEO, SQUARE, _limited(0)) == _approx(
+            (0, (900 - 506.25) / 2, 900, 506.25)
+        )
+        assert calc_picture_rect(VIDEO, PANE, _limited(0)) == _approx((0, 0, 1600, 900))
+
+    def test_one_cut_by_the_limit_exactly_fills(self):
+        # 4:3 filling 16:9 loses a quarter of it
+        rect = calc_picture_rect((1440, 1080), PANE, _limited(25))
+
+        assert rect == _approx((0, -150, 1600, 1200))
+
+    def test_the_crop_is_what_it_goes_by(self):
+        # the phone cut down to 1080x608 is about the pane's shape
+        view = _limited(30, crop=VideoCrop(0, 656, 0, 656))
+
+        assert calc_picture_rect(PHONE, PANE, view)[2] == pytest.approx(1600)
+
+    def test_a_zoom_goes_on_top_of_the_whole_picture(self):
+        assert calc_picture_rect(PHONE, PANE, _limited(30, scale=2.0)) == _approx(
+            ((1600 - 1012.5) / 2, (900 - 1800) / 2, 1012.5, 1800)
+        )
+
+    def test_fit_and_stretch_are_left_alone(self):
+        fit = _view(VideoCellViewMode.FIT)
+        stretch = _view(VideoCellViewMode.STRETCH)
+
+        for view in (fit, stretch):
+            assert calc_picture_rect(
+                PHONE, PANE, view._replace(fill_limit=10)
+            ) == calc_picture_rect(PHONE, PANE, view)
+
+
 class TestPastTheEdges:
     """Where the picture may go when it is let past the pane's edges."""
 
@@ -1729,3 +1796,24 @@ class TestCropRatio:
 
         _, _, width, height = placement.target
         assert width / height == pytest.approx(parse_aspect_ratio(ratio), rel=0.005)
+
+
+@pytest.mark.parametrize(
+    ("crop", "transform", "pixel_aspect", "shape"),
+    [
+        (NO_CROP, VideoTransform.NONE, 1, 16 / 9),
+        (NO_CROP, VideoTransform.ROTATE_90, 1, 9 / 16),
+        (NO_CROP, VideoTransform.ROTATE_180, 1, 16 / 9),
+        (VideoCrop(420, 0, 420, 0), VideoTransform.NONE, 1, 1),
+        (NO_CROP, VideoTransform.NONE, 0.75, 4 / 3),
+    ],
+    ids=["as_is", "turned", "upside_down", "cut_square", "squeezed_pixels"],
+)
+def test_picture_shape(crop, transform, pixel_aspect, shape):
+    assert calc_picture_shape(VIDEO, crop, transform, pixel_aspect) == pytest.approx(
+        shape
+    )
+
+
+def test_picture_shape_of_no_frame():
+    assert calc_picture_shape((0, 0), NO_CROP, VideoTransform.NONE) is None

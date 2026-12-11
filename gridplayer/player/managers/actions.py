@@ -1,9 +1,10 @@
-from PyQt5.QtCore import QEvent, Qt
-from PyQt5.QtGui import QIcon, QKeySequence
-from PyQt5.QtWidgets import QAction
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QAction, QIcon, QKeySequence
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.params.actions import ACTIONS
 from gridplayer.player.managers.base import ManagerBase
+from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
 from gridplayer.utils.keymap import (
     KeymapOverrides,
@@ -12,7 +13,9 @@ from gridplayer.utils.keymap import (
     default_keymap,
     find_duplicate_shortcuts,
     merge_keymap,
+    normalize_key_sequence,
     qkeysequences_for_shortcut,
+    shares_keys,
     split_shortcuts,
 )
 from gridplayer.widgets.custom_menu import CustomMenu, checked_icon
@@ -43,6 +46,19 @@ class QDynamicAction(QAction):
         # what the generator makes goes straight into the menu this action
         # is put in, rather than into a submenu of its own
         self.is_menu_inline = False
+
+        # given a key of it, whether an action that shares it took it
+        self.is_key_taken = None
+
+    def event(self, event):
+        if (
+            event.type() == QEvent.Type.Shortcut
+            and self.is_key_taken is not None
+            and self.is_key_taken(event.key())
+        ):
+            return True
+
+        return super().event(event)
 
     @property
     def is_skipped(self) -> bool:
@@ -121,7 +137,7 @@ class QDynamicAction(QAction):
         proxy = QAction(self.icon(), self.text(), parent)
         proxy.setShortcuts(self.shortcuts())
         # Display the chord in the menu without registering a second window shortcut.
-        proxy.setShortcutContext(Qt.WidgetShortcut)
+        proxy.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         proxy.setShortcutVisibleInContextMenu(True)
         proxy.setEnabled(self.is_enabled)
 
@@ -171,6 +187,10 @@ class ActionsManager(ManagerBase):
         super().__init__(**kwargs)
 
         self._mouse_index: dict[str, str] = {}
+        # the keys and clicks of the actions that share them (see shares_keys);
+        # the keys another has too are that one's QAction's, not theirs
+        self._shared_mouse_index: dict[str, str] = {}
+        self._shared_keys: dict[str, str] = {}
         self._bindings: dict[str, list[str]] = {}
         self._invoking = False
         self._wheel_notches = WheelNotches()
@@ -189,9 +209,9 @@ class ActionsManager(ManagerBase):
         so video-area binds are not double-fired.
         """
         return {
-            QEvent.MouseButtonRelease: self.handle_mouse_event,
-            QEvent.MouseButtonDblClick: self.handle_mouse_event,
-            QEvent.Wheel: self.handle_mouse_event,
+            QEvent.Type.MouseButtonRelease: self.handle_mouse_event,
+            QEvent.Type.MouseButtonDblClick: self.handle_mouse_event,
+            QEvent.Type.Wheel: self.handle_mouse_event,
         }
 
     def apply_bindings(self, overrides: KeymapOverrides | None = None):
@@ -216,6 +236,16 @@ class ActionsManager(ManagerBase):
 
         self._bindings = {k: list(v) for k, v in bindings.items()}
         self._mouse_index = {}
+        self._shared_mouse_index = {}
+        self._shared_keys = {}
+
+        # the keys an action that shares them has with another
+        others_keys = {
+            key
+            for cmd_name, shortcuts in self._bindings.items()
+            if not shares_keys(cmd_name)
+            for key in split_shortcuts(shortcuts)[0]
+        }
 
         parent = self.parent()
 
@@ -233,8 +263,21 @@ class ActionsManager(ManagerBase):
             shortcuts = self._bindings.get(cmd_name, [])
             keyboard_keys, mouse_keys = split_shortcuts(shortcuts)
 
-            for mouse_key in mouse_keys:
-                self._mouse_index[mouse_key] = cmd_name
+            if shares_keys(cmd_name):
+                for mouse_key in mouse_keys:
+                    self._shared_mouse_index[mouse_key] = cmd_name
+                for key in keyboard_keys:
+                    if key in others_keys:
+                        # as the other's QAction has it: Enter as both keys
+                        for sequence in qkeysequences_for_shortcut(key):
+                            self._shared_keys[normalize_key_sequence(sequence)] = (
+                                cmd_name
+                            )
+                keyboard_keys = [k for k in keyboard_keys if k not in others_keys]
+            else:
+                action.is_key_taken = self._take_shared_key
+                for mouse_key in mouse_keys:
+                    self._mouse_index[mouse_key] = cmd_name
 
             if not keyboard_keys:
                 continue
@@ -268,7 +311,11 @@ class ActionsManager(ManagerBase):
         background, say."""
 
         return next(
-            (action_id for action_id, keys in self._bindings.items() if key in keys),
+            (
+                action_id
+                for action_id, keys in self._bindings.items()
+                if key in keys and not shares_keys(action_id)
+            ),
             None,
         )
 
@@ -303,7 +350,7 @@ class ActionsManager(ManagerBase):
         if seq.is_wheel and self._ctx.is_disable_mouse_wheel_events:
             return False
 
-        action_id = self._mouse_index.get(seq.sequence)
+        action_id = self._mouse_action(seq.sequence)
         if not action_id:
             return False
 
@@ -321,7 +368,21 @@ class ActionsManager(ManagerBase):
             seq = MouseButtonSequence.from_event(event)
         except ValueError:
             return False
-        return seq.sequence in self._mouse_index
+        return self._mouse_action(seq.sequence) is not None
+
+    def _mouse_action(self, sequence: str) -> str | None:
+        shared = self._shared_mouse_index.get(sequence)
+        if shared is not None and self.is_action_available(shared):
+            return shared
+        return self._mouse_index.get(sequence)
+
+    def _take_shared_key(self, sequence: QKeySequence) -> bool:
+        action_id = self._shared_keys.get(normalize_key_sequence(sequence))
+        if action_id is None or not self.is_action_available(action_id):
+            return False
+
+        self._ctx.actions[action_id].trigger()
+        return True
 
     def _make_actions(self) -> dict[str, QDynamicAction]:
         actions: dict[str, QDynamicAction] = {}
@@ -349,8 +410,11 @@ class ActionsManager(ManagerBase):
             action.is_menu_inline = cmd.get("is_menu_inline", False)
         else:
             command = self._ctx.commands.resolve(cmd["func"])
+            is_on_active = isinstance(cmd["func"], tuple) and cmd["func"][0] == "active"
             action.triggered.connect(
-                lambda _checked=False, a=action, c=command: self._run_action(a, c)
+                lambda _checked=False, a=action, c=command, o=is_on_active: (
+                    self._run_action(a, c, is_on_active=o)
+                )
             )
 
         action.is_choice = cmd.get("is_choice", False)
@@ -359,15 +423,33 @@ class ActionsManager(ManagerBase):
 
         return action
 
-    def _run_action(self, action: QDynamicAction, command) -> None:
+    def _run_action(
+        self, action: QDynamicAction, command, is_on_active: bool = False
+    ) -> None:
         if self._invoking or not action.is_enabled:
             return
+
+        acted_on = self._ctx.active_block if is_on_active else None
 
         self._invoking = True
         try:
             command()
         finally:
             self._invoking = False
+
+        # a key that acts on the active video brings its overlay up, or keeps
+        # it up a while longer, as the pointer moved over it does; not for a
+        # media key pressed while another app is in front, or the window is
+        # minimized or in the tray
+        # and only the one it acted on: a video closed by its key leaves
+        # another in sight, which it never touched
+        if (
+            acted_on is not None
+            and acted_on is self._ctx.active_block
+            and PlaylistSettings().get("playlist/overlay_on_keys")
+            and QApplication.activeWindow() is not None
+        ):
+            self._ctx.commands.active("show_overlay")
 
     def _map_dynamic_functions(self, action, cmd):
         dynamic_functions = [

@@ -11,10 +11,6 @@ import certifi
 from gridplayer.multiprocess.instance_process import InstanceProcess
 from gridplayer.multiprocess.process_manager import ProcessManager
 from gridplayer.params import env
-from gridplayer.params.subtitle_style import (
-    SUBTITLE_STYLE_SETTINGS,
-    subtitle_style_options,
-)
 from gridplayer.settings import Settings
 from gridplayer.utils.network import vlc_user_agent
 from gridplayer.utils.win32_com import keep_mta_alive
@@ -28,21 +24,62 @@ from gridplayer.vlc_player.vlc_errors import (
     note_vlc_object,
 )
 
-# Prepare `vsnprintf` function
-if env.IS_WINDOWS:
-    # Note: must use same version of libc as libvlc
-    vsnprintf = ctypes.cdll.msvcrt.vsnprintf
-else:
-    libc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("c"))
-    vsnprintf = libc.vsnprintf
+# vsnprintf's: the length it would have written, the text cut to fit
+_CRT_INTERNAL_PRINTF_STANDARD_SNPRINTF_BEHAVIOR = 0x2
 
-vsnprintf.restype = ctypes.c_int
-vsnprintf.argtypes = (
-    ctypes.c_char_p,
-    ctypes.c_size_t,
-    ctypes.c_char_p,
-    ctypes.c_void_p,
-)
+
+def _crt_vsnprintf():
+    """The C library's vsnprintf, to put VLC's log lines together.
+
+    Windows on arm64 has no vsnprintf in msvcrt, and its VLC is built on the
+    UCRT, whose vsnprintf is a header's call to __stdio_common_vsprintf
+    """
+    if env.IS_WINDOWS:
+        # Note: must use same version of libc as libvlc
+        crt_vsnprintf = getattr(ctypes.cdll.msvcrt, "vsnprintf", None)
+        if crt_vsnprintf is None:
+            return _ucrt_vsnprintf()
+    else:
+        libc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("c"))
+        crt_vsnprintf = libc.vsnprintf
+
+    crt_vsnprintf.restype = ctypes.c_int
+    crt_vsnprintf.argtypes = (
+        ctypes.c_char_p,
+        ctypes.c_size_t,
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+    )
+    return crt_vsnprintf
+
+
+def _ucrt_vsnprintf():
+    common_vsprintf = ctypes.cdll.ucrtbase.__stdio_common_vsprintf
+    common_vsprintf.restype = ctypes.c_int
+    common_vsprintf.argtypes = (
+        ctypes.c_uint64,
+        ctypes.c_char_p,
+        ctypes.c_size_t,
+        ctypes.c_char_p,
+        ctypes.c_void_p,  # locale, none for the current one
+        ctypes.c_void_p,
+    )
+
+    def ucrt_vsnprintf(buffer, size, fmt, args):
+        written = common_vsprintf(
+            _CRT_INTERNAL_PRINTF_STANDARD_SNPRINTF_BEHAVIOR,
+            buffer,
+            size,
+            fmt,
+            None,
+            args,
+        )
+        return max(written, -1)
+
+    return ucrt_vsnprintf
+
+
+vsnprintf = _crt_vsnprintf()
 
 # The VLC object a log line was said as. vlc.py's binding of it takes the
 # object's id in, where the C function hands its type name, its header and
@@ -114,13 +151,15 @@ class InstanceVLC:
         vlc.LogLevel.WARNING: logging.WARNING,
     }
 
-    def __init__(self, vlc_log_level, vlc_options, **kwargs):
+    def __init__(self, vlc_log_level, vlc_options, is_logged=True, **kwargs):
         super().__init__(**kwargs)
 
         self.vlc_instance = None
         self.vlc_options = vlc_options.copy()
 
         self._vlc_log_level = vlc_log_level
+        # whether VLC's messages come to Python at all: see VideoFrameVLCHWSP
+        self._is_logged = is_logged
 
         self._logger = None
         self._logger_cb = None
@@ -151,9 +190,9 @@ class InstanceVLC:
             "--no-mouse-events",
             *self.vlc_options,
             *_audio_output_options(),
-            # before the options typed by hand, which are last so that
-            # they still win over anything a page here has set
-            *_subtitle_style_options(),
+            # the options typed by hand last, so that they win over anything
+            # a page here has set; the subtitle style, set on each player,
+            # leaves alone what they name (typed_option_names)
             *_iter_settings_options(),
         ]
 
@@ -197,7 +236,10 @@ class InstanceVLC:
 
         self.vlc_instance.set_user_agent(VLC_USER_AGENT_NAME, vlc_user_agent())
 
-        self.init_logger()
+        if self._is_logged:
+            self.init_logger()
+        else:
+            self._logger.info("VLC's own log is off for this player")
 
     # process
     def cleanup_instance(self):
@@ -314,18 +356,6 @@ def _is_plugin_cache_exists() -> bool:
     return plugin_cache_path.is_file()
 
 
-def _subtitle_style_options() -> list[str]:
-    """What subtitles are to look like in the process about to start.
-
-    Read here rather than passed in because this runs in that process,
-    where the settings are read off the disk like every other one.
-    """
-
-    style = {key: Settings().sync_get(key) for key in SUBTITLE_STYLE_SETTINGS}
-
-    return subtitle_style_options(style)
-
-
 def _audio_output_options() -> list[str]:
     """Audio output to ask VLC for, ahead of any typed by hand."""
 
@@ -333,6 +363,18 @@ def _audio_output_options() -> list[str]:
         return ["--aout=pulse,any"]
 
     return []
+
+
+def typed_option_names() -> frozenset[str]:
+    """The names of the VLC options typed by hand in Settings, "no-" taken
+    off: what they set is theirs."""
+
+    names = set()
+    for option in _iter_settings_options():
+        name = option.lstrip("-").split("=", 1)[0]
+        names.add(name.removeprefix("no-"))
+
+    return frozenset(names)
 
 
 def _iter_settings_options() -> Iterator[str]:

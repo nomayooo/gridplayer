@@ -11,7 +11,7 @@ Favourites."""
 
 from pathlib import Path
 
-from PyQt5.QtGui import QImage
+from PyQt6.QtGui import QImage
 
 from gridplayer.params.static import VideoInitialState
 from gridplayer.settings import Settings

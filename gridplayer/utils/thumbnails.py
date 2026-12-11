@@ -5,12 +5,11 @@ reaches out, and kept in the cache for the next time.
 
 import contextlib
 import logging
-import threading
 from collections import OrderedDict
 from collections.abc import Callable, Collection
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from PyQt5.QtCore import (
+from PyQt6.QtCore import (
     QBuffer,
     QIODevice,
     QObject,
@@ -19,9 +18,10 @@ from PyQt5.QtCore import (
     Qt,
     pyqtSignal,
 )
-from PyQt5.QtGui import QImage, QImageReader
+from PyQt6.QtGui import QImage, QImageReader
 
 from gridplayer.utils import cache
+from gridplayer.utils.network_errors import failure_txt
 
 _log = logging.getLogger(__name__)
 
@@ -37,8 +37,6 @@ THUMBNAILS_AT_ONCE = 4
 # how many are kept in memory, ready to be shown again as the list is
 # scrolled back up: a window shows a dozen or so at a time
 THUMBNAILS_KEPT = 200
-
-_session_local = threading.local()
 
 
 def fetch_thumbnail(url: str) -> bytes:
@@ -65,15 +63,15 @@ def _is_picture(data: bytes) -> bool:
 
     buffer = QBuffer()
     buffer.setData(data)
-    buffer.open(QIODevice.ReadOnly)
+    buffer.open(QIODevice.OpenModeFlag.ReadOnly)
 
     return QImageReader(buffer).canRead()
 
 
 def _download(url: str) -> bytes:
-    from gridplayer.utils.network import HTTPStatusError, fetch_capped
+    from gridplayer.utils.network import HTTPStatusError, fetch_capped, thread_session
 
-    status, data = fetch_capped(_session(), url, MAX_THUMBNAIL_BYTES + 1)
+    status, data = fetch_capped(thread_session(), url, MAX_THUMBNAIL_BYTES + 1)
 
     if status >= 400:
         raise HTTPStatusError(status)
@@ -86,26 +84,6 @@ def _download(url: str) -> bytes:
         raise ValueError("not a picture")
 
     return data
-
-
-def _session():
-    """A session for each thread fetching, made again when the network
-    settings or the cookies have changed since."""
-
-    from streamlink import Streamlink
-
-    from gridplayer.utils.network import configure_session, session_stamp
-
-    stamp = session_stamp()
-
-    if getattr(_session_local, "stamp", None) != stamp:
-        session = Streamlink()
-        configure_session(session)
-
-        _session_local.session = session
-        _session_local.stamp = stamp
-
-    return _session_local.session
 
 
 class ThumbnailLoader(QObject):
@@ -193,7 +171,7 @@ class ThumbnailLoader(QObject):
         try:
             image = QImage.fromData(self._fetch(url))
         except Exception as e:
-            _log.debug(f"Thumbnail not fetched: {url}: {e}")
+            _log.debug(f"Thumbnail not fetched: {url}: {failure_txt(e)}")
             image = None
 
         if image is not None and not image.isNull():
@@ -227,7 +205,11 @@ def fitted(image: QImage, size: QSize) -> QImage:
     """A picture filling a box of this size, cut to its shape in the middle
     rather than squeezed: a 4:3 one in a 16:9 box loses its top and bottom."""
 
-    scaled = image.scaled(size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    scaled = image.scaled(
+        size,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
 
     cut = QRect(
         (scaled.width() - size.width()) // 2,

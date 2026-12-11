@@ -3,17 +3,19 @@ import itertools
 import logging
 import math
 import re
-import traceback
+import threading
+import time
 from collections import Counter
 from functools import cached_property
 from types import MappingProxyType
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from yt_dlp import DownloadError, YoutubeDL
 from yt_dlp.utils import UnsupportedError, float_or_none
 
 from gridplayer.models.chapter import Chapter
 from gridplayer.models.media_list import ItemDetails
+from gridplayer.models.site_subtitle import SiteSubtitle, SiteSubtitleKind
 from gridplayer.models.stream import (
     HashableDict,
     Stream,
@@ -22,9 +24,10 @@ from gridplayer.models.stream import (
     StreamSessionOpts,
 )
 from gridplayer.settings import Settings
-from gridplayer.utils.cookies import ytdl_cookies
+from gridplayer.utils.cookies import is_login_renewed_since, ytdl_cookies
 from gridplayer.utils.js_runtime import ytdl_js_runtimes
 from gridplayer.utils.network import needs_relay, ytdl_network_opts
+from gridplayer.utils.network_errors import failure_txt, log_failure
 from gridplayer.utils.percent_re import untangle_percent_re
 from gridplayer.utils.track_language import language_name
 from gridplayer.utils.url_resolve.resolver_base import ResolverBase
@@ -68,6 +71,13 @@ PLAYLIST_PROTOCOLS = MappingProxyType(
 # whether VLC opens it or the proxy hands it over rewritten
 MANIFEST_PROTOCOLS = frozenset({"direct", "dash_proxy"})
 
+# Signed in, yt-dlp asks YouTube as its embedded player first, and that one's links
+# to a format win over the TV app's. They now stop a minute in, refused past it, with
+# no PO token for the video along, which yt-dlp 2026.10.26 has no way to make: VLC
+# froze there and MPV, asking for the whole file, was refused at once. The TV app's
+# play through. Asked first, its links win; the rest are asked as yt-dlp would.
+YOUTUBE_CLIENTS_SIGNED_IN = ("tv_samsung", "default")
+
 # what the one rung is called when a whole ladder turns out to be the same
 # manifest; naming it after any one representation would promise a size
 # that VLC is under no obligation to pick
@@ -97,6 +107,20 @@ UNTITLED_CHAPTER = re.compile(r"<Untitled Chapter \d+>")
 
 # how many lists of one, one inside the other, are looked into for the video
 MAX_LIST_NESTING = 3
+
+# the subtitle formats to take, best first: ones both players read, of which
+# YouTube's srt has no timing tag in every word, as its vtt does. json3 and
+# srv1-3 are YouTube's own, which neither reads
+SUBTITLE_FORMATS = ("srt", "vtt", "ass", "ssa", "ttml", "dfxp")
+
+# what YouTube's automatic captions are keyed by in the video's own
+# language, with the plain key a copy of them
+ORIGINAL_CAPTIONS_SUFFIX = "-orig"
+ORIGINAL_CAPTIONS_NAME_SUFFIX = " (Original)"
+
+
+# see YoutubeDLResolver.is_able_to_handle
+_HANDLE_LOCK = threading.Lock()
 
 
 class YoutubeDLResolver(ResolverBase):
@@ -160,15 +184,44 @@ class YoutubeDLResolver(ResolverBase):
         # looked up on its own, when it was put up is known to the second
         return item_details(self._video_info, is_exact=True)
 
+    @property
+    def subtitles(self) -> tuple[SiteSubtitle, ...]:
+        # a live video has a chat where they would be, nothing to show
+        if self.is_live:
+            return ()
+
+        return _get_subtitles(
+            self._video_info.get("subtitles"),
+            self._video_info.get("automatic_captions"),
+        )
+
     @staticmethod
     def is_able_to_handle(url: str) -> bool:
         logger = logging.getLogger("YoutubeDLResolver")
-        with YoutubeDL({"logger": logger}) as ydl:
+        # The first answer compiles every site's pattern, 0.23 s alone; links
+        # asking together compiled them all at once, seconds of it. One at a
+        # time, the rest wait for that once and take about 30 ms each
+        with _HANDLE_LOCK, YoutubeDL({"logger": logger}) as ydl:
             ies = ydl._ies
             return any(ie.suitable(url) for ie in ies.values())
 
     @cached_property
     def _video_info(self):
+        started = time.monotonic()
+
+        try:
+            return self._read_info()
+        except ResolverFailed:
+            # the browser had rotated YouTube's cookies, and they were just
+            # taken from it again (see browser_cookies)
+            if not is_login_renewed_since(started):
+                raise
+
+            self._log.info("Trying again with the cookies read again")
+
+            return self._read_info()
+
+    def _read_info(self):
         network_opts = ytdl_network_opts()
 
         # on top of the settings' user agent: the formats carry them on into
@@ -195,6 +248,7 @@ class YoutubeDLResolver(ResolverBase):
                     # cell: a channel can have tens of thousands
                     "playlistend": MAX_WEB_LIST_ITEMS,
                     **cookie_opts,
+                    **ytdl_client_opts(has_cookies=bool(cookie_opts)),
                     **network_opts,
                 }
             ) as ydl,
@@ -211,7 +265,8 @@ class YoutubeDLResolver(ResolverBase):
                 if "offline" in str(e):
                     raise StreamOfflineError
 
-                self._log.debug(f"yt-dlp error:\n{traceback.format_exc()}")
+                # yt-dlp has logged the error itself, as one line
+                log_failure(self._log, "yt-dlp error", e, logging.DEBUG)
                 raise ResolverFailed from e
 
     @cached_property
@@ -376,6 +431,12 @@ class YoutubeDLResolver(ResolverBase):
             fragments=fragments,
             init_fragment=init_fragment,
             duration=self._duration if protocol in FILE_PROTOCOLS else 0,
+            piece_size=_piece_size(stream) if protocol in FILE_PROTOCOLS else None,
+            is_live_dash=(
+                is_live
+                and protocol in MANIFEST_PROTOCOLS
+                and stream.get("protocol") == "http_dash_segments"
+            ),
             session=StreamSessionOpts(
                 service=self._service_id,
                 session_headers=HashableDict(stream.get("http_headers", {})),
@@ -437,12 +498,26 @@ class YoutubeDLResolver(ResolverBase):
                 session_headers=probe.get("http_headers"),
             )
         except Exception as e:
-            self._log.debug(f"Failed to probe stream for fragments: {e}")
+            self._log.debug(f"Failed to probe stream for fragments: {failure_txt(e)}")
             return False
 
         self._log.debug(f"yt-dlp - source is fragmented: {is_source_fragmented}")
 
         return is_source_fragmented
+
+
+def ytdl_client_opts(has_cookies: bool) -> dict:
+    """Which of YouTube's players a YoutubeDL is to ask as: see
+    YOUTUBE_CLIENTS_SIGNED_IN. With no cookies, yt-dlp's own choice."""
+
+    if not has_cookies:
+        return {}
+
+    return {
+        "extractor_args": {
+            "youtube": {"player_client": list(YOUTUBE_CLIENTS_SIGNED_IN)}
+        }
+    }
 
 
 def _count_list_entries(ydl, progress) -> None:
@@ -788,6 +863,14 @@ def _is_bitrate_in_bits(streams) -> bool:
     return all(duration < MIN_PLAUSIBLE_DURATION for duration in implied_durations)
 
 
+def _piece_size(stream) -> int | None:
+    """What yt-dlp downloads the file in pieces of, see Stream.piece_size."""
+
+    size = (stream.get("downloader_options") or {}).get("http_chunk_size")
+
+    return int(size) if size else None
+
+
 def _get_video_codec(stream) -> str | None:
     """The codec family, as both yt-dlp and VLC spell it (avc1, av01, vp09)."""
 
@@ -851,3 +934,87 @@ def _chapter_name(title) -> str | None:
         return None
 
     return title
+
+
+def _get_subtitles(own, automatic) -> tuple[SiteSubtitle, ...]:
+    """The subtitles the site has, each in the one format to fetch it in.
+
+    YouTube writes out the speech of most of its videos, keys that by the
+    language with "-orig" after it and by the language alone again, and
+    offers it machine translated into every other language too: those are
+    the ones whose link asks for a translation ("tlang").
+    """
+
+    subtitles = [
+        subtitle
+        for language, formats in (own or {}).items()
+        if (subtitle := _site_subtitle(language, formats, SiteSubtitleKind.OWN))
+    ]
+
+    automatic = automatic or {}
+
+    originals = {
+        language.removesuffix(ORIGINAL_CAPTIONS_SUFFIX)
+        for language in automatic
+        if language.endswith(ORIGINAL_CAPTIONS_SUFFIX)
+    }
+
+    for key, formats in automatic.items():
+        language = key.removesuffix(ORIGINAL_CAPTIONS_SUFFIX)
+
+        # the copy of the original under its plain key
+        if language == key and language in originals:
+            continue
+
+        subtitle = _site_subtitle(language, formats, SiteSubtitleKind.AUTO)
+
+        if subtitle is None:
+            continue
+
+        if _is_translation(subtitle.url):
+            subtitle = dataclasses.replace(subtitle, kind=SiteSubtitleKind.TRANSLATED)
+
+        subtitles.append(subtitle)
+
+    return tuple(subtitles)
+
+
+def _site_subtitle(language: str, formats, kind) -> SiteSubtitle | None:
+    """The language in the best format of it the players read, if any.
+
+    One served as a playlist of pieces (HLS) is left out: it is no file to
+    fetch and hand over.
+    """
+
+    by_ext = {}
+
+    for fmt in formats or ():
+        url = fmt.get("url") or ""
+        is_one_file = fmt.get("protocol") in {None, "http", "https"}
+
+        if url.startswith("http") and is_one_file:
+            by_ext.setdefault(str(fmt.get("ext") or "").lower(), fmt)
+
+    ext = next((ext for ext in SUBTITLE_FORMATS if ext in by_ext), None)
+
+    if not language or ext is None:
+        return None
+
+    fmt = by_ext[ext]
+
+    name = fmt.get("name") or None
+    if name is not None:
+        name = name.removesuffix(ORIGINAL_CAPTIONS_NAME_SUFFIX)
+
+    return SiteSubtitle(
+        language=language,
+        kind=kind,
+        url=fmt["url"],
+        ext=ext,
+        name=name,
+        headers=HashableDict(fmt.get("http_headers") or {}),
+    )
+
+
+def _is_translation(url: str) -> bool:
+    return "tlang" in parse_qs(urlparse(url).query)

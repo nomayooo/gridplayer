@@ -1,8 +1,18 @@
 from types import MappingProxyType
 
+from gridplayer.models.audio_effects import (
+    EQ_CUSTOM,
+    EQ_OFF,
+    EQ_PRESETS,
+    Levelling,
+    eq_presets,
+)
+from gridplayer.params.settings_fields import choices
 from gridplayer.params.static import (
     ASPECT_RATIO_PRESETS,
     CROP_RATIO_PRESETS,
+    SINGLE_MODE_CROPS,
+    VOLUME_MAXIMUMS,
     AudioChannelMode,
     BookmarkListPosition,
     GridMode,
@@ -10,6 +20,8 @@ from gridplayer.params.static import (
     ListFailAction,
     NetworkRetryMode,
     SeekSyncMode,
+    StripMode,
+    TileSnap,
     VideoAnchor,
     VideoCellViewMode,
     VideoDeinterlace,
@@ -19,6 +31,36 @@ from gridplayer.params.static import (
 )
 from gridplayer.utils.command_helpers import AND, NOT, OR
 from gridplayer.utils.qt import translate
+
+# Single Mode's strip, picked while in it, as Next and Previous Video are
+_IN_SINGLE_MODE = AND("is_single_mode", "is_more_than_one_video")
+
+# the Crop Limit menu's items, by their names in the keymap
+_SINGLE_MODE_CROP_ITEMS = tuple(
+    (f"Crop When Big {crop}%", crop) for crop in SINGLE_MODE_CROPS
+)
+
+# the Maximum Volume menu's items, by their names in the keymap
+_VOLUME_MAX_ITEMS = tuple(
+    (f"Maximum Volume {percent}%", percent) for percent in VOLUME_MAXIMUMS
+)
+
+# the Even Out Volume and Equalizer menus' items, by their names in the keymap
+LEVELLING_ITEMS = tuple(
+    (f"Even Out Volume - {levelling.name.title()}", levelling)
+    for levelling in Levelling
+)
+EQUALIZER_ITEMS = tuple(
+    (f"Equalizer - {preset.replace('_', ' ').title()}", preset)
+    for preset in (EQ_OFF, *EQ_PRESETS)
+)
+
+# the Strip Mode menu's items: their names in the keymap, and icons
+_STRIP_MODE_ITEMS = (
+    ("Single Mode Strip Off", StripMode.OFF, "empty"),
+    ("Single Mode Strip", StripMode.SWAP, "single-mode-strip"),
+    ("Single Mode Fixed Strip", StripMode.FIXED, "single-mode-fixed-strip"),
+)
 
 ACTIONS = MappingProxyType(
     {
@@ -48,19 +90,63 @@ ACTIONS = MappingProxyType(
             "show_if": "is_single_mode_available",
             "func": "toggle_single_video",
         },
+        "Show Big": {
+            "title": translate("Actions", "Show Big"),
+            "keys": ["Double Click"],
+            # on a video in the strip, its keys go to it rather than to any
+            # other with them, Single Mode ON / OFF's double click here
+            "shares_keys": True,
+            "icon": "single-mode-on",
+            "func": "show_big",
+            "show_if": "is_active_in_strip",
+        },
+        **{
+            name: {
+                "title": choices.strip_modes()[mode],
+                "icon": icon,
+                "func": ("set_single_mode_strip", mode),
+                "check_if": ("is_single_mode_strip_set_to", mode),
+                "is_choice": True,
+                "show_if": _IN_SINGLE_MODE,
+            }
+            for name, mode, icon in _STRIP_MODE_ITEMS
+        },
+        **{
+            f"Strip Side {side.name.title()}": {
+                "title": title,
+                "icon": "empty",
+                "func": ("set_single_mode_strip_side", side),
+                "check_if": ("is_single_mode_strip_side_set_to", side),
+                "is_choice": True,
+                "show_if": _IN_SINGLE_MODE,
+                "enable_if": NOT(("is_single_mode_strip_set_to", StripMode.OFF)),
+            }
+            for side, title in choices.strip_sides().items()
+        },
+        **{
+            name: {
+                "title": choices.single_mode_crops()[crop],
+                "icon": "empty",
+                "func": ("set_single_mode_crop", crop),
+                "check_if": ("is_single_mode_crop_set_to", crop),
+                "is_choice": True,
+                "show_if": "is_single_mode",
+            }
+            for name, crop in _SINGLE_MODE_CROP_ITEMS
+        },
         "Previous Video": {
             "title": translate("Actions", "Previous Video"),
             "keys": ["B", "Media Previous"],
             "icon": "previous-video",
             "func": "previous_single_video",
-            "show_if": AND("is_single_mode", "is_more_than_one_video"),
+            "show_if": _IN_SINGLE_MODE,
         },
         "Next Video": {
             "title": translate("Actions", "Next Video"),
             "keys": ["N", "Media Next"],
             "icon": "next-video",
             "func": "next_single_video",
-            "show_if": AND("is_single_mode", "is_more_than_one_video"),
+            "show_if": _IN_SINGLE_MODE,
         },
         "Play Previous File": {
             "title": translate("Actions", "Play Previous File"),
@@ -741,7 +827,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Crop", "Custom…"),
             "keymap_title": translate("Actions", "Set Crop"),
             "icon": "empty",
-            "func": "crop_dialog",
+            "func": "open_video_view",
             "check_if": "is_active_crop_custom",
             "is_choice": True,
             "show_if": "is_active_has_video",
@@ -873,7 +959,7 @@ ACTIONS = MappingProxyType(
         "Set Position": {
             "title": translate("Actions", "Set Position"),
             "icon": "empty",
-            "func": "position_dialog",
+            "func": "open_video_zoom",
             "show_if": "is_active_has_video",
         },
         "Position Reset": {
@@ -1179,6 +1265,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Discard"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.DISCARD),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.DISCARD),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1191,6 +1278,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Blend"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.BLEND),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.BLEND),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1203,6 +1291,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Mean"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.MEAN),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.MEAN),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1215,6 +1304,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Bob"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.BOB),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.BOB),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1227,6 +1317,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Linear"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.LINEAR),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.LINEAR),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1239,6 +1330,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "X"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.X),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.X),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1251,6 +1343,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Yadif"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.YADIF),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.YADIF),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1263,6 +1356,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Yadif (2x)"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.YADIF2X),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.YADIF2X),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1275,6 +1369,10 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Phosphor"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.PHOSPHOR),
+            "enable_if": (
+                "is_deinterlace_mode_possible",
+                VideoDeinterlaceMode.PHOSPHOR,
+            ),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1287,6 +1385,7 @@ ACTIONS = MappingProxyType(
             "title": translate("Deinterlace Mode", "Film NTSC (IVTC)"),
             "icon": "empty",
             "func": ("active", "set_deinterlace_mode", VideoDeinterlaceMode.IVTC),
+            "enable_if": ("is_deinterlace_mode_possible", VideoDeinterlaceMode.IVTC),
             "check_if": (
                 "is_active_param_set_to",
                 "deinterlace_mode",
@@ -1294,6 +1393,101 @@ ACTIONS = MappingProxyType(
             ),
             "is_choice": True,
             "show_if": "is_active_has_video",
+        },
+        "Video Parameters": {
+            #: menu item: opens the window with the video's settings
+            "title": translate("Actions", "Parameters"),
+            "icon": "video-parameters",
+            "func": "open_video_parameters",
+        },
+        "Brightness Up": {
+            #: menu item: the video's picture made a step brighter
+            "title": translate("Actions", "Brighter"),
+            "keymap_title": translate("Actions", "Brightness Up"),
+            "icon": "empty",
+            "func": ("active", "picture.step", "brightness", 1),
+            "show_if": "is_active_has_video",
+        },
+        "Brightness Down": {
+            #: menu item: the video's picture made a step darker
+            "title": translate("Actions", "Darker"),
+            "keymap_title": translate("Actions", "Brightness Down"),
+            "icon": "empty",
+            "func": ("active", "picture.step", "brightness", -1),
+            "show_if": "is_active_has_video",
+        },
+        "Contrast Up": {
+            "title": translate("Actions", "More Contrast"),
+            "keymap_title": translate("Actions", "Contrast Up"),
+            "icon": "empty",
+            "func": ("active", "picture.step", "contrast", 1),
+            "show_if": "is_active_has_video",
+        },
+        "Contrast Down": {
+            "title": translate("Actions", "Less Contrast"),
+            "keymap_title": translate("Actions", "Contrast Down"),
+            "icon": "empty",
+            "func": ("active", "picture.step", "contrast", -1),
+            "show_if": "is_active_has_video",
+        },
+        "Invert": {
+            #: an effect: the picture's colours turned to their opposites
+            "title": translate("Video Parameters", "Invert"),
+            "icon": "empty",
+            "func": ("active", "picture.toggle", "invert"),
+            "check_if": ("is_active_effect_on", "invert"),
+            "enable_if": ("is_active_effect_possible", "invert"),
+            "show_if": "is_active_has_video",
+        },
+        "Grayscale": {
+            "title": translate("Video Parameters", "Grayscale"),
+            "icon": "empty",
+            "func": ("active", "picture.toggle", "grayscale"),
+            "check_if": ("is_active_effect_on", "grayscale"),
+            "enable_if": ("is_active_effect_possible", "grayscale"),
+            "show_if": "is_active_has_video",
+        },
+        "Sepia": {
+            "title": translate("Video Parameters", "Sepia"),
+            "icon": "empty",
+            "func": ("active", "picture.toggle", "sepia"),
+            "check_if": ("is_active_effect_on", "sepia"),
+            "enable_if": ("is_active_effect_possible", "sepia"),
+            "show_if": "is_active_has_video",
+        },
+        "Posterize": {
+            #: an effect: the picture in a few flat colours
+            "title": translate("Video Parameters", "Posterize"),
+            "icon": "empty",
+            "func": ("active", "picture.toggle", "posterize"),
+            "check_if": ("is_active_effect_on", "posterize"),
+            "enable_if": ("is_active_effect_possible", "posterize"),
+            "show_if": "is_active_has_video",
+        },
+        "Sharpen": {
+            #: an effect: the picture's edges made crisper
+            "title": translate("Video Parameters", "Sharpen"),
+            "icon": "empty",
+            "func": ("active", "picture.toggle", "sharpen"),
+            "check_if": ("is_active_effect_on", "sharpen"),
+            "enable_if": ("is_active_effect_possible", "sharpen"),
+            "show_if": "is_active_has_video",
+        },
+        "Grain": {
+            #: an effect: fine noise over the picture, as film has
+            "title": translate("Video Parameters", "Grain"),
+            "icon": "empty",
+            "func": ("active", "picture.toggle", "grain"),
+            "check_if": ("is_active_effect_on", "grain"),
+            "enable_if": ("is_active_effect_possible", "grain"),
+            "show_if": "is_active_has_video",
+        },
+        "Reset Picture": {
+            "title": translate("Actions", "Reset Picture"),
+            "icon": "reset",
+            "func": ("active", "picture.reset"),
+            "show_if": "is_active_has_video",
+            "enable_if": "is_active_picture_changed",
         },
         "Take Screenshot": {
             "title": translate("Actions", "Take Screenshot"),
@@ -1357,6 +1551,7 @@ ACTIONS = MappingProxyType(
             "menu_generator": "menu_generator_audio_device",
         },
         "Audio Delay: %v": {
+            #: menu item, followed by its value, as "Delay: 120 ms"
             "title": "{}: %v".format(translate("Actions", "Delay")),
             "keymap_title": translate("Actions", "Set Delay"),
             "icon": "empty",
@@ -1391,6 +1586,7 @@ ACTIONS = MappingProxyType(
             "menu_generator": "menu_generator_subtitle_track",
         },
         "Subtitle Delay: %v": {
+            #: menu item, followed by its value, as "Delay: 120 ms"
             "title": "{}: %v".format(translate("Actions", "Delay")),
             "keymap_title": translate("Actions", "Set Delay"),
             "icon": "empty",
@@ -1528,6 +1724,71 @@ ACTIONS = MappingProxyType(
             "show_if": "is_active_has_audio",
             "func": ("active", "audio.volume_decrease"),
         },
+        **{
+            name: {
+                "title": choices.volume_maximums()[percent],
+                "icon": "empty",
+                "show_if": "is_active_has_audio",
+                "func": ("active", "audio.set_volume_max", percent),
+                "check_if": ("is_active_param_set_to", "volume_max", percent),
+                "is_choice": True,
+            }
+            for name, percent in _VOLUME_MAX_ITEMS
+        },
+        **{
+            name: {
+                "title": choices.levellings()[levelling],
+                "icon": "empty",
+                "show_if": "is_active_has_audio",
+                "enable_if": ("is_audio_effect_possible", "levelling"),
+                "func": ("active", "audio.set_levelling", levelling),
+                "check_if": (
+                    "is_active_param_set_to",
+                    "audio_effects.levelling",
+                    levelling,
+                ),
+                "is_choice": True,
+            }
+            for name, levelling in LEVELLING_ITEMS
+        },
+        "Night Mode": {
+            "title": translate("Actions", "Night Mode"),
+            "icon": "night-mode",
+            "show_if": "is_active_has_audio",
+            "enable_if": ("is_audio_effect_possible", "is_night_mode"),
+            "func": ("active", "audio.toggle_night_mode"),
+            "check_if": ("is_active_param_set_to", "audio_effects.is_night_mode", True),
+        },
+        **{
+            name: {
+                "title": eq_presets()[preset],
+                "icon": "empty",
+                "show_if": "is_active_has_audio",
+                "enable_if": ("is_audio_effect_possible", "eq_preset"),
+                "func": ("active", "audio.set_eq_preset", preset),
+                "check_if": (
+                    "is_active_param_set_to",
+                    "audio_effects.eq_preset",
+                    preset,
+                ),
+                "is_choice": True,
+            }
+            for name, preset in EQUALIZER_ITEMS
+        },
+        "Equalizer - Custom": {
+            "title": translate("Equalizer", "Custom…"),
+            "keymap_title": translate("Actions", "Custom Equalizer"),
+            "icon": "empty",
+            "show_if": "is_active_has_audio",
+            "enable_if": ("is_audio_effect_possible", "eq_preset"),
+            "func": "open_equalizer",
+            "check_if": (
+                "is_active_param_set_to",
+                "audio_effects.eq_preset",
+                EQ_CUSTOM,
+            ),
+            "is_choice": True,
+        },
         "Audio Volume - Mute / Unmute": {
             "title": (
                 translate("Audio Volume", "Mute"),
@@ -1605,7 +1866,7 @@ ACTIONS = MappingProxyType(
                 NetworkRetryMode.OFF,
             ),
             "is_choice": True,
-            "show_if": NOT("is_active_local_file"),
+            "show_if": NOT("is_active_playing_file"),
         },
         "On Network Error Retry Times": {
             "title": translate("On Network Error", "Reload a Few Times"),
@@ -1617,7 +1878,7 @@ ACTIONS = MappingProxyType(
                 NetworkRetryMode.TIMES,
             ),
             "is_choice": True,
-            "show_if": NOT("is_active_local_file"),
+            "show_if": NOT("is_active_playing_file"),
         },
         "On Network Error Retry Forever": {
             "title": translate("On Network Error", "Keep Reloading"),
@@ -1629,7 +1890,7 @@ ACTIONS = MappingProxyType(
                 NetworkRetryMode.INFINITE,
             ),
             "is_choice": True,
-            "show_if": NOT("is_active_local_file"),
+            "show_if": NOT("is_active_playing_file"),
         },
         "On Network Error Attempts: %v": {
             "title": "{}: %v".format(translate("Actions", "Attempts")),
@@ -1638,7 +1899,7 @@ ACTIONS = MappingProxyType(
             "func": ("active", "recovery.retry_times_dialog"),
             "value_getter": ("active", "recovery.get_retry_times"),
             "show_if": AND(
-                NOT("is_active_local_file"),
+                NOT("is_active_playing_file"),
                 (
                     "is_active_param_set_to",
                     "network_retry_mode",
@@ -1692,9 +1953,24 @@ ACTIONS = MappingProxyType(
             "func": "delete_files",
             "show_if": "is_any_to_delete",
         },
+        "Reopen Closed Video": {
+            "title": translate("Actions", "Reopen Last Closed"),
+            "key": "Ctrl+Shift+T",
+            "icon": "reopen-closed",
+            "func": "reopen_closed_video",
+            "enable_if": "is_any_video_closed",
+        },
+        "Recently Closed Videos": {
+            # the closes go straight into the Recently Closed menu, so this
+            # title is never shown
+            "title": translate("Actions", "Recently Closed"),
+            "icon": "empty",
+            "menu_generator": "menu_generator_recently_closed",
+            "is_menu_inline": True,
+        },
         "Close": {
             "title": translate("Actions", "Close"),
-            "key": "Ctrl+F4",
+            "keys": ["Ctrl+W", "Ctrl+F4"],
             "icon": "close",
             # the cells picked out, if any are, else the active one
             "func": "close_cells",
@@ -2458,6 +2734,20 @@ ACTIONS = MappingProxyType(
             "func": ("all", "set_transform", VideoTransform.NONE),
             "show_if": "is_any_videos_have_video",
         },
+        "Video Parameters [ALL]": {
+            #: menu item: opens the window with the video's settings
+            "title": translate("Actions", "Parameters"),
+            "icon": "video-parameters",
+            "func": "open_video_parameters_all",
+            "show_if": "is_any_videos_have_video",
+        },
+        "Reset Picture [ALL]": {
+            "title": translate("Actions", "Reset Picture"),
+            "icon": "reset",
+            "func": "reset_all_pictures",
+            "show_if": "is_any_videos_have_video",
+            "enable_if": "is_any_picture_changed",
+        },
         "Take Screenshot [ALL]": {
             "title": translate("Actions", "Take Screenshot"),
             "key": "Shift+Alt+S",
@@ -2540,6 +2830,91 @@ ACTIONS = MappingProxyType(
             "icon": "empty",
             "func": ("all", "audio_delay_reset"),
             "show_if": "is_any_videos_have_audio",
+        },
+        **{
+            f"{name} [ALL]": {
+                "title": choices.volume_maximums()[percent],
+                "icon": "empty",
+                "show_if": "is_any_videos_have_audio",
+                "func": ("all", "set_volume_max", percent),
+                "check_if": ("is_all_videos_param_set_to", "volume_max", percent),
+                "is_choice": True,
+            }
+            for name, percent in _VOLUME_MAX_ITEMS
+        },
+        **{
+            f"{name} [ALL]": {
+                "title": choices.levellings()[levelling],
+                "icon": "empty",
+                "show_if": "is_any_videos_have_audio",
+                "enable_if": ("is_all_audio_effect_possible", "levelling"),
+                "func": ("all", "set_levelling", levelling),
+                "check_if": (
+                    "is_all_videos_param_set_to",
+                    "audio_effects.levelling",
+                    levelling,
+                ),
+                "is_choice": True,
+            }
+            for name, levelling in LEVELLING_ITEMS
+        },
+        "Night Mode On [ALL]": {
+            #: a switch turned on
+            "title": translate("Video Parameters", "On", "switch"),
+            "icon": "empty",
+            "show_if": "is_any_videos_have_audio",
+            "enable_if": ("is_all_audio_effect_possible", "is_night_mode"),
+            "func": ("all", "set_night_mode", True),
+            "check_if": (
+                "is_all_videos_param_set_to",
+                "audio_effects.is_night_mode",
+                True,
+            ),
+            "is_choice": True,
+        },
+        "Night Mode Off [ALL]": {
+            #: a switch turned off
+            "title": translate("Video Parameters", "Off", "switch"),
+            "icon": "empty",
+            "show_if": "is_any_videos_have_audio",
+            "enable_if": ("is_all_audio_effect_possible", "is_night_mode"),
+            "func": ("all", "set_night_mode", False),
+            "check_if": (
+                "is_all_videos_param_set_to",
+                "audio_effects.is_night_mode",
+                False,
+            ),
+            "is_choice": True,
+        },
+        **{
+            f"{name} [ALL]": {
+                "title": eq_presets()[preset],
+                "icon": "empty",
+                "show_if": "is_any_videos_have_audio",
+                "enable_if": ("is_all_audio_effect_possible", "eq_preset"),
+                "func": ("all", "set_eq_preset", preset),
+                "check_if": (
+                    "is_all_videos_param_set_to",
+                    "audio_effects.eq_preset",
+                    preset,
+                ),
+                "is_choice": True,
+            }
+            for name, preset in EQUALIZER_ITEMS
+        },
+        "Equalizer - Custom [ALL]": {
+            "title": translate("Equalizer", "Custom…"),
+            "keymap_title": translate("Actions", "Custom Equalizer"),
+            "icon": "empty",
+            "show_if": "is_any_videos_have_audio",
+            "enable_if": ("is_all_audio_effect_possible", "eq_preset"),
+            "func": "open_equalizer_all",
+            "check_if": (
+                "is_all_videos_param_set_to",
+                "audio_effects.eq_preset",
+                EQ_CUSTOM,
+            ),
+            "is_choice": True,
         },
         "Audio Volume - Increase [ALL]": {
             "title": translate("Audio Volume", "Increase Volume"),
@@ -2637,7 +3012,8 @@ ACTIONS = MappingProxyType(
             "check_if": "is_view_sync",
         },
         "Sync Play / Pause": {
-            "title": translate("Sync", "Play / Pause"),
+            # as in the Parameters window's Jump card
+            "title": translate("Video Parameters", "Play / Pause"),
             "icon": "play-pause",
             "func": "toggle_pause_sync",
             "check_if": "is_pause_sync",
@@ -2675,27 +3051,297 @@ ACTIONS = MappingProxyType(
             "check_if": ("is_grid_mode_set_to", GridMode.AUTO_COLS),
             "is_choice": True,
         },
+        "Fit Shapes": {
+            "title": translate("Grid Mode", "Auto (Fit Shapes)"),
+            "icon": "grid-fit-shapes",
+            "func": ("set_grid_mode", GridMode.AUTO_SHAPES),
+            "check_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+            "is_choice": True,
+        },
         "Fit Cells": {
-            "title": translate("Actions", "Fit Cells"),
+            "title": translate("Fill Gaps", "Fill Gaps"),
             "icon": "grid-fit",
             "func": "switch_is_grid_fit",
             "check_if": "is_grid_fit",
-            "show_if": NOT(("is_grid_mode_set_to", GridMode.FIXED)),
+            "show_if": OR(
+                ("is_grid_mode_set_to", GridMode.AUTO_ROWS),
+                ("is_grid_mode_set_to", GridMode.AUTO_COLS),
+            ),
+        },
+        "Match Shapes": {
+            "title": translate("Match Shapes", "Match Shapes"),
+            "icon": "aspect-ratio",
+            "func": "switch_is_grid_match_shapes",
+            "check_if": "is_grid_match_shapes",
+            "enable_if": "is_grid_size_auto",
+            "show_if": OR(
+                ("is_grid_mode_set_to", GridMode.AUTO_ROWS),
+                ("is_grid_mode_set_to", GridMode.AUTO_COLS),
+            ),
+        },
+        "Reorder to Fit": {
+            "title": translate("Reorder to Fit", "Reorder to Fit"),
+            "icon": "grid-reorder",
+            "func": "switch_is_grid_reorder",
+            "check_if": "is_grid_reorder",
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+        },
+        "Reset Sizes": {
+            "title": translate("Actions", "Reset Sizes"),
+            "icon": "reset",
+            "func": "reset_grid_sizes",
+            "enable_if": "is_grid_sized",
+            "show_if": OR(
+                ("is_grid_mode_set_to", GridMode.FIXED),
+                ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+            ),
+        },
+        "Reset Cell Size": {
+            "title": translate("Actions", "Reset Size"),
+            "keymap_title": translate("Actions", "Reset Cell Size"),
+            "icon": "reset",
+            "func": "reset_grid_cell_size",
+            "enable_if": "is_grid_cell_sized",
+            "show_if": "is_grid_cell_sizable",
+        },
+        "Allow Cropping 0%": {
+            "title": translate("Allow Cropping", "Off"),
+            "icon": "empty",
+            "func": ("set_grid_crop", 0),
+            "check_if": ("is_grid_crop_set_to", 0),
+            "is_choice": True,
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+        },
+        "Allow Cropping 5%": {
+            "title": translate("Allow Cropping", "5%"),
+            "icon": "empty",
+            "func": ("set_grid_crop", 5),
+            "check_if": ("is_grid_crop_set_to", 5),
+            "is_choice": True,
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+        },
+        "Allow Cropping 10%": {
+            "title": translate("Allow Cropping", "10%"),
+            "icon": "empty",
+            "func": ("set_grid_crop", 10),
+            "check_if": ("is_grid_crop_set_to", 10),
+            "is_choice": True,
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+        },
+        "Allow Cropping 20%": {
+            "title": translate("Allow Cropping", "20%"),
+            "icon": "empty",
+            "func": ("set_grid_crop", 20),
+            "check_if": ("is_grid_crop_set_to", 20),
+            "is_choice": True,
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+        },
+        "Allow Cropping 30%": {
+            "title": translate("Allow Cropping", "30%"),
+            "icon": "empty",
+            "func": ("set_grid_crop", 30),
+            "check_if": ("is_grid_crop_set_to", 30),
+            "is_choice": True,
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+        },
+        "Allow Cropping 50%": {
+            "title": translate("Allow Cropping", "50%"),
+            "icon": "empty",
+            "func": ("set_grid_crop", 50),
+            "check_if": ("is_grid_crop_set_to", 50),
+            "is_choice": True,
+            "show_if": ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
         },
         "Size: %v": {
-            "title": translate("Actions", "Size: %v"),
-            "keymap_title": translate("Actions", "Set Size"),
+            "title": (
+                translate("Grid Size", "Per Row: %v"),
+                translate("Grid Size", "Per Column: %v"),
+            ),
+            "keymap_title": translate("Grid Size", "Set Videos per Row or Column"),
+            "toggle": ("is_grid_mode_set_to", GridMode.AUTO_COLS),
             "icon": "grid-size",
             "func": "ask_grid_size",
             "value_getter": "get_grid_size",
-            "show_if": NOT(("is_grid_mode_set_to", GridMode.FIXED)),
+            "show_if": OR(
+                ("is_grid_mode_set_to", GridMode.AUTO_ROWS),
+                ("is_grid_mode_set_to", GridMode.AUTO_COLS),
+            ),
         },
         "Fixed Grid": {
-            "title": translate("Grid Mode", "Fixed Grid"),
+            # first in the Fixed Grid menu, before its templates: a Fixed
+            # Grid of the size asked for, or another size for the one there
+            "title": translate("Actions", "Choose Size…"),
+            "keymap_title": translate("Grid Mode", "Fixed Grid"),
             "icon": "grid",
-            "func": ("set_grid_mode", GridMode.FIXED),
-            "check_if": ("is_grid_mode_set_to", GridMode.FIXED),
+            "func": "ask_fixed_grid_size",
+            "check_if": "is_grid_fixed_custom",
             "is_choice": True,
+        },
+        "Free Tiles": {
+            # the cells made tiles where they are, to move and size by hand
+            "title": translate("Grid Mode", "Free Tiles"),
+            "icon": "grid-free-tiles",
+            "func": ("set_grid_mode", GridMode.FREE),
+            "check_if": ("is_grid_mode_set_to", GridMode.FREE),
+            "is_choice": True,
+        },
+        "Mosaic": {
+            # tiles filling the window, the others arranged around one moved
+            # or sized by hand
+            "title": translate("Grid Mode", "Mosaic"),
+            "icon": "grid-mosaic",
+            "func": ("set_grid_mode", GridMode.MOSAIC),
+            "check_if": ("is_grid_mode_set_to", GridMode.MOSAIC),
+            "is_choice": True,
+        },
+        "Arrange Tiles": {
+            # around the locked tiles, the pictures cut by up to Crop Limit
+            "title": translate("Actions", "Arrange Tiles"),
+            "icon": "grid-arrange-tiles",
+            "func": "arrange_tiles",
+            "show_if": ("is_grid_mode_set_to", GridMode.FREE),
+        },
+        "Arrange Reorder to Fit": {
+            # Fit Shapes' Reorder to Fit, one setting, in the Arrange menu:
+            # its keys are Reorder to Fit's, in the keymap once
+            "title": translate("Reorder to Fit", "Reorder to Fit"),
+            "icon": "grid-reorder",
+            "func": "switch_is_grid_reorder",
+            "check_if": "is_grid_reorder",
+            "show_if": "is_grid_free",
+            "is_keymapped": False,
+        },
+        **{
+            f"Tile Crop {crop}%": {
+                "title": title,
+                "icon": "empty",
+                "func": ("set_tile_crop", crop),
+                "check_if": ("is_tile_crop", crop),
+                "is_choice": True,
+                "show_if": "is_grid_free",
+            }
+            for crop, title in choices.tile_crops().items()
+        },
+        "Ask Before Auto-Arranging": {
+            # asked before all tiles are arranged anew to make room for new
+            # videos, where that loses tiles placed by hand, or for the tiles
+            # Make Room moves
+            "title": translate(
+                "Ask Before Auto-Arranging", "Ask Before Auto-Arranging"
+            ),
+            "icon": "empty",
+            "func": "toggle_tile_ask_arrange",
+            "check_if": "is_tile_ask_arrange",
+            "show_if": "is_grid_free",
+        },
+        **{
+            f"Pull to Edge {pull.name.title()}": {
+                "title": title,
+                "icon": "empty",
+                "func": ("set_tile_pull", pull),
+                "check_if": ("is_tile_pull", pull),
+                "is_choice": True,
+                "show_if": ("is_grid_mode_set_to", GridMode.MOSAIC),
+            }
+            for pull, title in choices.tile_pull().items()
+        },
+        "Animate Tiles": {
+            "title": translate("Animate Tiles", "Animate Tiles"),
+            "icon": "grid-animate-tiles",
+            "func": "toggle_tile_animate",
+            "check_if": "is_tile_animate",
+            "show_if": ("is_grid_mode_set_to", GridMode.MOSAIC),
+        },
+        "Lock Tiles You Move": {
+            "title": translate("Lock Tiles You Move", "Lock Tiles You Move"),
+            "icon": "grid-tile-lock",
+            "func": "toggle_tile_auto_lock",
+            "check_if": "is_tile_auto_lock",
+            "show_if": ("is_grid_mode_set_to", GridMode.MOSAIC),
+        },
+        "Unlock All Tiles": {
+            "title": translate("Actions", "Unlock All Tiles"),
+            "icon": "grid-tiles-unlock",
+            "func": "unlock_all_tiles",
+            "enable_if": "has_locked_tiles",
+            "show_if": "is_grid_free",
+        },
+        "Fit Tiles to Window": {
+            "title": translate("Actions", "Fit Tiles to Window"),
+            "icon": "grid-fit-tiles",
+            "func": "fit_tiles_to_window",
+            "show_if": ("is_grid_mode_set_to", GridMode.FREE),
+        },
+        **{
+            f"On Window Resize {resize.name.title()}": {
+                "title": title,
+                "icon": "empty",
+                "func": ("set_tile_resize", resize),
+                "check_if": ("is_tile_resize", resize),
+                "is_choice": True,
+                "show_if": ("is_grid_mode_set_to", GridMode.FREE),
+            }
+            for resize, title in choices.tile_resize().items()
+        },
+        **{
+            f"Tile Overlap {overlap.name.title()}": {
+                "title": title,
+                "icon": "empty",
+                "func": ("set_tile_overlap", overlap),
+                "check_if": ("is_tile_overlap", overlap),
+                "is_choice": True,
+                "show_if": ("is_grid_mode_set_to", GridMode.FREE),
+            }
+            for overlap, title in choices.tile_overlap().items()
+        },
+        "Bring to Front": {
+            "title": translate("Actions", "Bring to Front"),
+            "key": "Ctrl+Alt+Click",
+            "icon": "grid-tile-front",
+            "func": ("stack_tile", "front"),
+            "enable_if": ("is_tile_stackable", "front"),
+            "show_if": "is_tiles_stacked",
+        },
+        "Send to Back": {
+            "title": translate("Actions", "Send to Back"),
+            "key": "Ctrl+Alt+Shift+Click",
+            "icon": "grid-tile-back",
+            "func": ("stack_tile", "back"),
+            "enable_if": ("is_tile_stackable", "back"),
+            "show_if": "is_tiles_stacked",
+        },
+        "Make Room": {
+            # the tiles under the video's, or over it, set aside
+            "title": translate("Actions", "Make Room"),
+            "icon": "grid-make-room",
+            "func": "make_room",
+            "enable_if": "is_tile_room_makeable",
+            "show_if": "is_tiles_stacked",
+        },
+        "Fill Space": {
+            # the tile as big as the room around it
+            "title": translate("Actions", "Fill Space"),
+            "icon": "grid-fill-space",
+            "func": "fill_tile_space",
+            "enable_if": "is_tile_space_fillable",
+            "show_if": ("is_grid_mode_set_to", GridMode.FREE),
+        },
+        "Fit Tile to Video": {
+            # the bars beside the picture cut off
+            "title": translate("Actions", "Fit Tile to Video"),
+            "icon": "grid-fit-tile",
+            "func": "fit_tile_to_video",
+            "enable_if": "is_tile_fittable",
+            "show_if": ("is_grid_mode_set_to", GridMode.FREE),
+        },
+        "Lock Tile": {
+            # never moved, sized, pushed or gone over
+            "title": translate("Actions", "Lock Tile"),
+            "icon": "grid-tile-lock",
+            "func": "lock_tile",
+            "check_if": "is_tile_locked",
+            "enable_if": "is_tile_lockable",
+            "show_if": "is_grid_free",
         },
         "Grid Size: %v": {
             "title": translate("Actions", "Grid Size: %v"),
@@ -2711,6 +3357,261 @@ ACTIONS = MappingProxyType(
             "func": "switch_grid_preallocate",
             "check_if": "is_grid_preallocate",
             "show_if": ("is_grid_mode_set_to", GridMode.FIXED),
+        },
+        "Edit Grid": {
+            # a Fixed Grid's cells, or Free Tiles' tiles; an Auto grid made
+            # the one that keeps it as it is
+            "title": translate("Actions", "Edit Grid"),
+            "icon": "grid-edit",
+            "func": "edit_grid",
+            "check_if": "is_editing_grid",
+            "enable_if": NOT("is_single_mode"),
+        },
+        "Make Cell Bigger": {
+            "title": translate("Actions", "Bigger"),
+            "keymap_title": translate("Actions", "Make Cell Bigger"),
+            "icon": "grid-cell-bigger",
+            "func": ("step_grid_cell", "bigger"),
+            "enable_if": ("is_grid_cell_steppable", "bigger"),
+            "show_if": "is_grid_cell_sizable",
+        },
+        "Make Cell Smaller": {
+            "title": translate("Actions", "Smaller"),
+            "keymap_title": translate("Actions", "Make Cell Smaller"),
+            "icon": "grid-cell-smaller",
+            "func": ("step_grid_cell", "smaller"),
+            "enable_if": ("is_grid_cell_steppable", "smaller"),
+            "show_if": "is_grid_cell_sizable",
+        },
+        "Make Cell Wider": {
+            "title": translate("Actions", "Wider"),
+            "keymap_title": translate("Actions", "Make Cell Wider"),
+            "icon": "grid-cell-wider",
+            "func": ("step_grid_cell", "wider"),
+            "enable_if": ("is_grid_cell_steppable", "wider"),
+            "show_if": "is_grid_cell_shapable",
+        },
+        "Make Cell Narrower": {
+            "title": translate("Actions", "Narrower"),
+            "keymap_title": translate("Actions", "Make Cell Narrower"),
+            "icon": "grid-cell-narrower",
+            "func": ("step_grid_cell", "narrower"),
+            "enable_if": ("is_grid_cell_steppable", "narrower"),
+            "show_if": "is_grid_cell_shapable",
+        },
+        "Make Cell Taller": {
+            "title": translate("Actions", "Taller"),
+            "keymap_title": translate("Actions", "Make Cell Taller"),
+            "icon": "grid-cell-taller",
+            "func": ("step_grid_cell", "taller"),
+            "enable_if": ("is_grid_cell_steppable", "taller"),
+            "show_if": "is_grid_cell_shapable",
+        },
+        "Make Cell Shorter": {
+            "title": translate("Actions", "Shorter"),
+            "keymap_title": translate("Actions", "Make Cell Shorter"),
+            "icon": "grid-cell-shorter",
+            "func": ("step_grid_cell", "shorter"),
+            "enable_if": ("is_grid_cell_steppable", "shorter"),
+            "show_if": "is_grid_cell_shapable",
+        },
+        "Grid Template 1 + 2": {
+            "title": translate("Actions", "1 + 2"),
+            "keymap_title": translate("Actions", "Template 1 + 2"),
+            "icon": "grid-template-1-2",
+            "func": ("set_grid_template", "1 + 2"),
+            "check_if": ("is_grid_template", "1 + 2"),
+            "is_choice": True,
+        },
+        "Grid Template 1 + 3": {
+            "title": translate("Actions", "1 + 3"),
+            "keymap_title": translate("Actions", "Template 1 + 3"),
+            "icon": "grid-template-1-3",
+            "func": ("set_grid_template", "1 + 3"),
+            "check_if": ("is_grid_template", "1 + 3"),
+            "is_choice": True,
+        },
+        "Grid Template 1 + 5": {
+            "title": translate("Actions", "1 + 5"),
+            "keymap_title": translate("Actions", "Template 1 + 5"),
+            "icon": "grid-template-1-5",
+            "func": ("set_grid_template", "1 + 5"),
+            "check_if": ("is_grid_template", "1 + 5"),
+            "is_choice": True,
+        },
+        "Grid Template 1 + 7": {
+            "title": translate("Actions", "1 + 7"),
+            "keymap_title": translate("Actions", "Template 1 + 7"),
+            "icon": "grid-template-1-7",
+            "func": ("set_grid_template", "1 + 7"),
+            "check_if": ("is_grid_template", "1 + 7"),
+            "is_choice": True,
+        },
+        "Grid Template 1 + 12": {
+            "title": translate("Actions", "1 + 12"),
+            "keymap_title": translate("Actions", "Template 1 + 12"),
+            "icon": "grid-template-1-12",
+            "func": ("set_grid_template", "1 + 12"),
+            "check_if": ("is_grid_template", "1 + 12"),
+            "is_choice": True,
+        },
+        "Grid Template 2 + 8": {
+            "title": translate("Actions", "2 + 8"),
+            "keymap_title": translate("Actions", "Template 2 + 8"),
+            "icon": "grid-template-2-8",
+            "func": ("set_grid_template", "2 + 8"),
+            "check_if": ("is_grid_template", "2 + 8"),
+            "is_choice": True,
+        },
+        "Own Grid Templates": {
+            # the templates of one's own go straight into the Fixed Grid
+            # menu, so this title is never shown
+            "title": translate("Actions", "Templates"),
+            "icon": "empty",
+            "menu_generator": "menu_generator_own_grid_templates",
+            "is_menu_inline": True,
+        },
+        "Save Grid Template": {
+            "title": translate("Actions", "Save as Template…"),
+            "keymap_title": translate("Actions", "Save Grid as Template"),
+            "icon": "add",
+            "func": "save_grid_template",
+            "enable_if": "can_save_grid_template",
+        },
+        "Delete Grid Template": {
+            "title": translate("Actions", "Delete Template"),
+            "icon": "trash",
+            "menu_generator": "menu_generator_delete_grid_template",
+        },
+        "Undo Grid Change": {
+            "title": translate("Actions", "Undo"),
+            "keymap_title": translate("Actions", "Undo Grid Change"),
+            "icon": "grid-undo",
+            "key": "Ctrl+Alt+Z",
+            "func": "undo_grid",
+            "enable_if": "is_grid_undoable",
+        },
+        "Redo Grid Change": {
+            "title": translate("Actions", "Redo"),
+            "keymap_title": translate("Actions", "Redo Grid Change"),
+            "icon": "grid-redo",
+            "keys": ["Ctrl+Y"],
+            "func": "redo_grid",
+            "enable_if": "is_grid_redoable",
+        },
+        "Fit Lines to Videos": {
+            "title": translate("Actions", "Fit Lines to Videos"),
+            "icon": "grid-fit-lines",
+            "func": "fit_grid_lines",
+            "enable_if": "is_grid_lines_fittable",
+            "show_if": NOT(
+                OR(
+                    ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+                    "is_grid_free",
+                )
+            ),
+        },
+        "Reset Lines": {
+            "title": translate("Actions", "Reset Lines"),
+            "icon": "grid-reset-lines",
+            "func": "reset_grid_lines",
+            "enable_if": "is_grid_lines_moved",
+            "show_if": NOT(
+                OR(
+                    ("is_grid_mode_set_to", GridMode.AUTO_SHAPES),
+                    "is_grid_free",
+                )
+            ),
+        },
+        "Snap Lines": {
+            "title": (
+                translate("Snap Lines", "Snap Lines"),
+                translate("Snap Lines", "Snap Tiles"),
+            ),
+            "keymap_title": translate("Snap Lines", "Snap Lines"),
+            "toggle": "is_grid_free",
+            # in Free Tiles, in the Snap menu, which has it
+            "icon": ("snap", "empty"),
+            "func": "toggle_grid_line_snap",
+            "check_if": "is_grid_line_snap",
+            "show_if": NOT(("is_grid_mode_set_to", GridMode.AUTO_SHAPES)),
+        },
+        "Snap to Tile Edges": {
+            "title": translate("Snap To", "Tile Edges"),
+            "keymap_title": translate("Snap To", "Snap to Tile Edges"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.TILE_EDGES),
+            "check_if": ("is_tile_snap", TileSnap.TILE_EDGES),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Snap to Tile Middles": {
+            "title": translate("Snap To", "Tile Middles"),
+            "keymap_title": translate("Snap To", "Snap to Tile Middles"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.TILE_MIDDLES),
+            "check_if": ("is_tile_snap", TileSnap.TILE_MIDDLES),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Snap to Window Edges": {
+            "title": translate("Snap To", "Window Edges"),
+            "keymap_title": translate("Snap To", "Snap to Window Edges"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.WINDOW_EDGES),
+            "check_if": ("is_tile_snap", TileSnap.WINDOW_EDGES),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Snap to Window Middle": {
+            "title": translate("Snap To", "Window Middle"),
+            "keymap_title": translate("Snap To", "Snap to Window Middle"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.WINDOW_MIDDLE),
+            "check_if": ("is_tile_snap", TileSnap.WINDOW_MIDDLE),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Snap to Old Place": {
+            "title": translate("Snap To", "Old Place"),
+            "keymap_title": translate("Snap To", "Snap to Old Place"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.OLD_PLACE),
+            "check_if": ("is_tile_snap", TileSnap.OLD_PLACE),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Snap to Video Shape": {
+            "title": translate("Snap To", "Video Shape"),
+            "keymap_title": translate("Snap To", "Snap to Video Shape"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.VIDEO_SHAPE),
+            "check_if": ("is_tile_snap", TileSnap.VIDEO_SHAPE),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Snap to Equal Gaps": {
+            "title": translate("Snap To", "Equal Gaps"),
+            "keymap_title": translate("Snap To", "Snap to Equal Gaps"),
+            "icon": "empty",
+            "func": ("toggle_tile_snap", TileSnap.EQUAL_GAPS),
+            "check_if": ("is_tile_snap", TileSnap.EQUAL_GAPS),
+            "enable_if": "is_grid_line_snap",
+            "show_if": "is_grid_free",
+        },
+        "Link Rows": {
+            "title": (
+                translate("Link Rows", "Link Rows"),
+                translate("Link Rows", "Link Columns"),
+            ),
+            "toggle": ("is_grid_mode_set_to", GridMode.AUTO_COLS),
+            "icon": "empty",
+            "func": "switch_is_grid_link",
+            "check_if": "is_grid_link",
+            "show_if": OR(
+                ("is_grid_mode_set_to", GridMode.AUTO_ROWS),
+                ("is_grid_mode_set_to", GridMode.AUTO_COLS),
+            ),
         },
         "Save Snapshot (0)": {
             "title": translate("Actions", "Save Snapshot") + " (0)",
@@ -2934,6 +3835,12 @@ ACTIONS = MappingProxyType(
             "icon": "empty",
             "func": "toggle_show_overlay_border",
             "check_if": "is_show_overlay_border",
+        },
+        "Show Grid Lines": {
+            "title": translate("Playlist Settings", "Show grid lines on hover"),
+            "icon": "empty",
+            "func": "toggle_show_grid_lines",
+            "check_if": "is_show_grid_lines",
         },
         "Hide Overlay After Timeout": {
             "title": translate("Playlist Settings", "Hide overlay after timeout"),

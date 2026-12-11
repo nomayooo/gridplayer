@@ -6,8 +6,8 @@ picked, picked for the buttons; the list a click away."""
 
 
 def scenario(d):
-    from PyQt5.QtCore import QCoreApplication, QEvent, QPointF, Qt
-    from PyQt5.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
+    from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, Qt
+    from PyQt6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
 
     from gridplayer.dialogs.favourites import ManageFavouritesDialog
     from gridplayer.dialogs.favourites_gallery import FOLDER_SEPARATOR
@@ -55,14 +55,14 @@ def scenario(d):
     folder.mkdir(parents=True, exist_ok=True)
     rule = covers.rule_from_settings()
     for stem, colour in (("square", "#c0392b"), (clips[0].stem, "#2980b9")):
-        image = QImage(564, 800, QImage.Format_RGB32)
+        image = QImage(564, 800, QImage.Format.Format_RGB32)
         image.fill(QColor(colour))
         painter = QPainter(image)
         painter.setPen(QColor("white"))
         font = QFont()
         font.setPointSize(60)
         painter.setFont(font)
-        painter.drawText(image.rect(), Qt.AlignCenter, f"COVER\n{stem}")
+        painter.drawText(image.rect(), Qt.AlignmentFlag.AlignCenter, f"COVER\n{stem}")
         painter.end()
         image.save(str(folder / covers.cover_key(rule, stem)), "PNG")
 
@@ -108,11 +108,11 @@ def scenario(d):
         QCoreApplication.sendEvent(
             clips_row.viewport(),
             QMouseEvent(
-                QEvent.MouseMove,
+                QEvent.Type.MouseMove,
                 QPointF(spot),
-                Qt.NoButton,
-                Qt.NoButton,
-                Qt.NoModifier,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
             ),
         )
         d.check("not at once", window.gallery._moving_item is None)
@@ -124,7 +124,7 @@ def scenario(d):
         d.check("not its cover meanwhile", picture(tile) != cover)
         d.shot("hovered", window)
 
-        QCoreApplication.sendEvent(clips_row.viewport(), QEvent(QEvent.Leave))
+        QCoreApplication.sendEvent(clips_row.viewport(), QEvent(QEvent.Type.Leave))
         d.check("its cover back once gone", picture(tile) == cover)
 
         window.list_view_button.click()

@@ -11,8 +11,8 @@ from functools import partial
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.playlist import PlaylistVideoDefaults
 from gridplayer.models.video import Video
@@ -57,7 +57,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -222,6 +224,15 @@ def _state(block):
 
 
 class TestPickingItOnOneVideo:
+    def test_going_back_to_automatic_takes_no_reload_on_a_driver_that_can(self):
+        block = _block(ON, BOB)
+        block.video_driver.must_reload_for_automatic_deinterlace = False
+
+        block.set_deinterlace(AUTO)
+
+        block.reload.assert_not_called()
+        block.video_driver.set_deinterlace.assert_called_once_with(AUTO, BOB)
+
     def test_switching_on_is_done_in_place(self):
         block = _block(AUTO, BOB)
 

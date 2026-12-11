@@ -1,9 +1,9 @@
 """Asked before a linked list is kept whole in the playlist from now on: what
 that means, and for a long list, what it does to the playlist's file."""
 
-from PyQt5.QtCore import QLocale, QSize, Qt
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import QLocale, QSize, Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -30,13 +30,14 @@ class UnlinkListDialog(QDialog):
 
         icon = QLabel()
         icon.setPixmap(QIcon.fromTheme("question").pixmap(QSize(ICON_PX, ICON_PX)))
-        icon.setAlignment(Qt.AlignTop)
+        icon.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         if name:
             question_txt = translate(
                 "Dialog - List", "Unlink the list “{NAME}”?"
             ).format(NAME=name)
         else:
+            #: unlinking stops the list following its source; its items stay as they are
             question_txt = translate("Dialog - List", "Unlink the list?")
 
         question = QLabel(question_txt)
@@ -65,9 +66,9 @@ class UnlinkListDialog(QDialog):
 
         buttons = QDialogButtonBox()
         unlink_button = buttons.addButton(
-            translate("Dialog - List", "Unlink"), QDialogButtonBox.AcceptRole
+            translate("Dialog - List", "Unlink"), QDialogButtonBox.ButtonRole.AcceptRole
         )
-        cancel_button = buttons.addButton(QDialogButtonBox.Cancel)
+        cancel_button = buttons.addButton(QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -95,7 +96,7 @@ class UnlinkListDialog(QDialog):
 
         dialog = cls(name, saved_bytes, parent)
 
-        is_unlinked = dialog.exec_() == QDialog.Accepted
+        is_unlinked = dialog.exec() == QDialog.DialogCode.Accepted
 
         dialog.deleteLater()
 

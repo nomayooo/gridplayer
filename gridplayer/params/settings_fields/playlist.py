@@ -1,8 +1,11 @@
+from gridplayer.models.tile_snaps import TileSnaps
 from gridplayer.params import env
 from gridplayer.params.settings_fields import choices
 from gridplayer.params.settings_fields.kinds import (
     CheckboxField,
+    ColorField,
     ComboField,
+    FlagsField,
     FloatSpinField,
     SettingField,
     SpinField,
@@ -10,14 +13,20 @@ from gridplayer.params.settings_fields.kinds import (
 )
 from gridplayer.params.static import (
     MANY_CELLS,
+    MAX_FIXED_SIZE,
     MAX_SEEK_STEP_SECONDS,
     MIN_SEEK_STEP_SECONDS,
+    TILED_MODES,
+    Background,
     GridMode,
+    StripMode,
 )
 from gridplayer.utils.qt import translate
 
-# the grid options that only mean something in one kind of grid
-_GRID_AUTO = (GridMode.AUTO_ROWS, GridMode.AUTO_COLS)
+# the grid options that only mean something in one kind of grid: the
+# Auto modes that lay the videos out in lines of one length, and Fixed Grid
+_GRID_LINES = (GridMode.AUTO_ROWS, GridMode.AUTO_COLS)
+_GRID_SHAPES = (GridMode.AUTO_SHAPES,)
 _GRID_FIXED = (GridMode.FIXED,)
 
 
@@ -83,6 +92,42 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
     CheckboxField(
         settings_key="playlist/pause_background_videos",
         label=translate("Playlist Settings", "Pause background videos on single mode"),
+    ),
+    ComboField(
+        settings_key="playlist/single_mode_strip",
+        label=translate("Playlist Settings", "Strip mode"),
+        choices=choices.strip_modes,
+        buttons=True,
+        tooltip=translate(
+            "Playlist Settings",
+            "The other videos play in a strip beside the big one."
+            " In Strip, the one you pick trades places with the big one."
+            " In Fixed Strip, every video keeps its place.",
+        ),
+    ),
+    ComboField(
+        settings_key="playlist/single_mode_strip_side",
+        label=translate("Playlist Settings", "Strip side"),
+        choices=choices.strip_sides,
+        enabled_when=When(
+            "playlist/single_mode_strip", (StripMode.SWAP, StripMode.FIXED)
+        ),
+        tooltip=translate(
+            "Playlist Settings",
+            "Auto puts it on the right of a wide window"
+            " and along the bottom of a tall one.",
+        ),
+    ),
+    ComboField(
+        settings_key="playlist/single_mode_crop",
+        label=translate("Playlist Settings", "Crop limit"),
+        choices=choices.single_mode_crops,
+        buttons=True,
+        tooltip=translate(
+            "Playlist Settings",
+            "How much a Fill video may be cut to fill the window."
+            " If it needs more, it is shown whole.",
+        ),
     ),
     CheckboxField(
         settings_key="playlist/pause_minimized",
@@ -159,6 +204,7 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
         label=translate("SettingsDialog", "File limit"),
         minimum=0,
         maximum=1000000,
+        #: value of "File limit" at 0
         special_text=translate("SettingsDialog", "No limit"),
         tooltip=translate(
             "SettingsDialog",
@@ -212,6 +258,13 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
         label=translate("Playlist Settings", "Show overlay border for active video"),
     ),
     CheckboxField(
+        settings_key="playlist/show_grid_lines",
+        label=translate("Playlist Settings", "Show grid lines on hover"),
+        tooltip=translate(
+            "SettingsDialog", "Show the line between two videos under the pointer."
+        ),
+    ),
+    CheckboxField(
         settings_key="playlist/overlay_hide_on_timeout",
         label=translate("Playlist Settings", "Hide overlay after timeout"),
     ),
@@ -221,6 +274,15 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
         minimum=1,
         maximum=60,
         suffix=translate("SettingsDialog", "(sec)"),
+        enabled_when=When("playlist/overlay_hide_on_timeout"),
+    ),
+    CheckboxField(
+        settings_key="playlist/overlay_on_keys",
+        label=translate("SettingsDialog", "Show overlay on key press"),
+        tooltip=translate(
+            "SettingsDialog",
+            "A key that acts on a video shows its overlay, as moving the mouse does.",
+        ),
         enabled_when=When("playlist/overlay_hide_on_timeout"),
     ),
     CheckboxField(
@@ -234,35 +296,192 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
     ),
     SpinField(
         settings_key="playlist/grid_size",
-        label=translate("SettingsDialog", "Grid size"),
+        label=translate("Grid Size", "Videos per row or column"),
         minimum=0,
         maximum=1000,
         special_text=translate("SettingsDialog", "Auto"),
-        shown_when=When("playlist/grid_mode", _GRID_AUTO),
+        shown_when=When("playlist/grid_mode", _GRID_LINES),
     ),
     CheckboxField(
         settings_key="playlist/grid_fit",
-        label=translate("SettingsDialog", "Fit grid cells"),
-        shown_when=When("playlist/grid_mode", _GRID_AUTO),
+        label=translate("Fill Gaps", "Fill gaps"),
+        shown_when=When("playlist/grid_mode", _GRID_LINES),
+    ),
+    CheckboxField(
+        settings_key="playlist/grid_match_shapes",
+        label=translate("Match Shapes", "Match video shapes"),
+        tooltip=translate(
+            "Match Shapes",
+            "Pick the number of columns that shows the videos biggest.",
+        ),
+        shown_when=When("playlist/grid_mode", _GRID_LINES),
+        enabled_when=When("playlist/grid_size", (0,)),
+    ),
+    ComboField(
+        settings_key="playlist/grid_crop",
+        label=translate("Allow Cropping", "Allow cropping"),
+        choices=choices.grid_crops,
+        tooltip=translate(
+            "Allow Cropping",
+            "Cut up to this much off each video to fill the window.",
+        ),
+        buttons=True,
+        shown_when=When("playlist/grid_mode", _GRID_SHAPES),
+    ),
+    CheckboxField(
+        settings_key="playlist/grid_reorder",
+        label=translate("Reorder to Fit", "Reorder videos to fit"),
+        tooltip=translate(
+            "Reorder to Fit",
+            "Put videos of like shape together, so they show bigger.",
+        ),
+        # Fit Shapes', Mosaic's, and Free Tiles' Arrange
+        shown_when=When("playlist/grid_mode", (*_GRID_SHAPES, *TILED_MODES)),
     ),
     SpinField(
         settings_key="playlist/grid_rows",
         label=translate("SettingsDialog", "Rows"),
         minimum=1,
-        maximum=100,
+        maximum=MAX_FIXED_SIZE,
         shown_when=When("playlist/grid_mode", _GRID_FIXED),
     ),
     SpinField(
         settings_key="playlist/grid_cols",
         label=translate("SettingsDialog", "Columns"),
         minimum=1,
-        maximum=100,
+        maximum=MAX_FIXED_SIZE,
         shown_when=When("playlist/grid_mode", _GRID_FIXED),
     ),
     CheckboxField(
         settings_key="playlist/grid_preallocate",
         label=translate("SettingsDialog", "Show all cells even when empty"),
         shown_when=When("playlist/grid_mode", _GRID_FIXED),
+    ),
+    CheckboxField(
+        settings_key="playlist/grid_link",
+        label=translate("Link Rows", "Link rows or columns"),
+        tooltip=translate(
+            "Link Rows",
+            "Off, the lines in each row (or column) move on their own.",
+        ),
+        shown_when=When("playlist/grid_mode", _GRID_LINES),
+    ),
+    CheckboxField(
+        settings_key="playlist/grid_line_snap",
+        label=translate("Snap Lines", "Snap lines"),
+        tooltip=translate(
+            "SettingsDialog",
+            "A dragged line stops where a video fits or the cells are even.",
+        ),
+    ),
+    FlagsField(
+        settings_key="playlist/tile_snaps",
+        label=translate("Snap To", "Snap to"),
+        choices=choices.tile_snaps,
+        value_type=TileSnaps,
+        shown_when=When("playlist/grid_mode", tuple(TILED_MODES)),
+        enabled_when=When("playlist/grid_line_snap"),
+    ),
+    ComboField(
+        settings_key="playlist/tile_overlap",
+        label=translate("Tile Overlap", "Tile overlap"),
+        choices=choices.tile_overlap,
+        buttons=True,
+        shown_when=When("playlist/grid_mode", (GridMode.FREE,)),
+        tooltip=translate(
+            "Tile Overlap",
+            "Whether a tile you move or size can go over the others, or"
+            " pushes them aside.",
+        ),
+    ),
+    ComboField(
+        settings_key="playlist/tile_resize",
+        label=translate("On Window Resize", "On window resize"),
+        choices=choices.tile_resize,
+        buttons=True,
+        shown_when=When("playlist/grid_mode", (GridMode.FREE,)),
+        tooltip=translate(
+            "On Window Resize",
+            "Scale to Fit: the tiles fill the window. Keep Tile Sizes: the"
+            " empty space changes first, and tiles shrink only when they"
+            " don't fit.",
+        ),
+    ),
+    ComboField(
+        settings_key="playlist/tile_crop",
+        label=translate("Tile Crop", "Crop limit"),
+        choices=choices.tile_crops,
+        buttons=True,
+        shown_when=When("playlist/grid_mode", tuple(TILED_MODES)),
+        tooltip=translate(
+            "Tile Crop",
+            "How much of each picture Arrange may cut to fill the space.",
+        ),
+    ),
+    ComboField(
+        settings_key="playlist/tile_pull",
+        label=translate("Pull to Edge", "Pull to edge"),
+        choices=choices.tile_pull,
+        buttons=True,
+        shown_when=When("playlist/grid_mode", (GridMode.MOSAIC,)),
+        tooltip=translate(
+            "Pull to Edge",
+            "A tile dropped close to the window edge lands against it, so no"
+            " thin strip is left. Far pulls from further away. Hold Alt to"
+            " drop it anywhere.",
+        ),
+    ),
+    CheckboxField(
+        settings_key="playlist/tile_animate",
+        label=translate("Animate Tiles", "Animate tiles"),
+        shown_when=When("playlist/grid_mode", (GridMode.MOSAIC,)),
+        tooltip=translate(
+            "Animate Tiles",
+            "The other tiles slide to their new places as you move one.",
+        ),
+    ),
+    CheckboxField(
+        settings_key="playlist/tile_auto_lock",
+        label=translate("Lock Tiles You Move", "Lock tiles you move"),
+        shown_when=When("playlist/grid_mode", (GridMode.MOSAIC,)),
+        tooltip=translate(
+            "Lock Tiles You Move",
+            "A tile you move is locked where you drop it. Arrange and resizing"
+            " the window leave it there.",
+        ),
+    ),
+    CheckboxField(
+        settings_key="playlist/tile_ask_arrange",
+        label=translate("Ask Before Auto-Arranging", "Ask before auto-arranging"),
+        shown_when=When("playlist/grid_mode", tuple(TILED_MODES)),
+        tooltip=translate(
+            "Ask Before Auto-Arranging",
+            "Ask before arranging all tiles when new videos, or the tiles Make"
+            " Room moves, don't fit.",
+        ),
+    ),
+    ComboField(
+        settings_key="playlist/background",
+        label=translate("SettingsDialog", "Background"),
+        choices=choices.backgrounds,
+        buttons=True,
+        tooltip=translate(
+            "SettingsDialog",
+            "Around and between the videos, and in cells with no picture."
+            " Black bars inside a video stay black.",
+        ),
+    ),
+    ColorField(
+        settings_key="playlist/background_color",
+        label=translate("SettingsDialog", "Color"),
+        enabled_when=When("playlist/background", (Background.CUSTOM,)),
+    ),
+    CheckboxField(
+        settings_key="playlist/background_title_bar_theme",
+        label=translate("SettingsDialog", "Keep title bar in theme color"),
+        enabled_when=When("playlist/background", (Background.CUSTOM,)),
+        # the only system whose title bar takes it
+        shown_if=lambda: env.IS_WINDOWS_11,
     ),
     ComboField(
         settings_key="playlist/drop_action_internal",

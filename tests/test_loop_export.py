@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from gridplayer.dialogs.export_loops import (
     ExportAllLoopsDialog,
@@ -571,7 +571,7 @@ class TestWithoutFfmpeg:
 
     def test_on_windows_asked_first(self, stored, monkeypatch, tmp_path):
         monkeypatch.setattr(ffmpeg_tool.env, "IS_WINDOWS", True)
-        asked = Mock(return_value=QMessageBox.No)
+        asked = Mock(return_value=QMessageBox.StandardButton.No)
         monkeypatch.setattr(manager_module.QCustomMessageBox, "question", asked)
         fetched = Mock()
         monkeypatch.setattr(LoopExportManager, "_fetch", fetched)
@@ -582,7 +582,7 @@ class TestWithoutFfmpeg:
         asked.assert_called_once()
         fetched.assert_not_called()
 
-        asked.return_value = QMessageBox.Yes
+        asked.return_value = QMessageBox.StandardButton.Yes
         manager.cmd_export_loops()
 
         fetched.assert_called_once()

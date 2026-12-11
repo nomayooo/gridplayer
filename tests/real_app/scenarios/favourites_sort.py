@@ -5,13 +5,16 @@ added, one renamed in its place while sorted by name moved to its new name,
 the sort kept for the next time, and their own order kept all the same.
 """
 
+import sys
+from datetime import UTC
+
 
 def scenario(d):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     from gridplayer.models.favourites import FavouriteFolder, Favourites
     from gridplayer.params.static import FavouritesSort
@@ -20,7 +23,7 @@ def scenario(d):
     a_clip, b_clip = d.media.clips[:2]
 
     def at(day):
-        return datetime(2026, 10, day, 12, tzinfo=timezone.utc)
+        return datetime(2026, 10, day, 12, tzinfo=UTC)
 
     Settings().set(
         "favourites",
@@ -77,12 +80,14 @@ def scenario(d):
         apple = window.tree.topLevelItem(0)
         window.tree.setCurrentItem(apple)
         window.tree.setFocus()
-        QTest.keyClick(window.tree, Qt.Key_F2)
+        # the edit key: F2, Return on macOS
+        edit_key = Qt.Key.Key_Return if sys.platform == "darwin" else Qt.Key.Key_F2
+        QTest.keyClick(window.tree, edit_key)
         d.pump()
         editor = QApplication.focusWidget()
         editor.selectAll()
         QTest.keyClicks(editor, "zz Apple")
-        QTest.keyClick(editor, Qt.Key_Return)
+        QTest.keyClick(editor, Qt.Key.Key_Return)
         d.wait_until(lambda: shown(window)[-1] == "zz Apple", "moved to its name")
         d.check("renamed in its place", shown(window) == ["b", "c", "Zed", "zz Apple"])
         d.shot("renamed", window)

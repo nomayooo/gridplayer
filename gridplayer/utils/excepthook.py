@@ -2,8 +2,8 @@ import contextlib
 import logging
 import traceback
 
-from PyQt5.QtGui import QDrag
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtGui import QDrag
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs.exception import ExceptionDialog
 from gridplayer.utils.misc import force_terminate
@@ -54,7 +54,10 @@ def excepthook(exc_type, exc_value, exc_tb):
         if _untold is None:
             _untold = exception_txt
 
-        QDrag.cancel()
+        # Windows and X11 only: on macOS it's told once the drag is dropped
+        cancel = getattr(QDrag, "cancel", None)
+        if cancel is not None:
+            cancel()
         return
 
     _tell_and_quit(exception_txt)
@@ -66,6 +69,6 @@ def _tell_and_quit(exception_txt: str):
     QApplication.restoreOverrideCursor()
 
     exc_dialog = ExceptionDialog(exception_txt)
-    exc_dialog.exec_()
+    exc_dialog.exec()
 
     force_terminate()

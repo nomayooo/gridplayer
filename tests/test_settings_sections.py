@@ -1,7 +1,7 @@
 import pytest
-from PyQt5.QtCore import QEvent, QObject, QPoint, QSize, Qt
-from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QApplication, QLayout
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QApplication, QLayout
 
 from gridplayer.dialogs.paged_dialog import SECTION_PAGE_ROLE
 from gridplayer.dialogs.settings import SettingsDialog
@@ -18,7 +18,7 @@ from gridplayer.widgets.settings_page_scroll_area import PageScrollArea
 
 # the index as it is meant to read, group heading by group heading
 SECTIONS = (
-    ("General", ("Player", "Subtitle Style", "Shortcuts", "Language", "Covers")),
+    ("General", ("Player", "Shortcuts", "Language", "Covers")),
     ("Defaults", ("Playlist", "New Videos")),
     ("Streaming", ("Link Resolution", "SponsorBlock", "Cookies", "Network")),
     ("Advanced", ("Video Decoder", "Logging")),
@@ -28,7 +28,6 @@ SECTIONS = (
 # so that a mis-ordered list of pages cannot agree with itself
 PAGES = {
     "Player": "page_player",
-    "Subtitle Style": "page_subtitle_style",
     "Shortcuts": "page_shortcuts",
     "Language": "page_language",
     "Covers": "page_covers",
@@ -54,7 +53,7 @@ def dialog():
     # the garbage collector to drop in the middle of some later test
     dialog.close()
     dialog.deleteLater()
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def _rows(dialog):
@@ -64,7 +63,7 @@ def _rows(dialog):
 
 
 def _is_heading(item):
-    return not (item.flags() & Qt.ItemIsSelectable)
+    return not (item.flags() & Qt.ItemFlag.ItemIsSelectable)
 
 
 def _as_groups(dialog):
@@ -265,7 +264,11 @@ def test_nothing_flashes_up_as_a_window_while_it_is_made():
 
     class _Spy(QObject):
         def eventFilter(self, obj, event):
-            if event.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow():
+            if (
+                event.type() == QEvent.Type.Show
+                and obj.isWidgetType()
+                and obj.isWindow()
+            ):
                 shown.append(type(obj).__name__)
             return False
 
@@ -279,7 +282,7 @@ def test_nothing_flashes_up_as_a_window_while_it_is_made():
     assert shown == []
 
     dialog.deleteLater()
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_no_row_is_painted_squeezed_as_it_opens():
@@ -292,7 +295,7 @@ def test_no_row_is_painted_squeezed_as_it_opens():
     class _Spy(QObject):
         def eventFilter(self, obj, event):
             if (
-                event.type() == QEvent.Paint
+                event.type() == QEvent.Type.Paint
                 and isinstance(obj, _FormRow)
                 and obj.height() < obj.minimumSizeHint().height()
             ):
@@ -313,7 +316,7 @@ def test_no_row_is_painted_squeezed_as_it_opens():
 
     dialog.close()
     dialog.deleteLater()
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_a_page_scrolls_by_a_thin_handle_with_no_arrows(themed, dialog):

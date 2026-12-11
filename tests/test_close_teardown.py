@@ -1,8 +1,8 @@
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.video import Video
 from gridplayer.params.static import VideoInitialState
@@ -222,7 +222,9 @@ def cell(mocker, tmp_path):
 
     settings = Settings()
     real_settings = settings.settings
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     context = MagicMock()
     context.is_overlay_hide_on_timeout = False
@@ -431,3 +433,19 @@ def test_close_event_keeps_window_when_save_is_cancelled(mocker):
     ctx.commands.remember_last_playlist.assert_not_called()
     ctx.commands.force_close_playlist.assert_not_called()
     terminate.assert_not_called()
+
+
+def test_videos_closed_are_said_to_be_gone_at_once(blocks_manager):
+    """The active one among them too, in the middle of a reload's batch, before
+    anything else can reach it."""
+
+    manager, with_blocks = blocks_manager
+    with_blocks("a", "b")
+    removed = []
+    manager.videos_removed.connect(removed.append)
+    blocks = list(manager._ctx.video_blocks)
+
+    with manager.batch():
+        manager.close_all()
+
+        assert removed == [blocks]

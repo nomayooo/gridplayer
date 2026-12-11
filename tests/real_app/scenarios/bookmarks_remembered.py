@@ -10,9 +10,9 @@ def _at(d, a, ms, what):
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     from gridplayer.models.seek_mark import SeekMarkKind
     from gridplayer.settings import Settings
@@ -27,7 +27,7 @@ def scenario(d):
 
     for ms in (3_000, 9_000):
         _at(d, a, ms, f"at {ms // 1000}s")
-        QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key_M)
+        QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key.Key_M)
         d.pump()
 
     marked = [b.time_ms for b in a.bookmarks]

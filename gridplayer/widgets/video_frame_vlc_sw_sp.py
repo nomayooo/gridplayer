@@ -1,23 +1,28 @@
 from threading import Event
 
-from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal, pyqtSlot
 
 from gridplayer.params.static import (
     AudioChannelMode,
+    SeekAim,
     VideoDeinterlace,
     VideoDeinterlaceMode,
+    VideoTransform,
 )
 from gridplayer.settings import Settings
+from gridplayer.utils.glibc_malloc import give_back_freed_memory
 from gridplayer.utils.qt import MILLISECONDS, QABC, qt_connect
-from gridplayer.utils.screenshots import ScreenshotView
 from gridplayer.vlc_player.image_decoder import ImageDecoder
 from gridplayer.vlc_player.instance import InstanceVLC
-from gridplayer.vlc_player.player_base import VlcPlayerBase
+from gridplayer.vlc_player.player_base import (
+    VlcPlayerBase,
+    software_decoding_options,
+)
 from gridplayer.vlc_player.rgb_buffer import FrameReader, InProcessRgbBuffer
 from gridplayer.vlc_player.static import Media, MediaInput
 from gridplayer.vlc_player.video_driver_base import VLCVideoDriver
 from gridplayer.widgets.video_frame_vlc_base import VideoFrameVLC
-from gridplayer.widgets.video_surface_sw import SoftwareVideoSurface
+from gridplayer.widgets.video_surface_sw import PaintedVideoFrame
 
 
 class PlayerProcessSingleVLCSWSP(QThread, VlcPlayerBase, metaclass=QABC):
@@ -44,24 +49,26 @@ class PlayerProcessSingleVLCSWSP(QThread, VlcPlayerBase, metaclass=QABC):
 
     _vout_reapply = pyqtSignal()
     _chapters_refresh = pyqtSignal()
-    _playback_check = pyqtSignal()
+    _time_checks = pyqtSignal()
 
     def __init__(self, vlc_options, shared_memory, **kwargs):
         super().__init__(vlc_instance=None, **kwargs)
 
         self._instance = None
 
-        self._cleanup_event = Event()
         self._instance_ready_event = Event()
 
         self.vlc_options = vlc_options
         self.shared_memory = shared_memory
         self.decoder = None
 
-        # Disable hardware decoding. This has to stay a media option: libvlc
-        # ignores avcodec-hw passed as an instance option, where the hw decoder
-        # lookup silently falls back to "any" and decodes on the GPU anyway.
-        self._media_options.append("avcodec-hw=none")
+        self._media_options.extend(software_decoding_options())
+
+        # Commands and the steps of a load run on this thread, as a VLC process
+        # runs them on its own: they wait for VLC, up to the load timeout each,
+        # which on the GUI thread froze the whole app. Before anything connects
+        # to it, so every queued call comes here.
+        self.moveToThread(self)
 
         qt_connect(
             (
@@ -85,36 +92,36 @@ class PlayerProcessSingleVLCSWSP(QThread, VlcPlayerBase, metaclass=QABC):
                 self._on_chapters_refresh,
             ),
             (
-                self._playback_check,
-                self._on_playback_check,
+                self._time_checks,
+                self._on_time_checks,
             ),
         )
 
     @pyqtSlot()
     def _on_vout_reapply(self):
-        self._apply_media_input_view()
+        self._reapply_to_output()
 
     @pyqtSlot()
     def _on_chapters_refresh(self):
         self._refresh_chapters()
 
     @pyqtSlot()
-    def _on_playback_check(self):
-        self._check_playback_started()
+    def _on_time_checks(self):
+        self._run_time_checks()
 
     def _schedule_view_reapply(self):
-        # Emitted from libvlc's event thread; this player object's affinity is the
-        # main thread, so Qt delivers via QueuedConnection onto the main event
-        # loop — off the libvlc callback thread. Avoids re-entering libvlc.
+        # Emitted from libvlc's event thread; this player object's affinity is its
+        # own thread, so Qt delivers via QueuedConnection onto its event loop —
+        # off the libvlc callback thread. Avoids re-entering libvlc.
         self._vout_reapply.emit()
 
     def _schedule_chapters_refresh(self):
         # the same way off the libvlc callback thread as the view above
         self._chapters_refresh.emit()
 
-    def _schedule_playback_check(self):
+    def _schedule_time_checks(self):
         # and the same again
-        self._playback_check.emit()
+        self._time_checks.emit()
 
     def run(self):
         options = [*self.vlc_options, "--vout=vdummy"]
@@ -131,11 +138,23 @@ class PlayerProcessSingleVLCSWSP(QThread, VlcPlayerBase, metaclass=QABC):
 
         self._instance_ready_event.set()
 
-        self._cleanup_event.wait()
+        # until cleanup() quits it
+        self.exec()
+
+        self._log.debug("Releasing player")
+
+        super().cleanup()
+
+        if self.decoder is not None:
+            self.decoder.stop()
 
         self._log.debug("VLC instance terminating")
 
         self._instance.cleanup_instance()
+
+        # what the video freed, its frames most of all, which glibc would
+        # otherwise keep
+        give_back_freed_memory()
 
         self._log.debug("Terminating player thread")
 
@@ -155,15 +174,14 @@ class PlayerProcessSingleVLCSWSP(QThread, VlcPlayerBase, metaclass=QABC):
     def size_ready(self, width, height, buffer_size):
         self.init_frame_signal.emit(width, height, buffer_size)
 
-    @pyqtSlot()
     def cleanup(self):
+        """Ask the player thread to release VLC. Returns immediately, from the
+        GUI thread: a wait for VLC under way is let go of, not waited out, and
+        nothing queued after it runs."""
         self._log.debug("cmd_cleanup called")
-        super().cleanup()
 
-        if self.decoder is not None:
-            self.decoder.stop()
-
-        self._cleanup_event.set()
+        self._event_waiter.abort()
+        self.quit()
 
     def load_video_st4_loaded(self):
         self._tracks_manager.set_video_track_id(self.media_input.video.video_track_id)
@@ -273,8 +291,12 @@ class VideoDriverVLCSWSP(VLCVideoDriver):
     cmd_add_audio_slave = pyqtSignal(str)
     cmd_set_audio_channel_mode = pyqtSignal(AudioChannelMode)
     cmd_set_deinterlace = pyqtSignal(VideoDeinterlace, VideoDeinterlaceMode)
+    cmd_set_picture = pyqtSignal(object)
+    cmd_set_transform = pyqtSignal(VideoTransform)
     cmd_set_audio_delay = pyqtSignal(int)
     cmd_set_subtitle_delay = pyqtSignal(int)
+    cmd_set_subtitle_style = pyqtSignal(object)
+    cmd_set_audio_effects = pyqtSignal(object)
     cmd_set_log_level_vlc = pyqtSignal(int)
 
     cmd_cleanup = pyqtSignal()
@@ -327,15 +349,22 @@ class VideoDriverVLCSWSP(VLCVideoDriver):
             (self.cmd_add_audio_slave, self.player.add_audio_slave),
             (self.cmd_set_audio_channel_mode, self.player.set_audio_channel_mode),
             (self.cmd_set_deinterlace, self.player.set_deinterlace),
+            (self.cmd_set_picture, self.player.set_picture),
+            (self.cmd_set_transform, self.player.set_transform),
             (self.cmd_set_audio_delay, self.player.set_audio_delay),
             (self.cmd_set_subtitle_delay, self.player.set_subtitle_delay),
+            (self.cmd_set_subtitle_style, self.player.set_subtitle_style),
+            (self.cmd_set_audio_effects, self.player.set_audio_effects),
             (self.cmd_set_log_level_vlc, self.player.set_log_level_vlc),
-            (self.cmd_cleanup, self.player.cleanup),
+        )
+        # at once, on this thread, not queued behind a wait for VLC
+        self.cmd_cleanup.connect(
+            self.player.cleanup, Qt.ConnectionType.DirectConnection
         )
         # Unlock callback runs on a libvlc native thread. AutoConnection can
         # look like DirectConnection from ctypes and deadlock on the frame lock.
         self.player.process_image_signal.connect(
-            self.process_image, Qt.QueuedConnection
+            self.process_image, Qt.ConnectionType.QueuedConnection
         )
 
         self.player.start()
@@ -373,7 +402,7 @@ class VideoDriverVLCSWSP(VLCVideoDriver):
     def set_pause(self, is_paused):
         self.cmd_set_pause.emit(is_paused)
 
-    def set_time(self, seek_ms):
+    def set_time(self, seek_ms, aim=SeekAim.EXACT):
         self.cmd_set_time.emit(seek_ms)
 
     def set_playback_rate(self, rate):
@@ -409,11 +438,23 @@ class VideoDriverVLCSWSP(VLCVideoDriver):
     def set_deinterlace(self, deinterlace, mode):
         self.cmd_set_deinterlace.emit(deinterlace, mode)
 
+    def set_picture(self, picture):
+        self.cmd_set_picture.emit(picture)
+
+    def set_transform(self, transform):
+        self.cmd_set_transform.emit(transform)
+
     def set_audio_delay(self, delay_ms):
         self.cmd_set_audio_delay.emit(delay_ms)
 
     def set_subtitle_delay(self, delay_ms):
         self.cmd_set_subtitle_delay.emit(delay_ms)
+
+    def set_subtitle_style(self, style):
+        self.cmd_set_subtitle_style.emit(style)
+
+    def set_audio_effects(self, effects):
+        self.cmd_set_audio_effects.emit(effects)
 
     def set_log_level_vlc(self, log_level):
         self.cmd_set_log_level_vlc.emit(log_level)
@@ -461,44 +502,13 @@ class VideoDriverVLCSWSP(VLCVideoDriver):
             self._image_dest.present_rgb32(frame, width, height)
 
 
-class VideoFrameVLCSWSP(VideoFrameVLC):
+class VideoFrameVLCSWSP(PaintedVideoFrame, VideoFrameVLC):
     def driver_setup(self, vlc_options) -> VideoDriverVLCSWSP:
         return VideoDriverVLCSWSP(
             image_dest=self.video_surface,
             vlc_options=vlc_options,
             parent=self,
         )
-
-    def ui_video_surface(self):
-        return SoftwareVideoSurface(self)
-
-    def take_snapshot(self) -> None:
-        # last frame stays painted on the surface
-        self.video_driver.set_pause(True)
-
-    def shown_frame_image(self):
-        return self.video_surface.frame_image()
-
-    def screenshot_view(self):
-        return ScreenshotView(
-            self._pane_size(),
-            self._view,
-            self._transform,
-            self.video_surface.picture_size(),
-            self._orientation(),
-            self._pixel_aspect(),
-        )
-
-    def adjust_view(self):
-        if super().adjust_view():
-            return
-
-        self.video_surface.set_view(
-            self._view, self._transform, self._frame_size(), self._pixel_aspect()
-        )
-
-    def _view_frame_size(self):
-        return self.video_surface.picture_size()
 
     def set_log_level_vlc(self, log_level):
         self.video_driver.set_log_level_vlc(log_level)

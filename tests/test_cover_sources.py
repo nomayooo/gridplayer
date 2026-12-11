@@ -6,7 +6,7 @@ kept still."""
 import hashlib
 
 import pytest
-from PyQt5.QtCore import QSettings
+from PyQt6.QtCore import QSettings
 
 from gridplayer.models.cover_sources import CoverSource, CoverSources
 from gridplayer.settings import _Settings
@@ -160,13 +160,13 @@ class TestTheCheckup:
 class TestTheSetting:
     def _store(self, tmp_path, **values):
         path = tmp_path / "settings.ini"
-        raw = QSettings(str(path), QSettings.IniFormat)
+        raw = QSettings(str(path), QSettings.Format.IniFormat)
         for key, value in values.items():
             raw.setValue(key.replace("__", "/"), value)
         raw.sync()
 
         store = _Settings.__new__(_Settings)
-        store.settings = QSettings(str(path), QSettings.IniFormat)
+        store.settings = QSettings(str(path), QSettings.Format.IniFormat)
         store._migrate_legacy_keys()
         return store
 

@@ -10,13 +10,13 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from PyQt5.QtCore import QModelIndex, QSortFilterProxyModel, Qt, pyqtSignal
-from PyQt5.QtGui import (
+from PyQt6.QtCore import QModelIndex, QSortFilterProxyModel, Qt, pyqtSignal
+from PyQt6.QtGui import (
     QIcon,
     QStandardItem,
     QStandardItemModel,
 )
-from PyQt5.QtWidgets import (
+from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
@@ -58,6 +58,7 @@ from gridplayer.utils.keymap import (
     key_sequence_from_event,
     normalize_shortcut,
     normalize_shortcuts,
+    shares_keys,
     sparse_overrides,
 )
 from gridplayer.utils.qt import translate
@@ -72,18 +73,18 @@ _WORDS = re.compile(r"[\w\s]+")
 # Model roles
 # ---------------------------------------------------------------------------
 
-DATA_ACTION_ID = Qt.UserRole + 10
-DATA_SHORTCUTS = Qt.UserRole + 11  # list[str]
-DATA_DEFAULT_SHORTCUTS = Qt.UserRole + 12  # list[str]
-DATA_IS_MODIFIED = Qt.UserRole + 13
-DATA_IS_ACTION = Qt.UserRole + 14
-DATA_PATH = Qt.UserRole + 15  # list[str] breadcrumb titles
-DATA_EXPANDED = Qt.UserRole + 16
-DATA_SEARCH_TEXT = Qt.UserRole + 17
-DATA_HAS_MODIFIED_CHILD = Qt.UserRole + 18
+DATA_ACTION_ID = Qt.ItemDataRole.UserRole + 10
+DATA_SHORTCUTS = Qt.ItemDataRole.UserRole + 11  # list[str]
+DATA_DEFAULT_SHORTCUTS = Qt.ItemDataRole.UserRole + 12  # list[str]
+DATA_IS_MODIFIED = Qt.ItemDataRole.UserRole + 13
+DATA_IS_ACTION = Qt.ItemDataRole.UserRole + 14
+DATA_PATH = Qt.ItemDataRole.UserRole + 15  # list[str] breadcrumb titles
+DATA_EXPANDED = Qt.ItemDataRole.UserRole + 16
+DATA_SEARCH_TEXT = Qt.ItemDataRole.UserRole + 17
+DATA_HAS_MODIFIED_CHILD = Qt.ItemDataRole.UserRole + 18
 # what a row is set to: an action's shortcuts, a gesture's drags, or the key
 # held through a drop, see GestureKind; None for an action
-DATA_KIND = Qt.UserRole + 19
+DATA_KIND = Qt.ItemDataRole.UserRole + 19
 
 SECTION_TITLES = {
     "video_active": translate("Keymap", "Single video"),
@@ -172,6 +173,8 @@ def _path_label(path: list[str], action_title: str) -> str:
     """e.g. «Play / Pause» in Single video > Audio"""
     if path:
         location = " > ".join(path)
+        #: action is an action's name; path is the menu it is in, as "Single video >
+        #: Audio"
         return translate("Keymap", "«{action}» in {path}").format(
             action=action_title, path=location
         )
@@ -194,11 +197,12 @@ class KeySequenceCapture(QLineEdit):
         self._sequence = ""
 
         self.setReadOnly(True)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setContextMenuPolicy(Qt.NoContextMenu)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.setClearButtonEnabled(False)
+        #: placeholder of the box that records a shortcut as it is pressed
         self.setPlaceholderText(translate("Keymap", "Press a shortcut…"))
-        self.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
     def sequence_text(self) -> str:
         return self._sequence
@@ -229,12 +233,12 @@ class KeySequenceCapture(QLineEdit):
 
 class NoFrameFocus(QProxyStyle):
     def drawPrimitive(self, element, option, painter, widget=None):
-        if element == QStyle.PE_FrameFocusRect:
+        if element == QStyle.PrimitiveElement.PE_FrameFocusRect:
             return
         super().drawPrimitive(element, option, painter, widget)
 
     def pixelMetric(self, metric, option=None, widget=None):
-        if metric == QStyle.PM_SmallIconSize:
+        if metric == QStyle.PixelMetric.PM_SmallIconSize:
             return ICON_SIZE
         return super().pixelMetric(metric, option, widget)
 
@@ -341,7 +345,7 @@ class TreeItemDelegate(QStyledItemDelegate):
         if is_action and not view.isPersistentEditorOpen(index):
             view.openPersistentEditor(index)
 
-        is_selected = bool(option.state & QStyle.State_Selected)
+        is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
 
         edit_widget = view.indexWidget(index)
         if edit_widget and isinstance(edit_widget, HotkeysWidget):
@@ -385,7 +389,7 @@ class FilterProxyModel(QSortFilterProxyModel):
         self._modified_only = False
         self._matches: Callable[[str], bool] | None = None
         self._scope = FILTER_SCOPE_ALL
-        self.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def set_filter_text(self, text: str):
         self._matches = _matcher(text)
@@ -463,14 +467,16 @@ class FilterProxyModel(QSortFilterProxyModel):
             return " ".join(parts).casefold()
 
         if self._scope == FILTER_SCOPE_NAME:
-            title = idx.data(Qt.DisplayRole) or ""
+            title = idx.data(Qt.ItemDataRole.DisplayRole) or ""
             path = idx.data(DATA_PATH) or []
             action_id = idx.data(DATA_ACTION_ID) or ""
             parts = [str(title), action_id, *([str(p) for p in path] if path else [])]
             return " ".join(parts).casefold()
 
         # All: full search blob (title, path, id, shortcuts, defaults)
-        search = idx.data(DATA_SEARCH_TEXT) or idx.data(Qt.DisplayRole) or ""
+        search = (
+            idx.data(DATA_SEARCH_TEXT) or idx.data(Qt.ItemDataRole.DisplayRole) or ""
+        )
         return str(search).casefold()
 
     def _row_matches_modified(self, idx: QModelIndex) -> bool:
@@ -497,9 +503,9 @@ class MouseShortcutField(QFrame):
         self._sequence = ""
 
         self.setObjectName("MouseShortcutField")
-        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumHeight(72)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(self.placeholder)
 
         self.setStyleSheet(
@@ -525,7 +531,7 @@ class MouseShortcutField(QFrame):
 
         self._label = QLabel(self.placeholder, self)
         self._label.setWordWrap(True)
-        self._label.setAlignment(Qt.AlignCenter)
+        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._label.setStyleSheet("color: #ccc; font-style: italic;")
         layout.addWidget(self._label)
 
@@ -658,12 +664,15 @@ class _AddShortcutDialogBase(QDialog):
         path: list[str],
         existing_shortcuts: list[str],
         conflict_map: dict[str, list[tuple[str, str]]],
+        shared_map: dict[str, list[tuple[str, str]]] | None = None,
         parent=None,
     ):
         super().__init__(parent)
 
         self._existing = list(existing_shortcuts)
         self._conflict_map = conflict_map  # shortcut -> [(action_id, display_path)]
+        # the same, of those it would share it with (see shares_keys)
+        self._shared_map = shared_map or {}
         self._action_title = action_title
         self._path = list(path)
         self._result_sequence = ""
@@ -685,6 +694,7 @@ class _AddShortcutDialogBase(QDialog):
 
         if existing_shortcuts:
             existing_lbl = QLabel(
+                #: keys is as "Ctrl+P, F5"
                 translate("Keymap", "Current shortcuts: {keys}").format(
                     keys=_format_shortcuts(existing_shortcuts)
                 ),
@@ -704,7 +714,9 @@ class _AddShortcutDialogBase(QDialog):
         layout.addWidget(self._note_label)
 
         self._warning_frame = QFrame(self)
-        self._warning_frame.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self._warning_frame.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+        )
         warning_layout = QVBoxLayout(self._warning_frame)
         warning_layout.setContentsMargins(0, 4, 0, 0)
         warning_layout.setSpacing(2)
@@ -718,7 +730,9 @@ class _AddShortcutDialogBase(QDialog):
 
         self._conflict_label = QLabel(self._warning_frame)
         self._conflict_label.setWordWrap(True)
-        self._conflict_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._conflict_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
         self._conflict_label.setStyleSheet("color: #c44;")
         warning_layout.addWidget(self._conflict_label)
 
@@ -729,12 +743,14 @@ class _AddShortcutDialogBase(QDialog):
         layout.addStretch()
 
         self._buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            Qt.Orientation.Horizontal,
+            self,
         )
         self._buttons.accepted.connect(self._on_accept)
         self._buttons.rejected.connect(self.reject)
 
-        self._ok_button = self._buttons.button(QDialogButtonBox.Ok)
+        self._ok_button = self._buttons.button(QDialogButtonBox.StandardButton.Ok)
         self._ok_button.setEnabled(False)
         layout.addWidget(self._buttons)
 
@@ -786,7 +802,31 @@ class _AddShortcutDialogBase(QDialog):
         if self._clear_button is not None:
             self._clear_button.setEnabled(has_seq)
         self._update_conflicts(seq)
-        self._update_note(problem or (self._note_for(seq) if has_seq else None))
+        self._update_note(
+            problem
+            or (self._shared_note(seq) or self._note_for(seq) if has_seq else None)
+        )
+
+    def _shared_note(self, seq: str) -> str | None:
+        """Who has the shortcut too, and where."""
+
+        normalized = normalize_shortcut(seq) or seq
+        shared = self._shared_map.get(normalized)
+        if not shared:
+            return None
+
+        action_id, display = shared[0]
+        if shares_keys(action_id):
+            #: the strip is the row of small videos in the Fixed Strip mode; action is
+            #: an action's name
+            return translate(
+                "Keymap", "On a video in the strip, {action} takes it."
+            ).format(action=display)
+        #: the strip is the row of small videos in the Fixed Strip mode; action is an
+        #: action's name
+        return translate("Keymap", "{action} keeps it outside the strip.").format(
+            action=display
+        )
 
     def _update_note(self, note: str | None):
         if (note or "") == self._note_label.text():
@@ -877,7 +917,7 @@ class _AddShortcutDialogBase(QDialog):
             info=translate(
                 "Keymap", "It's used by “{action}”. It will be removed from there."
             ).format(action=display),
-            icon=QMessageBox.Warning,
+            icon=QMessageBox.Icon.Warning,
         )
 
     def result_sequence(self) -> str:
@@ -911,7 +951,7 @@ class AddKeyboardShortcutDialog(_AddShortcutDialogBase):
         self._special_btn.setToolTip(
             translate("Keymap", "Insert special key (Enter, Esc, Tab, …)")
         )
-        self._special_btn.setPopupMode(QToolButton.InstantPopup)
+        self._special_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self._special_btn)
         for key in SPECIAL_KEYS:
             menu.addAction(key, lambda k=key: self._set_special(k))
@@ -985,13 +1025,14 @@ class AddDragShortcutDialog(AddMouseShortcutDialog):
 
         is_hold_key_drag = (
             hold_key is not None
-            and drag.drag_button == Qt.LeftButton
+            and drag.drag_button == Qt.MouseButton.LeftButton
             and drag.modifiers == [self._hold_key.removeprefix("Hold ")]
         )
 
         if not is_hold_key_drag:
             return super()._note_for(seq)
 
+        #: key is a key, as "Ctrl"
         return translate(
             "Keymap",
             "{key} is also held to switch where a video is dropped. Held before"
@@ -1112,12 +1153,16 @@ def _action_tooltip(
 ) -> str:
     lines = [_path_label(path, title)]
     lines.append(
+        #: tooltip of an action: its shortcuts now; keys is as "Ctrl+P, F5"
         translate("Keymap", "Current: {keys}").format(
+            #: no shortcut set
             keys=_format_shortcuts(current) or translate("Keymap", "(none)")
         )
     )
     lines.append(
+        #: tooltip of an action: its shortcuts as they come; keys is as "Ctrl+P, F5"
         translate("Keymap", "Default: {keys}").format(
+            #: no shortcut set
             keys=_format_shortcuts(defaults) or translate("Keymap", "(none)")
         )
     )
@@ -1171,7 +1216,7 @@ def _apply_modified_font(item: QStandardItem, modified: bool):
     font = item.font()
     font.setBold(modified)
     item.setFont(font)
-    item.setData(None, Qt.ForegroundRole)
+    item.setData(None, Qt.ItemDataRole.ForegroundRole)
 
 
 def fill_keymap_model(
@@ -1225,7 +1270,11 @@ def _add_tree_items(
             continue  # separators are noise in a shortcut editor
         else:
             action = ACTIONS.get(m_item)
-            if not action or action.get("menu_generator"):
+            if (
+                not action
+                or action.get("menu_generator")
+                or not action.get("is_keymapped", True)
+            ):
                 continue
             item = QStandardItem()
             _set_action_item(
@@ -1343,13 +1392,13 @@ class KeymapTreeView(QTreeView):
         self.setUniformRowHeights(True)
         self.setHeaderHidden(True)
         self.setIndentation(24)
-        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setExpandsOnDoubleClick(False)
-        self.setDragDropMode(QAbstractItemView.NoDragDrop)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
         self.setAnimated(False)
-        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
 
         self.setStyleSheet(
             """
@@ -1371,7 +1420,7 @@ class KeymapTreeView(QTreeView):
         self._is_filter_set = False
         self._filter_text = ""
 
-        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
 
         fill_keymap_model(self._source_model)
@@ -1407,13 +1456,31 @@ class KeymapTreeView(QTreeView):
     def build_conflict_map(
         self, exclude_action_id: str | None = None
     ) -> dict[str, list[tuple[str, str]]]:
-        """shortcut -> [(action_id, display label), ...]"""
+        """shortcut -> [(action_id, display label), ...], of the actions a
+        shortcut of this one would take from: not those it would share it
+        with (see shares_keys)."""
+        return self._owner_map(exclude_action_id, is_shared=False)
+
+    def build_shared_map(self, action_id: str) -> dict[str, list[tuple[str, str]]]:
+        """The same, of the actions it would share a shortcut with."""
+        return self._owner_map(action_id, is_shared=True)
+
+    def _owner_map(
+        self, exclude_action_id: str | None, *, is_shared: bool
+    ) -> dict[str, list[tuple[str, str]]]:
         result: dict[str, list[tuple[str, str]]] = {}
         seen: set[tuple[str, str]] = set()
         for item in _iter_bound_items(self._source_model):
             action_id = item.data(DATA_ACTION_ID)
             if action_id == exclude_action_id:
                 continue
+            if exclude_action_id is not None:
+                # one that shares its keys and one that does not share them
+                is_shared_with = shares_keys(action_id) != shares_keys(
+                    exclude_action_id
+                )
+                if is_shared_with != is_shared:
+                    continue
             path = item.data(DATA_PATH) or []
             title = item.text()
             display = _path_label(path, title)
@@ -1548,10 +1615,10 @@ class KeymapTreeView(QTreeView):
     # -- events / menus -----------------------------------------------------
 
     def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             index = self.indexAt(event.pos())
             if index.isValid() and index.data(DATA_IS_ACTION):
-                self._emit_menu_for_index(index, event.globalPos())
+                self._emit_menu_for_index(index, event.globalPosition().toPoint())
                 event.accept()
                 return
             # Folders: toggle expand/collapse (ExpandsOnDoubleClick is off so
@@ -1783,7 +1850,7 @@ class KeymapEditor(QWidget):
             if kind is GestureKind.HOLD:
                 reset.setIcon(QIcon.fromTheme("empty"))
 
-        menu.exec_(global_pos)
+        menu.exec(global_pos)
 
     def _add_keyboard(
         self, action_id: str, title: str, path: list[str], existing: list[str]
@@ -1793,9 +1860,10 @@ class KeymapEditor(QWidget):
             path=path,
             existing_shortcuts=existing,
             conflict_map=self.tree.build_conflict_map(exclude_action_id=action_id),
+            shared_map=self.tree.build_shared_map(action_id),
             parent=self,
         )
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._apply_new_shortcut(
             action_id,
@@ -1812,9 +1880,10 @@ class KeymapEditor(QWidget):
             path=path,
             existing_shortcuts=existing,
             conflict_map=self.tree.build_conflict_map(exclude_action_id=action_id),
+            shared_map=self.tree.build_shared_map(action_id),
             parent=self,
         )
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._apply_new_shortcut(
             action_id,
@@ -1834,10 +1903,11 @@ class KeymapEditor(QWidget):
             path=path,
             existing_shortcuts=existing,
             conflict_map=self.tree.build_conflict_map(exclude_action_id=action_id),
+            shared_map=self.tree.build_shared_map(action_id),
             hold_key=hold_keys[0] if hold_keys else None,
             parent=self,
         )
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._apply_new_shortcut(
             action_id,
@@ -1944,6 +2014,7 @@ class KeymapEditor(QWidget):
         count = self.tree.modified_count()
         if count:
             self.status_label.setText(
+                #: word it so it fits any number: the app has no plural forms
                 translate("Keymap", "{n} action(s) with non-default shortcuts").format(
                     n=count
                 )

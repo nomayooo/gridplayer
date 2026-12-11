@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 
 from gridplayer.models.media_list import ListItem, merged_details
 from gridplayer.utils.item_info import (
@@ -32,6 +32,7 @@ from gridplayer.utils.item_info import (
 )
 from gridplayer.utils.item_info import look_up_link as site_look_up_link
 from gridplayer.utils.item_info import look_up_youtube as site_look_up_youtube
+from gridplayer.utils.network_errors import failure_txt
 
 _log = logging.getLogger(__name__)
 
@@ -199,7 +200,7 @@ class ItemLookups(QObject):
         self._learned_timer.timeout.connect(self._put_on_learned)
 
         # queued even from here: a future cancelled here is told at once
-        self._came.connect(self._on_came, Qt.QueuedConnection)
+        self._came.connect(self._on_came, Qt.ConnectionType.QueuedConnection)
 
     def look_up(self, list_id: UUID, items, is_missing_only: bool) -> None:
         """The items of a list looked up, those with nothing known of them
@@ -403,7 +404,7 @@ class ItemLookups(QObject):
             return
 
         if error is not None:
-            _log.error(f"Looking up {len(items)} items failed: {error}")
+            _log.error(f"Looking up {len(items)} items failed: {failure_txt(error)}")
             results = [(item, None) for item in items]
         else:
             results = future.result()

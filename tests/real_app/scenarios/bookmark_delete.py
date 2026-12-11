@@ -5,12 +5,14 @@ being asked."""
 
 
 def _press(d, key, modifiers=None):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     QTest.keyClick(
-        QApplication.focusWidget() or d.player, key, modifiers or Qt.NoModifier
+        QApplication.focusWidget() or d.player,
+        key,
+        modifiers or Qt.KeyboardModifier.NoModifier,
     )
     d.pump()
 
@@ -21,10 +23,10 @@ def _at(d, a, ms, what):
 
 
 def scenario(d):
-    from PyQt5.QtCore import QEvent, Qt
-    from PyQt5.QtGui import QMouseEvent
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     clip = d.media.clips[0]
     d.open(clip)
@@ -35,14 +37,14 @@ def scenario(d):
 
     for ms in (12_000, 3_000, 7_000):
         _at(d, a, ms, f"at {ms // 1000}s")
-        _press(d, Qt.Key_M)
+        _press(d, Qt.Key.Key_M)
 
     def times():
         return [b.time_ms for b in a.bookmarks]
 
     d.check("three added", times() == [3000, 7000, 12000], times())
 
-    _press(d, Qt.Key_M, Qt.ControlModifier)
+    _press(d, Qt.Key.Key_M, Qt.KeyboardModifier.ControlModifier)
     d.check("Ctrl+M takes back the last added", times() == [3000, 12000], times())
 
     shown = a.overlay.bookmark_list
@@ -53,13 +55,24 @@ def scenario(d):
     cross = shown._delete_rect(top).center()
     QApplication.sendEvent(
         shown,
-        QMouseEvent(QEvent.MouseMove, cross, Qt.NoButton, Qt.NoButton, Qt.NoModifier),
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            cross,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        ),
     )
     d.pump()
     d.check("the cross under the mouse", shown.is_delete_at(cross.toPoint()))
     d.shot("cross", shown)
 
-    QTest.mouseClick(shown, Qt.LeftButton, Qt.NoModifier, cross.toPoint())
+    QTest.mouseClick(
+        shown,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        cross.toPoint(),
+    )
     d.pump()
     d.check("deleted, not asked", times() == [3000], times())
     d.check(

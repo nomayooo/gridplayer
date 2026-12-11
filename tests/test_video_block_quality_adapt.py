@@ -5,8 +5,8 @@ from functools import partial
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.stream import (
     STREAM_QUALITY_AUDIO_ONLY,
@@ -18,6 +18,7 @@ from gridplayer.models.stream import (
 from gridplayer.models.video import Video
 from gridplayer.settings import Settings
 from gridplayer.widgets.video_block_stream import StreamControl
+from gridplayer.widgets.video_frame_vlc_base import VideoFrameVLC
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -28,7 +29,9 @@ def _qapp():
 @pytest.fixture(autouse=True)
 def _isolated_settings(tmp_path):
     settings = Settings()
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
 
 def _streams(with_audio=False, audio_name="Audio 129kbps"):
@@ -65,6 +68,7 @@ def _block(mocker, quality=STREAM_QUALITY_AUTO, playing="360p", pane_height=300)
     block.is_error = False
     block._is_state_change_in_progress = False
     block._item_headers = {}
+    block.driver_class = VideoFrameVLC
     # these streams name no language, so the ladder is all of them
     block.streams = _streams()
     block.height.return_value = pane_height

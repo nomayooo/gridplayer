@@ -3,8 +3,8 @@
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.video import Video
 from gridplayer.settings import Settings
@@ -28,7 +28,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -129,6 +131,9 @@ class _FakeTracksManager:
 
     def update_tracks(self, media_tracks):
         self.updated.append(media_tracks)
+
+    def set_audio_track_id(self, track_id):
+        self.current_audio_track_id = track_id
 
     def set_subtitle_track_id(self, track_id):
         self.current_subtitle_track_id = track_id
@@ -288,8 +293,22 @@ class TestAddingOneToAVideoAlreadyPlaying:
 
         player.add_audio_slave(FIRST)
 
-        assert player._tracks_manager.updated == [media.tracks]
+        assert player._tracks_manager.updated[-1] == media.tracks
         assert len(player.tracks_changes) == 1
+
+    def test_the_files_track_is_switched_to_once_it_is_there(self):
+        """Not left to libVLC, which switches in its own time: under load
+        after the track was listed, the old one read as playing."""
+
+        # the video's two, and the file's
+        media = _FakeMedia(_audio_tracks(3))
+        player = _playing_player(media, audio_tracks={1: _track(), 2: _track()})
+        player._own_audio_count = 1
+
+        player.add_audio_slave(FIRST)
+
+        assert player._tracks_manager.current_audio_track_id == 2
+        assert player.tracks_changes[0].cur_audio_track_id == 2
 
     def test_the_new_list_is_the_one_handed_on(self):
         media = _FakeMedia(_audio_tracks(2))
@@ -340,6 +359,16 @@ class TestAddingOneToAVideoAlreadyPlaying:
         player.add_audio_slave(FIRST)
 
         assert player.media_input.selected_audio_slave is None
+
+    def test_no_tracks_listed_at_all_is_told_as_none_brought(self):
+        """So the video opens with the file instead (see the block's audio)."""
+
+        media = _FakeMedia([])
+        player = _playing_player(media)
+
+        player._await_audio_slave_track(2, 0)
+
+        assert player.tracks_changes == [player.media]
 
     def test_a_player_released_mid_wait_asks_nothing_more(self):
         """The player goes before the media does, and the wait outlives both."""

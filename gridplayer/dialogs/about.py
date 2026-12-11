@@ -2,9 +2,9 @@ import sys
 from typing import NamedTuple
 
 from pydantic.version import VERSION as PYDANTIC_VERSION
-from PyQt5.QtCore import PYQT_VERSION_STR, QSize, Qt, qVersion
-from PyQt5.QtGui import QFont, QIcon
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import PYQT_VERSION_STR, QSize, Qt, qVersion
+from PyQt6.QtGui import QFont, QIcon
+from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -50,7 +50,7 @@ class AboutDialog(QDialog):
         try:
             from curl_cffi import __version__ as CURL_CFFI_VERSION
         except ImportError:
-            # not shipped where it has no wheel to install from (32-bit Windows)
+            # an extra of yt-dlp's, not there where it has no wheel to install from
             CURL_CFFI_VERSION = None
 
         super().__init__(parent)
@@ -62,21 +62,21 @@ class AboutDialog(QDialog):
 
         self.name = QLabel(self)
         self.name.setFont(self._name_font())
-        self.name.setAlignment(Qt.AlignCenter)
+        self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.version = QLabel(self)
-        self.version.setAlignment(Qt.AlignCenter)
+        self.version.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.info = QLabel(self)
-        self.info.setTextFormat(Qt.RichText)
-        self.info.setAlignment(Qt.AlignCenter)
+        self.info.setTextFormat(Qt.TextFormat.RichText)
+        self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.info.setWordWrap(True)
         self.info.setOpenExternalLinks(True)
 
         self.attributions_title = QLabel(
             self.tr("This software was built using:"), self
         )
-        self.attributions_title.setAlignment(Qt.AlignCenter)
+        self.attributions_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.attributions_title.setWordWrap(True)
 
         self.attributions_box = QTextBrowser(self)
@@ -137,6 +137,21 @@ class AboutDialog(QDialog):
                     "GPL 2.0 or later",
                     "https://www.videolan.org/",
                 ),
+                # the builds shipped are mpv's GPL ones, FFmpeg's too
+                Attribution(
+                    "MPV",
+                    env.MPV_VERSION,
+                    "mpv contributors",
+                    "GPL 2.0 or later",
+                    "https://mpv.io/",
+                ),
+                Attribution(
+                    "FFmpeg",
+                    None,
+                    "FFmpeg developers",
+                    "GPL 2.0 or later",
+                    "https://ffmpeg.org/",
+                ),
             ],
             "python": [
                 Attribution(
@@ -152,6 +167,13 @@ class AboutDialog(QDialog):
                     "Olivier Aubert",
                     "GPL 2.0 and LGPL 2.1",
                     "https://github.com/oaubert/python-vlc",
+                ),
+                Attribution(
+                    "python-mpv",
+                    env.MPV_PYTHON_VERSION,
+                    "jaseg",
+                    "GPL 2.0 or later, or LGPL 2.1 or later",
+                    "https://github.com/jaseg/python-mpv",
                 ),
                 Attribution(
                     "pydantic",
@@ -252,7 +274,7 @@ class AboutDialog(QDialog):
         logo_row.addStretch()
 
         layout = QVBoxLayout(self)
-        layout.setSizeConstraint(QLayout.SetFixedSize)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
 

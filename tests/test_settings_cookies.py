@@ -2,8 +2,8 @@ import re
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QEvent, Qt
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs import settings as settings_dialog
 from gridplayer.dialogs.settings import SettingsDialog
@@ -58,7 +58,7 @@ def make_dialog(store):
         dialog.close()
         dialog.deleteLater()
 
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ class TestTheSwitchesOnThePage:
         assert dialog.form_of("cookies/allow_update") is dialog.forms["cookies"]
 
     def test_the_section_opens_the_cookies_page(self, dialog):
-        entry = dialog.section_index.findItems("Cookies", Qt.MatchExactly)[0]
+        entry = dialog.section_index.findItems("Cookies", Qt.MatchFlag.MatchExactly)[0]
 
         dialog.section_index.setCurrentItem(entry)
 
@@ -119,9 +119,9 @@ class TestNothingIsWrittenUntilTheDialogIsAccepted:
 
         assert _domains(store.jar) == [".youtube.com"]
 
-    def test_accepting_with_nothing_left_takes_the_file_away(self, store, dialog):
+    def test_accepting_with_nothing_left_takes_the_file_away(self, store, make_dialog):
         store.save(parse_cookies(_text(_line(".youtube.com", "SID"))))
-        dialog.cookiesList.set_jar(store.jar)
+        dialog = make_dialog()
 
         dialog.cookiesList.clear()
         dialog.save_cookies()
@@ -153,6 +153,19 @@ class TestNotRewritingForNothing:
         dialog.save_cookies()
 
         assert [c.value for c in store.jar] == ["new"]
+
+    def test_untouched_page_keeps_what_the_store_got_meanwhile(
+        self, store, make_dialog
+    ):
+        """Read from the browser again while the dialog was open."""
+
+        store.save(parse_cookies(_text(_line(".youtube.com", "SID", "old"))))
+        dialog = make_dialog()
+        store.save(parse_cookies(_text(_line(".youtube.com", "SID", "fresh"))))
+
+        dialog.save_cookies()
+
+        assert [c.value for c in store.jar] == ["fresh"]
 
     def test_saving_nothing_over_nothing_creates_no_file(self, store, dialog):
         dialog.save_cookies()

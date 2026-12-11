@@ -2,10 +2,10 @@
 show it."""
 
 import pytest
-from PyQt5.QtCore import QEvent, QPoint, Qt
-from PyQt5.QtGui import QKeyEvent
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, Qt
+from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs import settings as settings_dialog
 from gridplayer.dialogs.paged_dialog import SEARCH_DELAY_MS
@@ -190,7 +190,7 @@ class TestTheForm:
         form.show_found(None)
 
         assert label.text() == "One thing"
-        assert label.textFormat() == Qt.AutoText
+        assert label.textFormat() == Qt.TextFormat.AutoText
         assert _shown(form, "a/two")
 
 
@@ -204,7 +204,7 @@ def dialog():
 
     dialog.close()
     dialog.deleteLater()
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def _found_on(dialog, page_id):
@@ -213,7 +213,8 @@ def _found_on(dialog, page_id):
 
 def _key(dialog, key):
     QApplication.sendEvent(
-        dialog.search_box, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier)
+        dialog.search_box,
+        QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier),
     )
 
 
@@ -237,7 +238,7 @@ class TestTheDialog:
 
         assert _found_on(dialog, "player") == 0
         item = dialog._index_items["player"]
-        assert not item.flags() & Qt.ItemIsEnabled
+        assert not item.flags() & Qt.ItemFlag.ItemIsEnabled
 
     def test_a_page_with_settings_found_opens_first(self, dialog):
         dialog.show_page("player")
@@ -274,7 +275,7 @@ class TestTheDialog:
         assert _found_on(dialog, "network") == 2
         assert not _shown(dialog.forms["network"], "network/verify_tls")
 
-        dialog.search("recycle")
+        dialog.search("system folders")
         assert _found_on(dialog, "playlist") == 1
         assert _shown(dialog.forms["playlist"], "playlist/folder_skip_hidden")
 
@@ -293,7 +294,7 @@ class TestTheDialog:
 
     def test_a_tooltip_find_stays_beside_what_a_list_finds_in_itself(self, dialog):
         # in a tooltip on Player, and in some shortcuts' names
-        dialog.search("picture")
+        dialog.search("loops")
 
         assert _found_on(dialog, "shortcuts")
         assert _found_on(dialog, "player")
@@ -302,7 +303,7 @@ class TestTheDialog:
         form = dialog.forms["cookies"]
         section = dict(form.sections())["Stored cookies"]
 
-        dialog.search("refresh")
+        dialog.search("new cookies")
 
         assert _shown(form, "cookies/allow_update")
         assert _put_away(section)
@@ -313,15 +314,17 @@ class TestTheDialog:
         assert not any(_put_away(note) for note in form._notes)
 
     @pytest.mark.parametrize(
-        ("page_id", "key"),
+        ("page_id", "key", "text"),
         [
-            ("cookies", "cookies/allow_update"),
-            ("resolution", "streaming/resolver_priority"),
+            ("cookies", "cookies/allow_update", "new cookies"),
+            ("resolution", "streaming/resolver_priority", "yt"),
         ],
     )
-    def test_what_is_found_beside_a_list_is_not_stretched(self, dialog, page_id, key):
+    def test_what_is_found_beside_a_list_is_not_stretched(
+        self, dialog, page_id, key, text
+    ):
         # the list that fills the page is away, and its room with it
-        dialog.search("yt")
+        dialog.search(text)
         dialog.show_page(page_id)
         _settle()
 
@@ -359,7 +362,7 @@ class TestTheDialog:
         dialog.show_page("player")
         dialog.search_box.setFocus()
         dialog.search_box.setText("jpg")
-        _key(dialog, Qt.Key_Return)
+        _key(dialog, Qt.Key.Key_Return)
         form = dialog.forms["player"]
         field = QApplication.focusWidget()
         assert form.isAncestorOf(field)
@@ -373,8 +376,8 @@ class TestTheDialog:
         dialog.search("pause")
         find = mocker.spy(dialog.forms["playlist"], "find")
 
-        _key(dialog, Qt.Key_Return)
-        _key(dialog, Qt.Key_Down)
+        _key(dialog, Qt.Key.Key_Return)
+        _key(dialog, Qt.Key.Key_Down)
 
         assert not find.called
 
@@ -430,7 +433,7 @@ class TestTheDialog:
     def test_esc_empties_the_box_before_it_closes_the_dialog(self, dialog):
         dialog.search("pause")
 
-        _key(dialog, Qt.Key_Escape)
+        _key(dialog, Qt.Key.Key_Escape)
 
         assert dialog.search_box.text() == ""
         assert dialog.isVisible()
@@ -440,7 +443,7 @@ class TestTheDialog:
         dialog.search_box.setFocus()
         dialog.search_box.setText("minimized")
 
-        _key(dialog, Qt.Key_Return)
+        _key(dialog, Qt.Key.Key_Return)
         _settle()
 
         assert dialog.isVisible()

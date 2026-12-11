@@ -3,10 +3,10 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont, QFontMetrics
-from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFont, QFontMetrics
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.main.init_icons import switch_icon_theme
 from gridplayer.main.init_resources import init_resources
@@ -16,6 +16,7 @@ from gridplayer.widgets.language_list import (
     _author_credit_html,
     _author_plain,
     _author_tooltip,
+    _progress_text,
     _selection_tint,
     _shown_author_count,
 )
@@ -32,9 +33,10 @@ def _qapp():
 def _language(
     code: str,
     authors: list[LanguageAuthor] | None = None,
-    completion: int = 100,
+    checked: int = 100,
+    ai: int = 0,
 ) -> Language:
-    return Language(code=code, completion=completion, authors=authors or [])
+    return Language(code=code, authors=authors or [], checked=checked, ai=ai)
 
 
 def _has_checkmark(row) -> bool:
@@ -88,7 +90,7 @@ def test_value_roundtrip_and_left_checkmark():
     widget = LanguageList()
     widget.add_language_row(_language("en_US"))
     widget.add_language_row(_language("de_DE", _many_authors(2)))
-    widget.add_language_row(_language("zh_CN", _many_authors(7), completion=84))
+    widget.add_language_row(_language("zh_CN", _many_authors(7), checked=84, ai=16))
 
     widget.setValue("de_DE")
     assert widget.value() == "de_DE"
@@ -149,7 +151,7 @@ def test_authors_collapse_and_expand_with_width():
     assert "Cam" in row.authors.text()
     assert "+" not in row.authors.text()
     assert row.authors.toolTip() == ""
-    assert widget.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+    assert widget.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
 
 def test_arabic_row_stays_left_aligned():
@@ -165,11 +167,11 @@ def test_arabic_row_stays_left_aligned():
     assert arabic is not None
     assert english is not None
 
-    assert widget.layoutDirection() == Qt.LeftToRight
-    assert arabic.layoutDirection() == Qt.LeftToRight
-    assert arabic.title.layoutDirection() == Qt.LeftToRight
-    assert arabic.title.alignment() & Qt.AlignAbsolute
-    assert arabic.title.alignment() & Qt.AlignLeft
+    assert widget.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert arabic.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert arabic.title.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert arabic.title.alignment() & Qt.AlignmentFlag.AlignAbsolute
+    assert arabic.title.alignment() & Qt.AlignmentFlag.AlignLeft
     assert 'dir="ltr"' in arabic.title.text()
     assert arabic.title.alignment() == english.title.alignment()
 
@@ -188,12 +190,35 @@ def test_clicking_authors_selects_row_without_text_selection():
     row = widget.itemWidget(widget.item(1))
     assert row is not None
     assert row.authors is not None
-    assert not (row.authors.textInteractionFlags() & Qt.TextSelectableByMouse)
-    assert row.authors.textInteractionFlags() & Qt.LinksAccessibleByMouse
+    assert not (
+        row.authors.textInteractionFlags()
+        & Qt.TextInteractionFlag.TextSelectableByMouse
+    )
+    assert (
+        row.authors.textInteractionFlags()
+        & Qt.TextInteractionFlag.LinksAccessibleByMouse
+    )
 
-    with patch("PyQt5.QtGui.QDesktopServices.openUrl"):
-        QTest.mouseClick(row.authors, Qt.LeftButton)
+    with patch("PyQt6.QtGui.QDesktopServices.openUrl"):
+        QTest.mouseClick(row.authors, Qt.MouseButton.LeftButton)
         QApplication.processEvents()
 
     assert widget.value() == "de_DE"
-    assert not (row.authors.textInteractionFlags() & Qt.TextSelectableByMouse)
+    assert not (
+        row.authors.textInteractionFlags()
+        & Qt.TextInteractionFlag.TextSelectableByMouse
+    )
+
+
+@pytest.mark.parametrize(
+    ("checked", "ai", "text"),
+    [
+        (100, 0, ""),
+        (72, 28, " · 72% checked · 28% AI"),
+        (90, 0, " · 90% checked"),
+        (0, 100, " · 100% AI"),
+        (0, 0, " · 0% checked"),
+    ],
+)
+def test_progress_says_what_people_checked_and_what_ai_did(checked, ai, text):
+    assert _progress_text(_language("cs_CZ", checked=checked, ai=ai)) == text

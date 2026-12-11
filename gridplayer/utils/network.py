@@ -17,6 +17,7 @@ needs_relay.
 
 import contextlib
 import socket
+import threading
 import urllib.parse
 from dataclasses import dataclass
 
@@ -249,6 +250,27 @@ def apply_to_streamlink(session, opts: NetworkOpts | None = None) -> None:
     session.http.set_address_family(socket.AF_INET if opts.force_ipv4 else None)
 
 
+_session_local = threading.local()
+
+
+def thread_session():
+    """A streamlink session for each thread fetching, made again when the
+    network settings or the cookies have changed since."""
+
+    from streamlink import Streamlink
+
+    stamp = session_stamp()
+
+    if getattr(_session_local, "stamp", None) != stamp:
+        session = Streamlink()
+        configure_session(session)
+
+        _session_local.session = session
+        _session_local.stamp = stamp
+
+    return _session_local.session
+
+
 def fetch_capped(
     session, url: str, limit: int, on_read=None, keep_reading=None, **kwargs
 ) -> tuple[int, bytes]:
@@ -268,6 +290,11 @@ def fetch_capped(
     # not at the top: this module is imported at startup, and pulling in
     # any part of streamlink imports all of it
     from streamlink.exceptions import StreamlinkError
+
+    # given with each request: requests puts a CA bundle named in the
+    # environment (REQUESTS_CA_BUNDLE, CURL_CA_BUNDLE) before the session's
+    # own verify, so "Verify TLS certificates" off would check all the same
+    kwargs.setdefault("verify", session.http.verify)
 
     try:
         response = session.http.get(url, stream=True, raise_for_status=False, **kwargs)

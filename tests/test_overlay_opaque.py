@@ -6,9 +6,9 @@ as it was the last time it was painted there.
 """
 
 import pytest
-from PyQt5.QtCore import QPoint, QRect, Qt
-from PyQt5.QtGui import QImage, QRegion
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QPoint, QRect, Qt
+from PyQt6.QtGui import QImage, QRegion
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.widgets.video_overlay import OverlayBlockFloating
 
@@ -18,7 +18,7 @@ LENGTH = 60000
 @pytest.fixture
 def overlay():
     holder = QWidget()
-    holder.setAttribute(Qt.WA_DontShowOnScreen)
+    holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     holder.resize(640, 360)
 
     overlay = OverlayBlockFloating(holder)
@@ -78,8 +78,8 @@ class TestTheHoverLabel:
         label = _hover(overlay, 0.5)
         bare_height = label.height()
 
-        picture = QImage(320, 180, QImage.Format_RGB32)
-        picture.fill(Qt.blue)
+        picture = QImage(320, 180, QImage.Format.Format_RGB32)
+        picture.fill(Qt.GlobalColor.blue)
         overlay.set_preview(picture)
 
         assert label.height() > bare_height

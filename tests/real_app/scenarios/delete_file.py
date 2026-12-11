@@ -8,9 +8,13 @@ Copies of the clips are deleted, never the media themselves.
 
 
 def _holders(path):
-    """The processes with the file open still, deleted or not (Linux)."""
+    """The processes with the file open still, deleted or not (Linux); none
+    known elsewhere, where there is no /proc to look in."""
 
     from pathlib import Path
+
+    if not Path("/proc").is_dir():
+        return []
 
     holders = []
     for process in Path("/proc").iterdir():
@@ -32,10 +36,14 @@ def _holders(path):
 
 def _answer(d, which):
     def answer(box):
-        from PyQt5.QtWidgets import QMessageBox
+        from PyQt6.QtWidgets import QMessageBox
 
         d.check("asked first", "Permanently delete" in box.text(), box.text())
-        box.button(QMessageBox.Yes if which == "yes" else QMessageBox.No).click()
+        box.button(
+            QMessageBox.StandardButton.Yes
+            if which == "yes"
+            else QMessageBox.StandardButton.No
+        ).click()
 
     return answer
 

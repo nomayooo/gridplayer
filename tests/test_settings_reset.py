@@ -9,8 +9,8 @@ default if a later version changes it.
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QEvent, QSettings
-from PyQt5.QtWidgets import QApplication, QDialogButtonBox, QWidget
+from PyQt6.QtCore import QEvent, QSettings
+from PyQt6.QtWidgets import QApplication, QDialogButtonBox, QWidget
 
 from gridplayer.dialogs import settings as settings_dialog
 from gridplayer.dialogs.settings import SettingsDialog
@@ -30,7 +30,9 @@ def settings(tmp_path, monkeypatch):
     """An ini of our own, so no test writes the one the user has."""
 
     store = _Settings.__new__(_Settings)
-    store.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    store.settings = QSettings(
+        str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+    )
 
     monkeypatch.setattr(settings_dialog, "Settings", lambda: store)
 
@@ -77,7 +79,7 @@ def make_dialog(settings, _no_real_cache, confirm, monkeypatch):
         dialog.close()
         dialog.deleteLater()
 
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture
@@ -432,7 +434,7 @@ class TestPreservingValues:
     @pytest.mark.parametrize(
         ("key", "stored"),
         [
-            ("subtitles/font", "GridPlayer Missing Test Font"),
+            ("video_defaults/subtitle_font", "GridPlayer Missing Test Font"),
             ("video_defaults/stream_quality", "540p"),
             ("video_defaults/scale", 1.05),
         ],
@@ -450,7 +452,7 @@ class TestPreservingValues:
     @pytest.mark.parametrize(
         ("key", "stored"),
         [
-            ("subtitles/font", "GridPlayer Missing Test Font"),
+            ("video_defaults/subtitle_font", "GridPlayer Missing Test Font"),
             ("video_defaults/stream_quality", "540p"),
             ("video_defaults/scale", 1.05),
         ],
@@ -559,7 +561,7 @@ def test_a_default_of_none_is_looked_up_once():
 
 class TestWhatAnEditReads:
     def test_only_the_field_edited(self, dialog, monkeypatch):
-        patterns = dialog.widget("streaming/resolver_priority_patterns")
+        patterns = dialog.widget("streaming/resolver_patterns")
         reads = []
         rows_data = patterns.rows_data
         monkeypatch.setattr(
@@ -601,7 +603,7 @@ class TestWhereResetIs:
         dialog.show()
         QApplication.processEvents()
 
-        cancel = dialog.buttonBox.button(QDialogButtonBox.Cancel)
+        cancel = dialog.buttonBox.button(QDialogButtonBox.StandardButton.Cancel)
 
         def right(widget):
             return widget.mapTo(dialog, widget.rect().topRight()).x()

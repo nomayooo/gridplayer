@@ -6,33 +6,48 @@ built, not when this is imported.
 
 import logging
 
-from PyQt5.QtGui import QFontDatabase
+from PyQt6.QtGui import QFontDatabase
 
+from gridplayer.models.audio_effects import EQ_CUSTOM, Levelling, eq_presets
 from gridplayer.params import env
 from gridplayer.params.static import (
     ASPECT_RATIO_PRESETS,
     CROP_RATIO_PRESETS,
+    NO_FILL_LIMIT,
     AddMode,
     AudioChannelMode,
     AudioTrackMode,
+    Background,
     BookmarkListPosition,
     CacheMode,
     CellCorner,
     ColorScheme,
+    DisplayServer,
     DropAction,
+    GLLineFix,
     GridMode,
     HWCropBorderOffset,
     ListEndAction,
     ListFailAction,
     ListUpdate,
     ListView,
+    MpvCpuDecoding,
+    MpvOutput,
+    MpvPictureQuality,
     NetworkRetryMode,
     ProxyMode,
     ScreenshotFormat,
+    SeekPrecision,
     SeekSyncMode,
     SponsorBlockMode,
+    StripMode,
+    StripSide,
     SubtitleOutline,
     SubtitleTrackMode,
+    TileOverlap,
+    TilePull,
+    TileResize,
+    TileSnap,
     UnsavedChangesMode,
     URLResolver,
     VideoAnchor,
@@ -53,7 +68,147 @@ def grid_modes() -> dict:
     return {
         GridMode.AUTO_ROWS: translate("Grid Mode", "Auto (Rows First)"),
         GridMode.AUTO_COLS: translate("Grid Mode", "Auto (Columns First)"),
+        GridMode.AUTO_SHAPES: translate("Grid Mode", "Auto (Fit Shapes)"),
         GridMode.FIXED: translate("Grid Mode", "Fixed Grid"),
+        GridMode.FREE: translate("Grid Mode", "Free Tiles"),
+        GridMode.MOSAIC: translate("Grid Mode", "Mosaic"),
+    }
+
+
+def tile_snaps() -> dict:
+    return {
+        TileSnap.TILE_EDGES: translate("Snap To", "Tile edges"),
+        TileSnap.TILE_MIDDLES: translate("Snap To", "Tile middles"),
+        TileSnap.WINDOW_EDGES: translate("Snap To", "Window edges"),
+        TileSnap.WINDOW_MIDDLE: translate("Snap To", "Window middle"),
+        TileSnap.OLD_PLACE: translate("Snap To", "Old place"),
+        TileSnap.VIDEO_SHAPE: translate("Snap To", "Video shape"),
+        TileSnap.EQUAL_GAPS: translate("Snap To", "Equal gaps"),
+    }
+
+
+def tile_overlap() -> dict:
+    return {
+        TileOverlap.OFF: translate("Tile Overlap", "Off"),
+        TileOverlap.ON: translate("Tile Overlap", "On"),
+        TileOverlap.PUSH: translate("Tile Overlap", "Push Aside"),
+    }
+
+
+def tile_pull() -> dict:
+    return {
+        TilePull.OFF: translate("Pull to Edge", "Off"),
+        TilePull.NEAR: translate("Pull to Edge", "Near"),
+        TilePull.FAR: translate("Pull to Edge", "Far"),
+    }
+
+
+def tile_resize() -> dict:
+    return {
+        TileResize.FIT: translate("On Window Resize", "Scale to Fit"),
+        TileResize.KEEP: translate("On Window Resize", "Keep Tile Sizes"),
+    }
+
+
+def strip_modes() -> dict:
+    return {
+        StripMode.OFF: translate("Playlist Settings", "Off"),
+        StripMode.SWAP: translate("Playlist Settings", "Strip"),
+        StripMode.FIXED: translate("Playlist Settings", "Fixed Strip"),
+    }
+
+
+def strip_sides() -> dict:
+    return {
+        StripSide.AUTO: translate("Playlist Settings", "Auto"),
+        StripSide.RIGHT: translate("Playlist Settings", "Right"),
+        StripSide.LEFT: translate("Playlist Settings", "Left"),
+        StripSide.BOTTOM: translate("Playlist Settings", "Bottom"),
+        StripSide.TOP: translate("Playlist Settings", "Top"),
+    }
+
+
+def single_mode_crops() -> dict:
+    """Shown in the menu too, under Crop Limit."""
+
+    return {
+        0: translate("Playlist Settings", "Off"),
+        10: translate("Playlist Settings", "10%"),
+        20: translate("Playlist Settings", "20%"),
+        30: translate("Playlist Settings", "30%"),
+        50: translate("Playlist Settings", "50%"),
+        NO_FILL_LIMIT: translate("Playlist Settings", "Any"),
+    }
+
+
+def levellings() -> dict:
+    """Shown in the menu and the Parameters window too, under Even Out
+    Volume."""
+
+    return {
+        #: the effect turned off
+        Levelling.OFF: translate("Even Out Volume", "Off"),
+        #: how much the volume is evened out: a little
+        Levelling.LIGHT: translate("Even Out Volume", "Light"),
+        #: how much the volume is evened out: a lot
+        Levelling.STRONG: translate("Even Out Volume", "Strong"),
+    }
+
+
+def equalizer_presets() -> dict:
+    """A new video's equalizer: off or a preset, Custom being a video's own
+    bands."""
+
+    return {key: name for key, name in eq_presets().items() if key != EQ_CUSTOM}
+
+
+def unavailable_audio_effect(name: str):
+    """A setting's reason to be greyed out where this MPV's FFmpeg hasn't
+    the effect's filters (by its name in AudioEffects); VLC has them all."""
+
+    def unavailable() -> str | None:
+        from gridplayer.mpv_player.audio_effects import unavailable_effects
+
+        if name not in unavailable_effects(_mpv_abilities()):
+            return None
+
+        #: why a setting is greyed out: the MPV library in use can't do it
+        return translate("SettingsDialog", "Not available in this MPV")
+
+    return unavailable
+
+
+def volume_maximums() -> dict:
+    """Shown in the menu too, under Maximum Volume."""
+
+    return {
+        100: translate("Maximum Volume", "100%"),
+        150: translate("Maximum Volume", "150%"),
+        200: translate("Maximum Volume", "200%"),
+    }
+
+
+def grid_crops() -> dict:
+    return {
+        0: translate("Allow Cropping", "Off"),
+        5: translate("Allow Cropping", "5%"),
+        10: translate("Allow Cropping", "10%"),
+        20: translate("Allow Cropping", "20%"),
+        30: translate("Allow Cropping", "30%"),
+        50: translate("Allow Cropping", "50%"),
+    }
+
+
+def tile_crops() -> dict:
+    """Shown in the menu too, under Arrange."""
+
+    return {
+        0: translate("Tile Crop", "Off"),
+        5: translate("Tile Crop", "5%"),
+        10: translate("Tile Crop", "10%"),
+        20: translate("Tile Crop", "20%"),
+        30: translate("Tile Crop", "30%"),
+        50: translate("Tile Crop", "50%"),
     }
 
 
@@ -80,6 +235,68 @@ def seek_sync_modes() -> dict:
         SeekSyncMode.DISABLED: translate("Seek Sync", "Disabled"),
         SeekSyncMode.PERCENT: translate("Seek Sync", "Percent"),
         SeekSyncMode.TIMECODE: translate("Seek Sync", "Timecode"),
+    }
+
+
+def mpv_outputs() -> dict:
+    outputs = {
+        MpvOutput.READBACK: translate("SettingsDialog", "Copy"),
+        MpvOutput.GL: translate("SettingsDialog", "Shared"),
+    }
+
+    # mpv drawing into its own windows: not on macOS so far, and on Linux only
+    # with X11 (see is_mpv_window_output and advanced._DIRECT_OFF_WHEN), and
+    # only if this libmpv can (the Flatpak's had no X11)
+    known = _mpv_abilities()
+    can_draw_into_windows = known is None or known.draws_into_windows()
+
+    if can_draw_into_windows and (
+        env.IS_WINDOWS or (env.IS_LINUX and env.has_x_server())
+    ):
+        outputs[MpvOutput.WINDOW] = translate("SettingsDialog", "Direct")
+
+    return outputs
+
+
+def display_servers() -> dict:
+    return {
+        DisplayServer.AUTO: translate("SettingsDialog", "Auto"),
+        DisplayServer.X11: "X11",
+        DisplayServer.WAYLAND: "Wayland",
+    }
+
+
+def mpv_cpu_decodings() -> dict:
+    return {
+        MpvCpuDecoding.AUTO: translate("SettingsDialog", "Auto"),
+        MpvCpuDecoding.ON: translate("SettingsDialog", "On"),
+        MpvCpuDecoding.OFF: translate("SettingsDialog", "Off"),
+    }
+
+
+def mpv_picture_qualities() -> dict:
+    return {
+        MpvPictureQuality.AUTO: translate("SettingsDialog", "Auto"),
+        MpvPictureQuality.FAST: translate("SettingsDialog", "Fast", "Picture quality"),
+        MpvPictureQuality.HIGH: translate("SettingsDialog", "High"),
+    }
+
+
+def gl_line_fixes() -> dict:
+    return {
+        GLLineFix.AUTO: translate("SettingsDialog", "Auto"),
+        GLLineFix.ON: translate("SettingsDialog", "On"),
+        GLLineFix.OFF: translate("SettingsDialog", "Off"),
+    }
+
+
+def seek_precisions() -> dict:
+    return {
+        SeekPrecision.EXACT: translate("SettingsDialog", "Exact"),
+        SeekPrecision.EXACT_MARKS: translate(
+            "SettingsDialog", "Exact for bookmarks and chapters"
+        ),
+        SeekPrecision.FAST: translate("SettingsDialog", "Fast", "Seeking"),
     }
 
 
@@ -135,8 +352,10 @@ def list_update_txts() -> dict:
         ListUpdate.ON_LOAD: translate("Lists", "On playlist load"),
         ListUpdate.FIVE_MINUTES: translate("Lists", "Every 5 minutes"),
         ListUpdate.FIFTEEN_MINUTES: translate("Lists", "Every 15 minutes"),
+        #: how often the list is read again from its source
         ListUpdate.HOURLY: translate("Lists", "Every hour"),
         ListUpdate.SIX_HOURS: translate("Lists", "Every 6 hours"),
+        #: how often the list is read again from its source
         ListUpdate.DAILY: translate("Lists", "Every day"),
         ListUpdate.MANUAL: translate("Lists", "Manually"),
     }
@@ -214,6 +433,51 @@ def deinterlace_modes() -> dict:
         VideoDeinterlaceMode.PHOSPHOR: translate("Deinterlace Mode", "Phosphor"),
         VideoDeinterlaceMode.IVTC: translate("Deinterlace Mode", "Film NTSC (IVTC)"),
     }
+
+
+def unavailable_deinterlace_modes() -> dict:
+    """The modes this MPV's FFmpeg hasn't the filters for, value -> reason, as
+    MPVKit's in the macOS package. VLC has every mode. Asks libmpv, loading it,
+    if no video has yet: once a run."""
+
+    from gridplayer.mpv_player.deinterlace import unavailable_modes
+
+    known = _mpv_abilities()
+
+    if known is None:
+        return {}
+
+    #: why a choice is greyed out: the MPV library in use can't do it
+    reason = translate("SettingsDialog", "Not available in this MPV")
+
+    return dict.fromkeys(unavailable_modes(known), reason)
+
+
+def _mpv_abilities():
+    """What this libmpv can do, None with MPV not playing. Asks it, loading
+    it, if no video has yet: once a run."""
+
+    # imported here, it asks the session, which is not there on import
+    from gridplayer.mpv_player import abilities
+    from gridplayer.mpv_player.libmpv import load_mpv
+    from gridplayer.settings import Settings
+    from gridplayer.utils.media_libs import MediaLib, lib_of_driver, lib_problem
+    from gridplayer.utils.video_driver import session_video_driver
+
+    driver = session_video_driver(Settings().get("player/video_driver"))
+
+    if lib_of_driver(driver) != MediaLib.MPV or lib_problem(MediaLib.MPV):
+        return None
+
+    known = abilities.known()
+
+    if known is None:
+        try:
+            known = abilities.ask(load_mpv())
+        except OSError:
+            return None
+
+    return known
 
 
 def end_actions() -> dict:
@@ -319,11 +583,11 @@ def stream_qualities() -> dict:
 def font_families() -> dict:
     """Every font on this machine, with VLC's own pick at the top.
 
-    Default is an empty name rather than a font, so that nothing is
-    passed and VLC goes on choosing for itself.
+    Default is an empty name rather than a font: VLC takes its own family
+    for it, MPV is given its own (mpv_player/subtitles.py).
     """
 
-    families = QFontDatabase().families()
+    families = QFontDatabase.families()
 
     return {
         "": translate("SettingsDialog", "Default"),
@@ -345,6 +609,14 @@ def color_schemes() -> dict:
         ColorScheme.SYSTEM: translate("SettingsDialog", "System"),
         ColorScheme.LIGHT: translate("SettingsDialog", "Light"),
         ColorScheme.DARK: translate("SettingsDialog", "Dark"),
+    }
+
+
+def backgrounds() -> dict:
+    return {
+        #: value of Background: the color scheme's own color
+        Background.THEME: translate("SettingsDialog", "Theme"),
+        Background.CUSTOM: translate("SettingsDialog", "Custom"),
     }
 
 
@@ -389,41 +661,50 @@ def sponsorblock_modes(allowed: tuple[SponsorBlockMode, ...]) -> dict:
 
 
 def video_drivers() -> dict:
-    """The drivers this system has, and of those, the ones this session can
-    run: where Hardware can't, its Software twin stands in for it."""
+    """All of them, always: what this system can't run is greyed out, see
+    unavailable_video_drivers."""
 
-    # imported here, it asks the session, which is not there on import
-    from gridplayer.utils.video_driver import (
-        is_hw_video_available,
-        session_video_driver,
-    )
-
-    # translate() kept out of the f-strings, where pylupdate5 cannot see it
-    vlc_version = f" <VLC {env.VLC_VERSION}>"
-
-    drivers = {}
-    if not env.IS_MACOS:
-        drivers[VideoDriver.VLC_HW] = (
-            translate("SettingsDialog", "Hardware") + vlc_version
-        )
-    drivers.update(
-        {
-            VideoDriver.VLC_HW_SP: translate("SettingsDialog", "Hardware SP")
-            + vlc_version,
-            VideoDriver.VLC_SW: translate("SettingsDialog", "Software") + vlc_version,
-            VideoDriver.VLC_SW_SP: translate("SettingsDialog", "Software SP")
-            + vlc_version,
-            VideoDriver.DUMMY: translate("SettingsDialog", "Dummy"),
-        }
-    )
-
-    if is_hw_video_available():
-        return drivers
+    hardware = translate("SettingsDialog", "Hardware")
+    software = translate("SettingsDialog", "Software")
 
     return {
-        driver: name
-        for driver, name in drivers.items()
-        if session_video_driver(driver) == driver
+        VideoDriver.VLC_HW: f"{hardware} <VLC>",
+        VideoDriver.VLC_SW: f"{software} <VLC>",
+        VideoDriver.MPV_HW: f"{hardware} <MPV>",
+        VideoDriver.MPV_SW: f"{software} <MPV>",
+        VideoDriver.DUMMY: translate("SettingsDialog", "Dummy"),
+    }
+
+
+def unavailable_video_drivers() -> dict:
+    """What this system can't run and why, value -> reason. Looks for the
+    libraries, without loading them, so only when a form is being built."""
+
+    # imported here, it asks the session, which is not there on import
+    from gridplayer.utils.media_libs import lib_of_driver, lib_problem_text
+    from gridplayer.utils.video_driver import is_hw_video_possible
+
+    reasons = {}
+
+    for driver in video_drivers():
+        lib = lib_of_driver(driver)
+        said = lib and lib_problem_text(lib)
+        if said:
+            reasons[driver] = said
+
+    # Installing a library wouldn't help with this, so it goes over it. With
+    # an X server, a restart on X11 does: see the notice
+    if not is_hw_video_possible():
+        #: why VLC Hardware is greyed out on Linux
+        reasons[VideoDriver.VLC_HW] = translate("SettingsDialog", "Needs X11")
+
+    return reasons
+
+
+def video_driver_processes() -> dict:
+    return {
+        False: translate("SettingsDialog", "Multi-process"),
+        True: translate("SettingsDialog", "Single process"),
     }
 
 

@@ -6,8 +6,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QBuffer, QIODevice, QObject, pyqtSignal
-from PyQt5.QtGui import QColor, QImage
+from PyQt6.QtCore import QBuffer, QIODevice, QObject, pyqtSignal
+from PyQt6.QtGui import QColor, QImage
 
 from gridplayer.models.cover_sources import CoverSource
 from gridplayer.models.favourites import FavouriteVideo
@@ -38,10 +38,10 @@ RULE = CoverRule(
 
 
 def _png(color="red", size=(8, 8)) -> bytes:
-    image = QImage(*size, QImage.Format_RGB32)
+    image = QImage(*size, QImage.Format.Format_RGB32)
     image.fill(QColor(color))
     buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "PNG")
     return bytes(buffer.data())
 
@@ -567,10 +567,10 @@ class TestTheCheckup:
         from gridplayer.dialogs.checkup import PICTURE_MAX, CheckRow
         from gridplayer.utils.checkup import CheckResult, CheckStatus
 
-        image = QImage(1200, 600, QImage.Format_RGB32)
+        image = QImage(1200, 600, QImage.Format.Format_RGB32)
         image.fill(QColor("blue"))
         buffer = QBuffer()
-        buffer.open(QIODevice.WriteOnly)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
         image.save(buffer, "PNG")
 
         row = CheckRow("Cover picture")

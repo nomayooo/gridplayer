@@ -25,7 +25,7 @@ from multiprocessing import connection
 from pathlib import Path
 from uuid import uuid4
 
-from PyQt5.QtCore import QCoreApplication, QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
 
 from gridplayer.params import env
 

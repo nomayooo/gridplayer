@@ -15,8 +15,16 @@ LENGTH = chapter_tests.LENGTH
 _reported = chapter_tests._reported
 
 # the real block the chapter tests play with, and the settings kept apart
-block = chapter_tests.block
+_chapter_block = chapter_tests.block
 _isolated_settings = chapter_tests._isolated_settings
+
+
+@pytest.fixture
+def block(_chapter_block, monkeypatch):
+    """Its stand-in at every seek at once: none waits for the one before."""
+
+    monkeypatch.setattr(_chapter_block.video_driver, "makes_every_seek", lambda: False)
+    return _chapter_block
 
 
 def _make_loop(block, start_ms, end_ms):

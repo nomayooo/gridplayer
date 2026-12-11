@@ -1,7 +1,8 @@
 """The window's title: a favourites folder opened into an empty window
 names it; a window opened from one takes the folder's name; a playlist,
 once saved, names it by its file's name, without its extension; its
-videos all saved into a folder name it after the folder."""
+videos all saved into a folder name it after the folder. With one video
+shown, its name goes in front: "a.mp4 - Music"."""
 
 
 def _title(d):
@@ -43,18 +44,18 @@ def scenario(d):
     # Favourites > Music > Open All, into this empty window
     favourites.cmd_open_favourites_folder((0,))
     d.wait_for_cell("a.mp4")
-    d.check("named after the folder", _title(d).startswith("Music"), _title(d))
+    d.check("named after the folder", _title(d) == "a.mp4 - Music", _title(d))
 
     # a playlist saved takes its place
     playlists = manager("PlaylistManager")
     path = Path(os.environ["GP_USER_DATA_DIR"]).parent / "My list.gpl"
     playlists._write_playlist(playlists._make_playlist(), path)
-    d.check("the playlist's name", _title(d).startswith("My list"), _title(d))
+    d.check("the playlist's name", _title(d).endswith(" - My list"), _title(d))
     d.check("its extension left out", ".gpl" not in _title(d), _title(d))
 
     d.ctx.commands.force_close_playlist()
     d.wait_until(lambda: not d.cells, "closed")
-    d.check("none once closed", not _title(d).startswith("My list"), _title(d))
+    d.check("none once closed", "My list" not in _title(d), _title(d))
 
     # as a new window takes in the videos of a folder opened apart
     moved = Path(os.environ["GP_USER_DATA_DIR"]).parent / "moved.json"
@@ -67,7 +68,7 @@ def scenario(d):
     manager("NewWindowManager").open_moved_cells(moved)
     d.wait_for_cell("b.mp4")
     d.check(
-        "a new window named after its folder", _title(d).startswith("Live"), _title(d)
+        "a new window named after its folder", _title(d) == "b.mp4 - Live", _title(d)
     )
 
     # all of them saved into a folder: named after it
@@ -80,5 +81,5 @@ def scenario(d):
     )
     favourites.cmd_add_all_to_favourites()
     d.check(
-        "saved into a folder, named after it", _title(d).startswith("Music"), _title(d)
+        "saved into a folder, named after it", _title(d) == "b.mp4 - Music", _title(d)
     )

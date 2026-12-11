@@ -62,8 +62,8 @@ if env.IS_WINDOWS:
 
 
 elif env.IS_LINUX:
-    from PyQt5.QtCore import QMetaType
-    from PyQt5.QtDBus import (
+    from PyQt6.QtCore import QMetaType
+    from PyQt6.QtDBus import (
         QDBusArgument,
         QDBusConnection,
         QDBusInterface,
@@ -76,7 +76,7 @@ elif env.IS_LINUX:
 
     def _uint(value):
         argument = QDBusArgument()
-        argument.add(value, QMetaType.UInt)
+        argument.add(value, QMetaType.Type.UInt.value)
         return argument
 
     def _dbus_call(interface, *args):

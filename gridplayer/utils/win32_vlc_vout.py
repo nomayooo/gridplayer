@@ -27,9 +27,9 @@ import math
 from ctypes import wintypes
 from typing import NamedTuple
 
-from PyQt5.QtCore import QRect
-from PyQt5.QtGui import QGuiApplication
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtCore import QRect
+from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtWidgets import QWidget
 
 Rect = tuple[int, int, int, int]
 # a rect in fractions of a pixel, as a Qt one comes out in the window's own
@@ -225,6 +225,12 @@ def _load_user32():
     user32.GetClassNameW.restype = ctypes.c_int
     user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [
+        wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_ssize_t,
+    ]
+    user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
     user32.SetWindowPos.argtypes = [
         wintypes.HWND,
         wintypes.HWND,
@@ -238,6 +244,15 @@ def _load_user32():
 
     _user32 = user32
     return _user32
+
+
+def clear_window_style(hwnd: int, bits: int) -> None:
+    """Take style bits (WS_*) off a window."""
+
+    user32 = _load_user32()
+
+    style = user32.GetWindowLongPtrW(hwnd, _GWL_STYLE)
+    user32.SetWindowLongPtrW(hwnd, _GWL_STYLE, style & ~bits)
 
 
 def _children(hwnd: int) -> list[int]:

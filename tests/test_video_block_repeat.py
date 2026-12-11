@@ -2,11 +2,11 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.video import Video
-from gridplayer.params.static import VideoEndAction, VideoInitialState
+from gridplayer.params.static import SeekAim, VideoEndAction, VideoInitialState
 from gridplayer.settings import Settings
 from gridplayer.vlc_player.static import (
     SEEK_ARRIVAL_MS,
@@ -28,7 +28,9 @@ def _qapp():
 @pytest.fixture(autouse=True)
 def _isolated_settings(tmp_path):
     settings = Settings()
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
 
 def _block(mocker, **video_kwargs):
@@ -59,7 +61,7 @@ def test_loop_end_close_schedules_close(mocker):
 
     VideoBlock.loop_end_action(block)
 
-    single_shot.assert_called_once_with(0, block.close)
+    single_shot.assert_called_once_with(0, block._close_at_end)
     block.stop_playback.assert_not_called()
     block._loop_to_start.assert_not_called()
 
@@ -159,6 +161,7 @@ def test_loop_start_without_end_loops_when_close(mocker):
 def test_stopped_overlay_uses_hide_timer(mocker):
     block = mocker.Mock()
     block._ctx.is_drag_ui = False
+    block._is_layout_drag = False
     block._ctx.is_disable_overlay = False
     block._ctx.is_overlay_hide_on_timeout = True
     block._ctx.overlay_timeout = 3
@@ -170,9 +173,9 @@ def test_stopped_overlay_uses_hide_timer(mocker):
     block.navigation.is_list_window_shown = False
     block.bookmarker.is_renaming_in_place = False
     block.isVisible.return_value = True
+    block.marks.is_kept = False
     block._is_selected = False
-    block._is_overlay_faded = False
-    block._fade_overlay = lambda: VideoBlock._fade_overlay(block)
+    block.put_overlay_away = partial(VideoBlock.put_overlay_away, block)
 
     VideoBlock.show_overlay(block)
 
@@ -185,22 +188,31 @@ def test_stopped_overlay_uses_hide_timer(mocker):
 
 
 def _overlay_block(mocker, is_selected):
-    """A block whose controls hide on their timeout, real in what fades."""
+    """A block whose controls hide on their timeout, real in what puts its
+    overlay away and keeps the marks."""
 
     block = mocker.Mock()
     block._ctx.is_drag_ui = False
     block._ctx.is_disable_overlay = False
     block._ctx.is_overlay_hide_on_timeout = True
     block._ctx.overlay_timeout = 3
+    block._is_layout_drag = False
     block.view.is_zoom_ui.return_value = False
     block.navigation.is_list_window_shown = False
     block.bookmarker.is_renaming_in_place = False
     block.isVisible.return_value = True
-    block.is_overlay_fits = True
+    block.overlay.is_shown = False
+    block.marks.is_kept = False
     block._is_selected = is_selected
-    block._is_overlay_faded = False
-    block._fade_overlay = lambda: VideoBlock._fade_overlay(block)
-    block._show_mark_only = lambda: VideoBlock._show_mark_only(block)
+    block._is_overlay_marks_only = False
+    for name in (
+        "put_overlay_away",
+        "keep_overlay_marks",
+        "_set_overlay_marks_only",
+        "_sync_overlay_chrome",
+    ):
+        setattr(block, name, partial(getattr(VideoBlock, name), block))
+    block.marks.sync = block.keep_overlay_marks
     return block
 
 
@@ -211,24 +223,23 @@ def test_a_selected_cell_keeps_its_mark_once_the_controls_fade(mocker):
 
     block.overlay.hide.assert_not_called()
     block.overlay.set_is_chrome_visible.assert_called_once_with(False)
-    assert block._is_overlay_faded
+    assert block._is_overlay_marks_only
 
     VideoBlock.show_overlay(block)
 
     block.overlay.set_is_chrome_visible.assert_called_with(True)
-    assert not block._is_overlay_faded
+    assert not block._is_overlay_marks_only
 
 
 def test_a_cell_let_go_while_faded_fades_out_whole(mocker):
     block = _overlay_block(mocker, is_selected=True)
     VideoBlock.hide_overlay(block)
+    block.overlay.is_shown = True
 
     block._is_selected = False
-    VideoBlock._fade_overlay(block)
+    block.keep_overlay_marks()
 
     block.overlay.hide.assert_called_once()
-    block.overlay.set_is_chrome_visible.assert_called_with(True)
-    assert not block._is_overlay_faded
 
 
 def test_a_selected_cell_shown_again_is_marked_again(mocker):
@@ -552,8 +563,10 @@ def _playing_block(mocker, is_wrapped):
     block.loop_floor = 0
     block.loop_end = 2000
     block._is_loop_wrapped.return_value = is_wrapped
-    # no seek on its way anywhere
+    # no seek on its way anywhere, nor one waiting to be made
     block._follow_seek.return_value = False
+    block._seek_hold_timer.isActive.return_value = False
+    block._held_seek = None
 
     return block
 
@@ -661,9 +674,11 @@ def test_seek_holds_off_wrap_detection(mocker):
     block.video_driver.length = 2000
     block.sponsorblock._skip_spans = ()
 
+    block._make_seek = partial(VideoBlock._make_seek, block)
+
     VideoBlock.seek(block, 1500)
 
-    block.video_driver.set_time.assert_called_once_with(1500)
+    block.video_driver.set_time.assert_called_once_with(1500, SeekAim.EXACT)
     assert block._last_time == 1500
     block._seek_settle_timer.start.assert_called_once()
 
@@ -686,11 +701,12 @@ def test_seek_marks_itself_before_it_is_made(mocker):
     block.sponsorblock._skip_spans = ()
     seen = {}
 
-    def _set_time(seek_ms):
+    def _set_time(seek_ms, _aim):
         seen["last_time"] = block._last_time
         seen["is_settling"] = block._seek_settle_timer.start.called
 
     block.video_driver.set_time.side_effect = _set_time
+    block._make_seek = partial(VideoBlock._make_seek, block)
 
     VideoBlock.seek(block, 50)
 
@@ -726,7 +742,7 @@ def test_seek_past_the_end_of_a_looping_video_carries_on(mocker):
 
     VideoBlock.seek_shift_ms(block, 100)
 
-    block.seek.assert_called_once_with(50)
+    block.seek.assert_called_once_with(50, aim=SeekAim.EXACT)
     block.loop_end_action.assert_not_called()
 
 
@@ -738,7 +754,7 @@ def test_seek_past_the_end_of_a_segment_carries_on(mocker):
 
     VideoBlock.seek_shift_ms(block, 100)
 
-    block.seek.assert_called_once_with(1050)
+    block.seek.assert_called_once_with(1050, aim=SeekAim.EXACT)
     block.loop_end_action.assert_not_called()
 
 
@@ -747,7 +763,7 @@ def test_seek_within_the_video_is_left_alone(mocker):
 
     VideoBlock.seek_shift_ms(block, 100)
 
-    block.seek.assert_called_once_with(5100)
+    block.seek.assert_called_once_with(5100, aim=SeekAim.EXACT)
     block.loop_end_action.assert_not_called()
 
 
@@ -757,7 +773,7 @@ def test_seek_before_the_start_still_wraps_to_the_end(mocker):
 
     VideoBlock.seek_shift_ms(block, -100)
 
-    block.seek.assert_called_once_with(9950)
+    block.seek.assert_called_once_with(9950, aim=SeekAim.EXACT)
     block.loop_end_action.assert_not_called()
 
 

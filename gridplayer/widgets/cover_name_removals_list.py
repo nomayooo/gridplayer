@@ -2,8 +2,8 @@
 before its cover is searched for: .1080p, for hello.1080p.mkv to be
 searched for as hello (see utils.covers.search_name)."""
 
-from PyQt5 import QtWidgets
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt6 import QtWidgets
+from PyQt6.QtCore import Qt, pyqtSignal
 
 from gridplayer.models.cover_sources import CoverNameRemovals
 from gridplayer.utils.qt import translate
@@ -27,8 +27,8 @@ class CoverNameRemovalsList(QtWidgets.QWidget):
             [translate("SettingsDialog", "Text taken out")]
         )
         header = self.table.header_view
-        header.setDefaultAlignment(Qt.AlignLeft)
-        header.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft)
+        header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
 
         # a few seen at once, on a page that has others to share it with
         self.table.setMinimumHeight(
@@ -118,7 +118,7 @@ class CoverNameRemovalsList(QtWidgets.QWidget):
 
             item = QtWidgets.QTableWidgetItem(text)
             # dropped only in between rows
-            item.setFlags(item.flags() & ~Qt.ItemIsDropEnabled)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
             self.table.setItem(row_idx, 0, item)
 
         return row_idx

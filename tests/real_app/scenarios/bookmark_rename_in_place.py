@@ -5,10 +5,10 @@ second one leaves the name as it was."""
 
 
 def scenario(d):
-    from PyQt5.QtCore import QEvent, QPointF, Qt
-    from PyQt5.QtGui import QMouseEvent
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     clip = d.media.clips[0]
     d.open(clip)
@@ -19,7 +19,7 @@ def scenario(d):
 
     d.run(a, "active", "seek", 5_000)
     d.wait_until(lambda: abs(a.time - 5_000) < 400, "at 5s")
-    QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key_M)
+    QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key.Key_M)
     d.pump()
     d.check("one added", len(a.bookmarks) == 1, a.bookmarks)
 
@@ -32,11 +32,11 @@ def scenario(d):
         QApplication.sendEvent(
             shown,
             QMouseEvent(
-                QEvent.MouseButtonDblClick,
+                QEvent.Type.MouseButtonDblClick,
                 point,
-                Qt.LeftButton,
-                Qt.LeftButton,
-                Qt.NoModifier,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
             ),
         )
         d.pump()
@@ -58,7 +58,7 @@ def scenario(d):
     )
 
     QTest.keyClicks(editor, "Kick-off")
-    QTest.keyClick(editor, Qt.Key_Return)
+    QTest.keyClick(editor, Qt.Key.Key_Return)
     d.pump()
     d.check("renamed", a.bookmarks[0].name == "Kick-off", a.bookmarks)
     d.wait_until(lambda: shown.rows[0][1] == "Kick-off", "the list says so")
@@ -66,6 +66,6 @@ def scenario(d):
 
     editor = double_click_row()
     QTest.keyClicks(editor, "Something else")
-    QTest.keyClick(editor, Qt.Key_Escape)
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
     d.pump()
     d.check("Escape leaves it", a.bookmarks[0].name == "Kick-off", a.bookmarks)

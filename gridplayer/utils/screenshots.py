@@ -31,8 +31,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, QRect, QRunnable, QSize, Qt, QThreadPool, pyqtSignal
-from PyQt5.QtGui import QImage, QImageReader, QTransform
+from PyQt6.QtCore import QObject, QRect, QRunnable, QSize, Qt, QThreadPool, pyqtSignal
+from PyQt6.QtGui import QImage, QImageReader, QTransform
 
 from gridplayer.params.static import (
     ROTATION_TRANSFORMS,
@@ -43,7 +43,7 @@ from gridplayer.params.static import (
 from gridplayer.utils.app_dir import get_app_data_dir
 from gridplayer.utils.aspect_calc import (
     calc_crop_region,
-    calc_frame_pixel_shape,
+    calc_full_pixel_shape,
     calc_view_borders,
 )
 
@@ -364,15 +364,11 @@ class ScreenshotView:
         frame_w, frame_h = self.frame_size
 
         if frame_w > 0 and frame_h > 0:
-            unit_x, unit_y = calc_frame_pixel_shape(
+            full_x, full_y = calc_full_pixel_shape(
                 self.frame_size, self.transform, self.pixel_aspect
             )
-            square_x, square_y = calc_frame_pixel_shape(self.frame_size, self.transform)
-            # pixels not square widen the picture or make it taller, as VLC
-            # does, rather than shrink it the other way
-            grown = max(square_x / unit_x, square_y / unit_y, 1)
-            width = max(round(width * unit_x * grown), 1)
-            height = max(round(height * unit_y * grown), 1)
+            width = max(round(width * full_x), 1)
+            height = max(round(height * full_y), 1)
 
         shaped = QSize(width, height)
 
@@ -452,7 +448,11 @@ def _write_frame(
         image = image.copy(rect)
 
     if shape is not None:
-        image = image.scaled(shape, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        image = image.scaled(
+            shape,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
 
     extension = FORMAT_EXTENSIONS[image_format].upper()
     quality = jpg_quality if image_format == ScreenshotFormat.JPG else -1

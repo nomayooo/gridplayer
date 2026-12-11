@@ -47,10 +47,10 @@ STREAMING_FIELDS: tuple[SettingField, ...] = (
             " places.",
         ),
     ),
-    ResolverPatternsField(settings_key="streaming/resolver_priority_patterns"),
+    ResolverPatternsField(settings_key="streaming/resolver_patterns"),
     CheckboxField(
         settings_key="cookies/enabled",
-        label=translate("SettingsDialog", "Use stored cookies"),
+        label=translate("SettingsDialog", "Use cookies"),
         tooltip=translate(
             "SettingsDialog",
             "Send the stored cookies when resolving and streaming links",
@@ -58,7 +58,7 @@ STREAMING_FIELDS: tuple[SettingField, ...] = (
     ),
     CheckboxField(
         settings_key="cookies/allow_update",
-        label=translate("SettingsDialog", "Let yt-dlp refresh stored cookies"),
+        label=translate("SettingsDialog", "Save new cookies from sites"),
         tooltip=translate(
             "SettingsDialog",
             "Save new cookies that sites send while you watch. Keeps logins working"
@@ -95,6 +95,17 @@ STREAMING_FIELDS: tuple[SettingField, ...] = (
             "SettingsDialog",
             "How long to wait for a site to answer while opening a link. Doesn't"
             " affect playback.",
+        ),
+    ),
+    SpinField(
+        settings_key="network/buffering_timeout",
+        label=translate("SettingsDialog", "Buffering timeout"),
+        minimum=5,
+        maximum=1000,
+        suffix=translate("SettingsDialog", "(sec)"),
+        tooltip=translate(
+            "SettingsDialog",
+            "How long a network video can be stuck before it's loaded again.",
         ),
     ),
     TextField(

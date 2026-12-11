@@ -2,16 +2,18 @@
 its bookmarks and its lists, as pages of one window; a playlist that keeps
 all its settings; new videos' settings given to the videos already there."""
 
+from operator import attrgetter
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QEvent, QPoint, QSettings, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget
+from PyQt6.QtCore import QEvent, QPoint, QSettings, pyqtSignal
+from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from gridplayer.dialogs import playlist_settings
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.dialogs.playlist_settings import PlaylistSettingsDialog
+from gridplayer.models.audio_effects import AudioEffects, Levelling
 from gridplayer.models.grid_state import GridState
 from gridplayer.models.video import Video
 from gridplayer.params.settings_bindings import (
@@ -20,6 +22,7 @@ from gridplayer.params.settings_bindings import (
     VIDEO_DEFAULT_ATTRS,
     VIDEO_PARAM_ATTRS,
 )
+from gridplayer.params.settings_fields.registry import FIELDS
 from gridplayer.params.static import (
     AudioChannelMode,
     VideoCellViewMode,
@@ -49,7 +52,9 @@ def settings(tmp_path, monkeypatch):
     """An ini of our own, so no test writes the one the user has."""
 
     store = _Settings.__new__(_Settings)
-    store.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    store.settings = QSettings(
+        str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+    )
 
     monkeypatch.setattr(playlist_settings, "Settings", lambda: store)
 
@@ -107,7 +112,7 @@ def make_window(settings, parts):
     for window in made:
         window.deleteLater()
 
-    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def _shown(window):
@@ -216,6 +221,15 @@ class TestTheBookmarksSharing:
         assert abs(top + row.height() // 2 - viewport.height() // 2) <= 2
 
 
+def _is_shown_here(key: str) -> bool:
+    """A setting only one system has (Windows 11's title bar) is left out
+    elsewhere."""
+
+    shown_if = FIELDS[key].shown_if
+
+    return shown_if is None or shown_if()
+
+
 class TestKeepingAllSettings:
     def test_saves_every_value(self, make_window):
         window = make_window()
@@ -224,7 +238,8 @@ class TestKeepingAllSettings:
         result = window.result_overrides()
 
         for key in (*PLAYLIST_ATTRS, *VIDEO_DEFAULT_ATTRS, *GRID_STATE_ATTR):
-            assert key in result, key
+            if _is_shown_here(key):
+                assert key in result, key
         assert result[SAVE_ALL_KEY] is True
 
     def test_says_so_at_the_top(self, make_window):
@@ -292,7 +307,7 @@ class TestNewVideos:
 
         assert asked == [{VOLUME: 0.5}]
         assert window.is_for_all_videos is answer
-        assert window.result() == window.Accepted
+        assert window.result() == window.DialogCode.Accepted
 
     def test_cancel_in_the_question_goes_back(self, make_window, monkeypatch):
         window = make_window(has_videos=True)
@@ -334,7 +349,7 @@ class TestNewVideos:
                 button.click()
             return 0
 
-        monkeypatch.setattr(QCustomMessageBox, "exec_", _exec)
+        monkeypatch.setattr(QCustomMessageBox, "exec", _exec)
 
         assert window._ask_for_videos_here({VOLUME: 0.5}) is answer
         assert seen["text"] == "Change the videos already here too?"
@@ -345,7 +360,11 @@ def test_every_video_default_fills_a_field_of_a_video():
     assert set(VIDEO_PARAM_ATTRS) == set(VIDEO_DEFAULT_ATTRS)
 
     for key, field in VIDEO_PARAM_ATTRS.items():
+        # or a part of one, as "audio_effects.levelling"
+        field, *part = field.split(".")
         assert field in Video.model_fields, key
+        if part:
+            assert part[0] in Video.model_fields[field].annotation.model_fields, key
 
 
 def test_each_video_default_is_where_a_video_takes_it_from():
@@ -362,7 +381,7 @@ def test_each_video_default_is_where_a_video_takes_it_from():
 
     video = Video(uri="http://example.com/a.mp4")
 
-    assert {field: getattr(video, field) for field in wanted} == wanted
+    assert {field: attrgetter(field)(video) for field in wanted} == wanted
 
 
 class _Blocks(list):
@@ -397,6 +416,29 @@ class TestGivenToTheVideosHere:
         (update,), _ = block.adopt_defaults.call_args
         assert update["color"].as_hex() == "#f00"
 
+    def test_effects_set_in_each_video_s_own(self):
+        block = Mock()
+        own = AudioEffects(levelling=Levelling.LIGHT).with_band(0, 5)
+        block.video_params = Video(uri="http://example.com/a.mp4", audio_effects=own)
+        manager = self._manager([block])
+
+        manager._give_videos_here({"video_defaults/night_mode": True, VOLUME: 0.5})
+
+        (update,), _ = block.adopt_defaults.call_args
+        assert update["volume"] == 0.5
+        # its levelling and bands its own still
+        assert update["audio_effects"] == own.model_copy(update={"is_night_mode": True})
+
+    def test_a_preset_with_its_bands(self):
+        block = Mock()
+        block.video_params = Video(uri="http://example.com/a.mp4")
+        manager = self._manager([block])
+
+        manager._give_videos_here({"video_defaults/equalizer": "rock"})
+
+        (update,), _ = block.adopt_defaults.call_args
+        assert update["audio_effects"] == AudioEffects().with_preset("rock")
+
     def test_a_track_mode_is_the_pick_it_makes(self):
         block = Mock()
         block.video_params = Video(uri="http://example.com/a.mp4")
@@ -428,6 +470,24 @@ class TestAVideoAdoptingThem:
         block.reload.assert_not_called()
         assert block.video_params.volume == 0.5
 
+    def test_effects_as_it_plays(self):
+        block = _block()
+        effects = AudioEffects(is_night_mode=True)
+
+        VideoBlock.adopt_defaults(block, {"audio_effects": effects})
+
+        block.audio.set_effects.assert_called_once_with(effects)
+        block.reload.assert_not_called()
+
+    def test_a_maximum_volume_as_it_plays(self):
+        block = _block()
+
+        VideoBlock.adopt_defaults(block, {"volume_max": 200})
+
+        block.audio.set_volume_max.assert_called_once_with(200)
+        block.reload.assert_not_called()
+        assert block.video_params.volume_max == 200
+
     def test_one_not_opened_yet_takes_them_as_it_opens(self):
         block = _block(initialized=False)
 
@@ -439,10 +499,18 @@ class TestAVideoAdoptingThem:
     def test_what_is_read_as_it_opens_has_it_opened_again(self):
         block = _block()
 
-        VideoBlock.adopt_defaults(block, {"transform": VideoTransform.ROTATE_90})
+        VideoBlock.adopt_defaults(block, {"subtitle_encoding": "cp1251"})
 
         block.reload.assert_called_once()
-        assert block.video_params.transform is VideoTransform.ROTATE_90
+        assert block.video_params.subtitle_encoding == "cp1251"
+
+    def test_a_turn_as_it_plays(self):
+        block = _block()
+
+        VideoBlock.adopt_defaults(block, {"transform": VideoTransform.ROTATE_90})
+
+        block.set_transform.assert_called_once_with(VideoTransform.ROTATE_90)
+        block.reload.assert_not_called()
 
     def test_the_rest_read_when_next_needed(self):
         block = _block()
@@ -461,9 +529,9 @@ def test_the_question_has_cancel_to_go_back(make_window, monkeypatch):
         box.reject()
         return 0
 
-    monkeypatch.setattr(QCustomMessageBox, "exec_", _exec)
+    monkeypatch.setattr(QCustomMessageBox, "exec", _exec)
 
     window._ask_for_videos_here({VOLUME: 0.5})
 
-    assert roles["All videos"] == QMessageBox.AcceptRole
-    assert roles["Only new"] == QMessageBox.RejectRole
+    assert roles["All videos"] == QMessageBox.ButtonRole.AcceptRole
+    assert roles["Only new"] == QMessageBox.ButtonRole.RejectRole

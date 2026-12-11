@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.playlist import Playlist
 from gridplayer.models.video import Video
@@ -103,7 +103,7 @@ class TestTheMenu:
         assert off["func"] == ("active", "view.crop_off")
         assert off["check_if"] == "is_active_crop_off"
         assert off["keymap_title"] == "Crop Reset"
-        assert custom["func"] == "crop_dialog"
+        assert custom["func"] == "open_video_view"
         assert custom["check_if"] == "is_active_crop_custom"
         assert custom["keymap_title"] == "Set Crop"
         assert off["is_choice"]

@@ -7,8 +7,8 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.cover_sources import CoverNameRemovals, CoverSource
 from gridplayer.settings import _Settings
@@ -136,7 +136,9 @@ class TestTheSearch:
 class TestTheSetting:
     def _store(self, tmp_path):
         store = _Settings.__new__(_Settings)
-        store.settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+        store.settings = QSettings(
+            str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+        )
         return store
 
     def test_none_out_of_the_box(self, tmp_path):
@@ -196,7 +198,7 @@ class TestTheList:
         assert entries.edit_button.isEnabled()
         entries.edit_button.click()
 
-        assert entries.table.state() == entries.table.EditingState
+        assert entries.table.state() == entries.table.State.EditingState
         assert entries.table.currentRow() == 1
 
     def test_removed(self, entries):

@@ -2,9 +2,9 @@
 each folder drawn in by how deep it is, its icon with its name, rather than
 its name pushed along by spaces."""
 
-from PyQt5.QtCore import QRect, QSize
-from PyQt5.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
-from PyQt5.QtWidgets import QStyle, QStyleOptionViewItem
+from PyQt6.QtCore import QRect, QSize
+from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import (
@@ -52,13 +52,13 @@ def _icon_left(monkeypatch, row: int) -> int:
 
     option = QStyleOptionViewItem()
     option.rect = QRect(0, 0, 300, 24)
-    option.state = QStyle.State_Enabled
+    option.state = QStyle.StateFlag.State_Enabled
     option.decorationSize = QSize(16, 16)
     option.palette = box.palette()
     option.font = box.font()
     option.fontMetrics = box.fontMetrics()
 
-    image = QImage(300, 24, QImage.Format_ARGB32)
+    image = QImage(300, 24, QImage.Format.Format_ARGB32)
     image.fill(QColor("white"))
     painter = QPainter(image)
     delegate.paint(painter, option, index)

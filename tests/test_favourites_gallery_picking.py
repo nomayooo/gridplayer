@@ -4,9 +4,9 @@ Shift, a run of them; all with Ctrl+A. Picked in the tree as well, for the
 buttons to work on all of them, covers and frames among them."""
 
 import pytest
-from PyQt5.QtCore import QCoreApplication, Qt
-from PyQt5.QtGui import QImage
-from PyQt5.QtTest import QTest
+from PyQt6.QtCore import QCoreApplication, Qt
+from PyQt6.QtGui import QImage
+from PyQt6.QtTest import QTest
 
 from gridplayer.dialogs.favourites import ManageFavouritesDialog
 from gridplayer.models.favourites import FavouriteFolder, Favourites
@@ -67,11 +67,11 @@ def _keys_let_go():
 
     yield
 
-    from PyQt5.QtWidgets import QLabel
+    from PyQt6.QtWidgets import QLabel
 
     label = QLabel()
     label.show()
-    QTest.mouseClick(label, Qt.LeftButton, Qt.NoModifier)
+    QTest.mouseClick(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     label.close()
 
 
@@ -88,13 +88,13 @@ def _grid_with(dialog, name):
     raise AssertionError(name)
 
 
-def _click(dialog, name, modifier=Qt.NoModifier):
+def _click(dialog, name, modifier=Qt.KeyboardModifier.NoModifier):
     grid, tile = _grid_with(dialog, name)
     grid.scrollToItem(tile)
     dialog.gallery.scroll_to(grid, tile)
     _settle()
     centre = grid.visualItemRect(tile).center()
-    QTest.mouseClick(grid.viewport(), Qt.LeftButton, modifier, centre)
+    QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, modifier, centre)
     _settle()
 
 
@@ -116,8 +116,8 @@ class TestPickingSeveral:
 
     def test_more_with_ctrl_across_folders(self, dialog):
         _click(dialog, "Zoe")
-        _click(dialog, "Sea", Qt.ControlModifier)
-        _click(dialog, "Emma", Qt.ControlModifier)
+        _click(dialog, "Sea", Qt.KeyboardModifier.ControlModifier)
+        _click(dialog, "Emma", Qt.KeyboardModifier.ControlModifier)
 
         assert _picked_in_tree(dialog) == ["Emma", "Sea", "Zoe"]
         assert _picked_tiles(dialog) == ["Emma", "Sea", "Zoe"]
@@ -125,21 +125,21 @@ class TestPickingSeveral:
 
     def test_one_let_go_with_ctrl(self, dialog):
         _click(dialog, "Zoe")
-        _click(dialog, "Sea", Qt.ControlModifier)
+        _click(dialog, "Sea", Qt.KeyboardModifier.ControlModifier)
 
-        _click(dialog, "Zoe", Qt.ControlModifier)
+        _click(dialog, "Zoe", Qt.KeyboardModifier.ControlModifier)
 
         assert _picked_in_tree(dialog) == ["Sea"]
 
     def test_a_run_with_shift(self, dialog):
         _click(dialog, "Sea")
-        _click(dialog, "Sun", Qt.ShiftModifier)
+        _click(dialog, "Sun", Qt.KeyboardModifier.ShiftModifier)
 
         assert _picked_in_tree(dialog) == ["Sand", "Sea", "Sun"]
 
     def test_back_to_one_by_a_plain_click(self, dialog):
         _click(dialog, "Zoe")
-        _click(dialog, "Sea", Qt.ControlModifier)
+        _click(dialog, "Sea", Qt.KeyboardModifier.ControlModifier)
 
         _click(dialog, "Sand")
 
@@ -148,7 +148,7 @@ class TestPickingSeveral:
 
     def test_a_folder_picked_not_gone_into_with_ctrl(self, dialog):
         _click(dialog, "Zoe")
-        _click(dialog, "Pool", Qt.ControlModifier)
+        _click(dialog, "Pool", Qt.KeyboardModifier.ControlModifier)
 
         assert _picked_in_tree(dialog) == ["Pool", "Zoe"]
         # still at the top: every row shown
@@ -156,7 +156,9 @@ class TestPickingSeveral:
 
     def test_all_shown_with_ctrl_a(self, dialog):
         dialog.gallery.scroll.setFocus()
-        QTest.keyClick(dialog.gallery, Qt.Key_A, Qt.ControlModifier)
+        QTest.keyClick(
+            dialog.gallery, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier
+        )
         _settle()
 
         assert _picked_in_tree(dialog) == [
@@ -172,7 +174,7 @@ class TestPickingSeveral:
         from gridplayer.params.static import FavouritesView
 
         _click(dialog, "Zoe")
-        _click(dialog, "Sea", Qt.ControlModifier)
+        _click(dialog, "Sea", Qt.KeyboardModifier.ControlModifier)
 
         dialog.show_view(FavouritesView.LIST)
         assert _picked_in_tree(dialog) == ["Sea", "Zoe"]
@@ -233,7 +235,7 @@ class TestTheButtonsOnAll:
         QTest.qWaitForWindowExposed(made)
 
         _click(made, "Emma")
-        _click(made, "Sand", Qt.ControlModifier)
+        _click(made, "Sand", Qt.KeyboardModifier.ControlModifier)
 
         assert made.find_cover_button.isEnabled()
         made.find_cover_button.click()
@@ -292,7 +294,7 @@ class TestPickedShownInBlue:
         from gridplayer.dialogs.favourites_gallery import PICKED_FRAME
 
         _click(dialog, "Zoe")
-        _click(dialog, "Sea", Qt.ControlModifier)
+        _click(dialog, "Sea", Qt.KeyboardModifier.ControlModifier)
 
         # the focus in the Beach row: Party's, with Zoe, inactive
         assert self._frame_colour(dialog, "Zoe") == PICKED_FRAME

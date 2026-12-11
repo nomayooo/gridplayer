@@ -3,9 +3,9 @@ where the video was, the other cells moving along."""
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     clips = d.media.clips[:2]
     d.open(*clips)
@@ -17,7 +17,11 @@ def scenario(d):
     d.wait_until(lambda: abs(a.time - 5_000) < 400, "at 5s")
     d.ctx.active_block = a
 
-    QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key_D, Qt.AltModifier)
+    QTest.keyClick(
+        QApplication.focusWidget() or d.player,
+        Qt.Key.Key_D,
+        Qt.KeyboardModifier.AltModifier,
+    )
     d.pump()
 
     d.wait_until(lambda: len(d.cells) == 3, "a copy added")

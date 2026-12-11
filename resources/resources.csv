@@ -89,11 +89,44 @@ icon-symbolic,icons/custom/crop.svg,crop
 icon-symbolic,icons/custom/delay.svg,delay
 icon-symbolic,icons/custom/deinterlace.svg,deinterlace
 icon-symbolic,icons/custom/drop switch.svg,drop-switch
+icon-symbolic,icons/custom/duplicate.svg,duplicate
 icon-symbolic,icons/custom/empty.svg,empty
 icon-symbolic,icons/custom/error.svg,error
 icon-symbolic,icons/custom/folder tree.svg,folder-tree
 icon-symbolic,icons/custom/fullscreen.svg,fullscreen
 icon-symbolic,icons/custom/grid fit.svg,grid-fit
+icon-symbolic,icons/custom/fit shapes.svg,grid-fit-shapes
+icon-symbolic,icons/custom/fit lines.svg,grid-fit-lines
+icon-symbolic,icons/custom/reset lines.svg,grid-reset-lines
+icon-symbolic,icons/custom/snap.svg,snap
+icon-symbolic,icons/custom/free tiles.svg,grid-free-tiles
+icon-symbolic,icons/custom/mosaic.svg,grid-mosaic
+icon-symbolic,icons/custom/arrange tiles.svg,grid-arrange-tiles
+icon-symbolic,icons/custom/pull to edge.svg,grid-pull-to-edge
+icon-symbolic,icons/custom/animate tiles.svg,grid-animate-tiles
+icon-symbolic,icons/custom/fit tiles.svg,grid-fit-tiles
+icon-symbolic,icons/custom/window resize.svg,grid-window-resize
+icon-symbolic,icons/custom/tile overlap.svg,grid-tile-overlap
+icon-symbolic,icons/custom/bring to front.svg,grid-tile-front
+icon-symbolic,icons/custom/send to back.svg,grid-tile-back
+icon-symbolic,icons/custom/hidden tiles.svg,tiles-hidden
+icon-symbolic,icons/custom/lock tile.svg,grid-tile-lock
+icon-symbolic,icons/custom/unlock tiles.svg,grid-tiles-unlock
+icon-symbolic,icons/custom/make room.svg,grid-make-room
+icon-symbolic,icons/custom/fill space.svg,grid-fill-space
+icon-symbolic,icons/custom/fit tile.svg,grid-fit-tile
+icon-symbolic,icons/custom/cell size.svg,grid-cell-size
+icon-symbolic,icons/custom/cell bigger.svg,grid-cell-bigger
+icon-symbolic,icons/custom/cell smaller.svg,grid-cell-smaller
+icon-symbolic,icons/custom/cell wider.svg,grid-cell-wider
+icon-symbolic,icons/custom/cell narrower.svg,grid-cell-narrower
+icon-symbolic,icons/custom/cell taller.svg,grid-cell-taller
+icon-symbolic,icons/custom/cell shorter.svg,grid-cell-shorter
+icon-symbolic,icons/custom/reorder to fit.svg,grid-reorder
+icon-symbolic,icons/custom/edit grid.svg,grid-edit
+icon-symbolic,icons/custom/grid undo.svg,grid-undo
+icon-symbolic,icons/custom/grid redo.svg,grid-redo
+icon-symbolic,icons/custom/reopen closed.svg,reopen-closed
 icon-symbolic,icons/custom/grid size.svg,grid-size
 icon-symbolic,icons/custom/grid-show-all.svg,grid-show-all
 icon-symbolic,icons/custom/information.svg,information
@@ -110,6 +143,7 @@ icon-symbolic,icons/custom/loop single.svg,loop-single
 icon-symbolic,icons/custom/loop start.svg,loop-start
 icon-symbolic,icons/custom/media file.svg,add-files
 icon-symbolic,icons/custom/minimize window.svg,minimize
+icon-symbolic,icons/custom/app logo.svg,app-symbolic
 icon-symbolic,icons/custom/minus-1.svg,seek-minus-1
 icon-symbolic,icons/custom/minus-10.svg,seek-minus-10
 icon-symbolic,icons/custom/minus-5.svg,seek-minus-5
@@ -129,12 +163,20 @@ icon-symbolic,icons/custom/recent list.svg,add-recent
 icon-symbolic,icons/custom/reset.svg,reset
 icon-symbolic,icons/custom/rotate.svg,rotate
 icon-symbolic,icons/custom/rows first.svg,grid-rows-first
+icon-symbolic,icons/custom/grid template 1-2.svg,grid-template-1-2
+icon-symbolic,icons/custom/grid template 1-3.svg,grid-template-1-3
+icon-symbolic,icons/custom/grid template 1-5.svg,grid-template-1-5
+icon-symbolic,icons/custom/grid template 1-7.svg,grid-template-1-7
+icon-symbolic,icons/custom/grid template 1-12.svg,grid-template-1-12
+icon-symbolic,icons/custom/grid template 2-8.svg,grid-template-2-8
 icon-symbolic,icons/custom/seek sync percent.svg,seek-sync-percent
 icon-symbolic,icons/custom/seek sync time.svg,seek-sync-time
 icon-symbolic,icons/custom/seek sync.svg,seek-sync
 icon-symbolic,icons/custom/settings.svg,settings
 icon-symbolic,icons/custom/single mode off.svg,single-mode-off
 icon-symbolic,icons/custom/single mode on.svg,single-mode-on
+icon-symbolic,icons/custom/single mode strip.svg,single-mode-strip
+icon-symbolic,icons/custom/single mode fixed strip.svg,single-mode-fixed-strip
 icon-symbolic,icons/custom/sort.svg,sort
 icon-symbolic,icons/custom/speed faster.svg,speed-faster
 icon-symbolic,icons/custom/speed reset.svg,speed-reset
@@ -154,6 +196,10 @@ icon-symbolic,icons/custom/view mode.svg,view-mode
 icon-symbolic,icons/custom/aspect ratio.svg,aspect-ratio
 icon-symbolic,icons/custom/volume decrease.svg,volume-decrease
 icon-symbolic,icons/custom/volume increase.svg,volume-increase
+icon-symbolic,icons/custom/volume max.svg,volume-max
+icon-symbolic,icons/custom/even out volume.svg,even-out-volume
+icon-symbolic,icons/custom/night mode.svg,night-mode
+icon-symbolic,icons/custom/equalizer.svg,equalizer
 icon-symbolic,icons/custom/volume unmute.svg,volume-unmute
 icon-symbolic,icons/custom/warning.svg,warning
 icon-symbolic,icons/custom/stop.svg,stop
@@ -165,15 +211,19 @@ icon-symbolic,icons/basic/126-minimize.svg,remove
 icon-symbolic,icons/basic/191-up arrow.svg,move-up
 icon-symbolic,icons/basic/066-down arrow.svg,move-down
 icon-symbolic,icons/basic/093-folder.svg,browse-folder
+icon-symbolic,icons/basic/231-web.svg,browser-window
 icon-symbolic,icons/lucide/expand-all.svg,expand-all
 icon-symbolic,icons/lucide/collapse-all.svg,collapse-all
 icon-symbolic,icons/lucide/page-player.svg,page-player
+icon-symbolic,icons/lucide/chevron-left.svg,chevron-left
+icon-symbolic,icons/lucide/chevron-right.svg,chevron-right
 icon-symbolic,icons/lucide/page-subtitles.svg,page-subtitles
 icon-symbolic,icons/lucide/page-shortcuts.svg,page-shortcuts
 icon-symbolic,icons/lucide/page-language.svg,page-language
 icon-symbolic,icons/lucide/page-covers.svg,page-covers
 icon-symbolic,icons/lucide/page-playlist.svg,page-playlist
 icon-symbolic,icons/lucide/page-video.svg,page-video
+icon-symbolic,icons/lucide/page-audio.svg,page-audio
 icon-symbolic,icons/lucide/page-bookmarks.svg,page-bookmarks
 icon-symbolic,icons/lucide/page-lists.svg,page-lists
 icon-symbolic,icons/lucide/page-resolution.svg,page-resolution
@@ -182,6 +232,16 @@ icon-symbolic,icons/lucide/page-cookies.svg,page-cookies
 icon-symbolic,icons/lucide/page-network.svg,page-network
 icon-symbolic,icons/lucide/page-decoder.svg,page-decoder
 icon-symbolic,icons/lucide/page-logging.svg,page-logging
+icon-symbolic,icons/custom/video parameters.svg,video-parameters
+icon-symbolic,icons/custom/params picture.svg,params-picture
+icon-symbolic,icons/custom/params view.svg,params-view
+icon-symbolic,icons/custom/params zoom.svg,params-zoom
+icon-symbolic,icons/custom/params each.svg,params-each
+icon-symbolic,icons/custom/params mute some.svg,params-mute-some
+icon-symbolic,icons/custom/flip horizontal.svg,flip-horizontal
+icon-symbolic,icons/custom/flip vertical.svg,flip-vertical
+icon-symbolic,icons/custom/preview.svg,preview
+icon-symbolic,icons/custom/crop link.svg,crop-link
 translation,translations/ar_SA.ts,ar_SA
 translation,translations/cs_CZ.ts,cs_CZ
 translation,translations/de_DE.ts,de_DE

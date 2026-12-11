@@ -1,8 +1,8 @@
 import math
 from typing import NamedTuple
 
-from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import (
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import (
     QBitmap,
     QBrush,
     QColor,
@@ -19,7 +19,7 @@ from PyQt5.QtGui import (
     QPolygonF,
     QRegion,
 )
-from PyQt5.QtWidgets import QApplication, QSizePolicy, QWidget
+from PyQt6.QtWidgets import QApplication, QSizePolicy, QWidget
 
 from gridplayer.models.seek_mark import SeekMarkKind, chapter_at, segments_at
 from gridplayer.params.static import OVERLAY_ACTIVITY_EVENT
@@ -56,6 +56,12 @@ BAR_PROGRESS_COLOR = "#d14747"
 BAR_PROGRESS_COLOR_ON_RED = "#47d147"
 BAR_SELECT_COLOR = "#4775d1"
 BAR_AHEAD_FADE = 0.4
+# the volume bar past 100%: its fill faded this far into the bar's own, the
+# mark at 100% the bar's own this far to black (seen over both), and a drag
+# held to 100% this near it
+BAR_PAST_FULL_FADE = 0.45
+BAR_FULL_MARK_MIX = 0.45
+BAR_FULL_SNAP_PX = 3
 
 # Loops are marked by full-height lines at their start and end, each loop's
 # pair in a colour of its own, as "[" at its start and "]" at its end: the
@@ -278,7 +284,7 @@ def fill_bookmark_marker(painter, shape: QPolygonF | QPainterPath, colors):
     """
 
     painter.save()
-    painter.setPen(Qt.NoPen)
+    painter.setPen(Qt.PenStyle.NoPen)
 
     if len(colors) == 1:
         painter.setBrush(colors[0])
@@ -293,7 +299,7 @@ def fill_bookmark_marker(painter, shape: QPolygonF | QPainterPath, colors):
         painter.save()
         painter.setClipRect(
             QRectF(left, bounds.top() - 1, right - left, bounds.height() + 2),
-            Qt.IntersectClip,
+            Qt.ClipOperation.IntersectClip,
         )
         painter.setBrush(color)
         _draw_shape(painter, shape)
@@ -313,7 +319,7 @@ def draw_bookmark_marker(painter, shape: QPolygonF, colors, rim: QColor):
 
     painter.save()
     painter.setPen(pen)
-    painter.setBrush(Qt.NoBrush)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawPolygon(shape)
     painter.restore()
 
@@ -455,6 +461,42 @@ def _theme_color(role: QPalette.ColorRole) -> QColor:
     return QApplication.palette().color(role)
 
 
+# a drag's disc on a cell: this share of its shorter side, no smaller than
+# this, in pixels
+DISC_SHARE = 0.6
+DISC_LEAST = 24.0
+
+
+def disc_line(radius: float) -> float:
+    """How thick the lines of a glyph on a disc this big are."""
+
+    return max(2.0, radius * 0.145)
+
+
+def paint_faded(painter: QPainter, area: QRect, opacity: float, paint) -> None:
+    """What paint draws in area, let through as one, this much of it: drawn
+    faded stroke by stroke, a glyph's strokes would come out darker where
+    they cross, and a glyph solid on a faded disc reads as a dark disc on the
+    picture. Made anew at every paint."""
+
+    ratio = painter.device().devicePixelRatioF()
+    layer = QImage(
+        round(area.width() * ratio),
+        round(area.height() * ratio),
+        QImage.Format.Format_ARGB32_Premultiplied,
+    )
+    layer.setDevicePixelRatio(ratio)
+    layer.fill(Qt.GlobalColor.transparent)
+
+    layer_painter = QPainter(layer)
+    layer_painter.translate(-area.topLeft())
+    paint(layer_painter)
+    layer_painter.end()
+
+    painter.setOpacity(opacity)
+    painter.drawImage(area.topLeft(), layer)
+
+
 def paint_box_shadow(painter: QPainter, path: QPainterPath, peak_alpha: float):
     """A soft shadow round a box, outside it only: strokes along its edge,
     fainter the wider, adding up to darkest at the edge, a pixel lower.
@@ -474,9 +516,9 @@ def paint_box_shadow(painter: QPainter, path: QPainterPath, peak_alpha: float):
     outside.addRect(bounds)
 
     painter.save()
-    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setClipPath(outside.subtracted(path))
-    painter.setBrush(Qt.NoBrush)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
 
     shadow = path.translated(0, BOX_SHADOW_DROP)
 
@@ -485,7 +527,7 @@ def paint_box_shadow(painter: QPainter, path: QPainterPath, peak_alpha: float):
         color.setAlphaF(step_alpha * (1 - ring / (rings + 1)))
 
         pen = QPen(color, ring * 2)
-        pen.setJoinStyle(Qt.RoundJoin)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
         painter.drawPath(shadow)
 
@@ -501,7 +543,7 @@ def _box_shadow_pixmap(path: QPainterPath, dpr: float) -> tuple[QPixmap, QPoint]
 
     pixmap = QPixmap(rect.size() * dpr)
     pixmap.setDevicePixelRatio(dpr)
-    pixmap.fill(Qt.transparent)
+    pixmap.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(pixmap)
     painter.translate(-rect.topLeft())
@@ -524,6 +566,7 @@ def _rounded_rect_path(rect: QRectF, radius: float) -> QPainterPath:
 
 class OverlayWidget(QWidget):
     padding = 10
+    font_height = 13
 
     # whether the overlay casts a soft shadow round its box, see OverlayBlock
     casts_shadow = True
@@ -534,8 +577,7 @@ class OverlayWidget(QWidget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        font_height = 13
-        self._color = QColor(Qt.white)
+        self._color = QColor(Qt.GlobalColor.white)
 
         # on the opaque overlay, which shows nothing through it: no see-through
         # fill, no rounded corners and no shadows, the window being cut to the
@@ -553,10 +595,15 @@ class OverlayWidget(QWidget):
 
         # These widgets paint their own pixels. A system/style fill would be
         # opaque and shows up as a solid box under translucent compositing.
-        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setAutoFillBackground(False)
 
-        self.setMinimumHeight(font_height + self.padding)
+        self.setMinimumHeight(self.box_height())
+
+    def box_height(self) -> int:
+        """How tall a box of one line is."""
+
+        return self.font_height + self.padding
 
     def set_overlay_opacity(self, opacity):
         """Solid on the opaque overlay, at 1; see-through everywhere else."""
@@ -611,7 +658,7 @@ class OverlayWidget(QWidget):
         picture through; over a cell with no picture, the theme's base."""
 
         if self._is_on_chrome:
-            return _theme_color(QPalette.Base)
+            return _theme_color(QPalette.ColorRole.Base)
 
         color = QColor(self.color)
 
@@ -625,7 +672,7 @@ class OverlayWidget(QWidget):
         """What is written and drawn on its box, never see-through."""
 
         if self._is_on_chrome:
-            return _theme_color(QPalette.Text)
+            return _theme_color(QPalette.ColorRole.Text)
 
         return self.color_contrast
 
@@ -634,7 +681,7 @@ class OverlayWidget(QWidget):
         """Its box under the mouse, for one that is clicked."""
 
         if self._is_on_chrome:
-            return _theme_color(QPalette.Highlight)
+            return _theme_color(QPalette.ColorRole.Highlight)
 
         if self._is_solid:
             return self.color_contrast_mid
@@ -647,7 +694,7 @@ class OverlayWidget(QWidget):
     @property
     def hover_text_color(self) -> QColor:
         if self._is_on_chrome:
-            return _theme_color(QPalette.Text)
+            return _theme_color(QPalette.ColorRole.Text)
 
         return QColor(self.color)
 
@@ -657,8 +704,8 @@ class OverlayWidget(QWidget):
         a line inside its edge makes it look smaller."""
 
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, not self._is_solid)
-        painter.setPen(Qt.NoPen)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, not self._is_solid)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.fillPath(self.box_path(), self.fill_color if fill is None else fill)
         painter.restore()
 
@@ -706,7 +753,7 @@ class OverlayLabel(OverlayWidget):
 
         self._label = ""
 
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -715,7 +762,7 @@ class OverlayLabel(OverlayWidget):
 
         self.paint_box(painter)
         painter.setPen(self.text_color)
-        painter.drawText(self.rect(), Qt.AlignCenter, label)
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, label)
 
     def printable_label(self, width, font):
         label = self.label
@@ -726,7 +773,7 @@ class OverlayLabel(OverlayWidget):
         size = metrics.size(0, label)
         if size.width() > max_width:
             size.setWidth(max_width)
-            label = metrics.elidedText(label, Qt.ElideMiddle, max_width)
+            label = metrics.elidedText(label, Qt.TextElideMode.ElideMiddle, max_width)
 
         return label
 
@@ -747,7 +794,7 @@ class OverlayShortLabel(OverlayWidget):
         self._text = ""
         self._is_visuals_updated = False
 
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -757,7 +804,7 @@ class OverlayShortLabel(OverlayWidget):
 
         self.paint_box(painter)
         painter.setPen(self.text_color)
-        painter.drawText(self.rect(), Qt.AlignCenter, self.text)
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text)
 
     def update_visuals(self):
         padding = 10
@@ -800,7 +847,7 @@ class OverlayListWindowTag(OverlayShortLabel):
             self.update_visuals()
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         fill = QColor(self.text_color)
 
@@ -816,10 +863,10 @@ class OverlayListWindowTag(OverlayShortLabel):
         pen = QPen(rim)
         pen.setWidthF(self.rim_width)
         painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(self.box_path(inset=self.rim_width / 2))
 
-        painter.drawText(self.rect(), Qt.AlignCenter, self.text)
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text)
 
 
 class OverlayShortLabelFloating(OverlayShortLabel):
@@ -916,7 +963,9 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         if most < HOVER_PREVIEW_MIN_PX:
             return QSize(0, 0)
 
-        return self.preview.size().scaled(most, most, Qt.KeepAspectRatio)
+        return self.preview.size().scaled(
+            most, most, Qt.AspectRatioMode.KeepAspectRatio
+        )
 
     def on_marker_over(self, pos, bookmarks, bar_width):
         """The mouse over a bookmark's marker: where it is, and every bookmark
@@ -1044,6 +1093,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
 
         more = count - len(named)
         more_txt = (
+            #: on the video, after the bookmarks named: how many more there are
             translate("Bookmarks", "+{COUNT} more").format(COUNT=more) if more else ""
         )
         # one row has no room for another to say how many more
@@ -1095,7 +1145,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         if room < HOVER_LABEL_MIN_NAME_PX:
             return None
 
-        return QFontMetrics(font).elidedText(name, Qt.ElideRight, room)
+        return QFontMetrics(font).elidedText(name, Qt.TextElideMode.ElideRight, room)
 
     def _update_shape(self):
         """Cut the label to its box and its pointer, on the opaque overlay.
@@ -1121,8 +1171,8 @@ class OverlayShortLabelFloating(OverlayShortLabel):
             return QRegion(self._pointer().toPolygon())
 
         # the marker as painted, its rim and all
-        painted = QImage(self.size(), QImage.Format_ARGB32_Premultiplied)
-        painted.fill(Qt.transparent)
+        painted = QImage(self.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        painted.fill(Qt.GlobalColor.transparent)
 
         painter = QPainter(painted)
         self.draw_pointer(painter)
@@ -1154,7 +1204,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         if room < HOVER_LABEL_MIN_NAME_PX:
             return time_txt
 
-        name = metrics.elidedText(chapter[0].label, Qt.ElideRight, room)
+        name = metrics.elidedText(chapter[0].label, Qt.TextElideMode.ElideRight, room)
 
         return f"{prefix}{name}"
 
@@ -1190,7 +1240,9 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         if room < HOVER_LABEL_MIN_NAME_PX:
             return None
 
-        return QFontMetrics(self.font()).elidedText(names, Qt.ElideRight, room)
+        return QFontMetrics(self.font()).elidedText(
+            names, Qt.TextElideMode.ElideRight, room
+        )
 
     def _under_lines(self) -> list[_UnderLine]:
         """The lines below the time: the bookmarks, then the segments."""
@@ -1225,7 +1277,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
             # the box and its pointer in one, or the fill would be laid on
             # twice where they meet
             painter.save()
-            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.fillPath(self.box_path(), self.fill_color)
             painter.restore()
 
@@ -1240,7 +1292,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
             )
 
             painter.save()
-            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.drawImage(preview_box, self.preview)
             painter.restore()
 
@@ -1256,7 +1308,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         if under_lines:
             self.draw_lines(painter, text_box, under_lines)
         else:
-            painter.drawText(text_box, Qt.AlignCenter, self.text)
+            painter.drawText(text_box, Qt.AlignmentFlag.AlignCenter, self.text)
 
         if self.is_opaque and self._is_on_marker:
             # the marker below the box, as the label is cut to it
@@ -1335,7 +1387,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
 
         painter.drawText(
             QRect(text_box.left(), top, text_box.width(), line_height),
-            Qt.AlignCenter,
+            Qt.AlignmentFlag.AlignCenter,
             self.text,
         )
 
@@ -1376,7 +1428,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
 
                 painter.drawText(
                     QRect(text_left, top, text_width, line_height),
-                    Qt.AlignVCenter | Qt.AlignLeft,
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                     line.text,
                 )
 
@@ -1395,7 +1447,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
                         painter.fontMetrics().horizontalAdvance(after),
                         line_height,
                     ),
-                    Qt.AlignVCenter | Qt.AlignLeft,
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                     after,
                 )
                 painter.restore()
@@ -1413,7 +1465,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         )
 
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         draw_bookmark_marker(painter, shape, [color], self.color_contrast)
         painter.restore()
 
@@ -1432,7 +1484,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         painter.drawRect(swatch.adjusted(0, 0, -1, -1))
 
     def draw_pointer(self, painter):
-        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         pointer = self._pointer()
 
@@ -1457,7 +1509,7 @@ class OverlayShortLabelFloating(OverlayShortLabel):
         path.addPolygon(pointer)
         path.closeSubpath()
 
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.fillPath(path, self.color)
 
     def update_visuals(self):
@@ -1519,8 +1571,8 @@ class OverlayBar(OverlayWidget):
         rest = QPainterPath(box)
 
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, not self._is_solid)
-        painter.setPen(Qt.NoPen)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, not self._is_solid)
+        painter.setPen(Qt.PenStyle.NoPen)
 
         for rect, color in parts:
             if rect.isEmpty():
@@ -1604,7 +1656,7 @@ class OverlayProgressBar(OverlayBar):
 
         self.mouse_over.emit(top_edge, mouse_position, self.width())
 
-        if QGuiApplication.mouseButtons() == Qt.LeftButton:
+        if QGuiApplication.mouseButtons() == Qt.MouseButton.LeftButton:
             self._update_position(self.progress_select_x)
             event.accept()
 
@@ -1616,13 +1668,13 @@ class OverlayProgressBar(OverlayBar):
     def mouseReleaseEvent(self, event):
         """Consume mouse release to avoid pausing from parent event"""
 
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             event.accept()
         else:
             event.ignore()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._update_position(event.pos().x())
 
         event.ignore()
@@ -1774,8 +1826,8 @@ class OverlayProgressBar(OverlayBar):
         middle_y = self.height() / 2
 
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setPen(Qt.NoPen)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
 
         for mark in highlights:
             x = self._x_at(mark.time_ms)
@@ -1802,8 +1854,8 @@ class OverlayProgressBar(OverlayBar):
         min_gap = half_width * 2 + CHAPTER_NOTCH_MIN_GAP
 
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setPen(Qt.NoPen)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self.color_contrast)
 
         last_x = None
@@ -2033,8 +2085,8 @@ class OverlayBookmarkMarkers(OverlayWidget):
         if not self.is_opaque:
             return
 
-        painted = QImage(self.size(), QImage.Format_ARGB32_Premultiplied)
-        painted.fill(Qt.transparent)
+        painted = QImage(self.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        painted.fill(Qt.GlobalColor.transparent)
 
         painter = QPainter(painted)
         self._paint_markers(painter)
@@ -2112,7 +2164,7 @@ class OverlayBookmarkMarkers(OverlayWidget):
             event.ignore()
             return
 
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             _, bookmarks = marker
             self.marker_clicked.emit(tuple(mark.time_ms for mark in bookmarks))
 
@@ -2150,7 +2202,7 @@ class OverlayBookmarkMarkers(OverlayWidget):
         self._paint_markers(painter)
 
     def _paint_markers(self, painter):
-        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         for index, (x, bookmarks) in enumerate(self._markers):
             # the hover label's pointer for now, drawn by the label
@@ -2171,6 +2223,10 @@ class OverlayBookmarkMarkers(OverlayWidget):
 
 
 class OverlayVolumeBar(OverlayBar):
+    """The volume, from 0 at the bottom to the video's maximum at the top:
+    past 100% a lighter fill over a mark, which a drag holds to a moment."""
+
+    # the volume picked, 1.0 for 100%
     position_changed = pyqtSignal(float)
 
     def __init__(self, **kwargs):
@@ -2179,11 +2235,13 @@ class OverlayVolumeBar(OverlayBar):
         self.setMinimumWidth(self.minimumHeight())
         self.setMaximumHeight(self.minimumHeight() * 4)
         self.setMinimumHeight(10)
-        self.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
         self.setMouseTracking(True)
 
         self._position = 0
+        # the most it may be set to, 1.0 for 100%
+        self._maximum = 1.0
         self.progress_select_y = None
 
     def leaveEvent(self, event):
@@ -2196,7 +2254,7 @@ class OverlayVolumeBar(OverlayBar):
 
         self.update()
 
-        if QGuiApplication.mouseButtons() == Qt.LeftButton:
+        if QGuiApplication.mouseButtons() == Qt.MouseButton.LeftButton:
             self._update_position(self.progress_select_y)
             event.accept()
 
@@ -2209,7 +2267,7 @@ class OverlayVolumeBar(OverlayBar):
         event.accept()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._update_position(event.pos().y())
             event.accept()
         else:
@@ -2226,7 +2284,51 @@ class OverlayVolumeBar(OverlayBar):
 
         is_hovered = self.progress_select_y is not None and self.underMouse()
 
-        self.paint_bar(painter, self._filled_parts(is_hovered))
+        self.paint_bar(painter, self._past_full(self._filled_parts(is_hovered)))
+
+        full = self._full_y()
+        if full is not None:
+            painter.fillRect(QRect(0, full, self.width(), 1), self.color_full_mark)
+
+    @property
+    def color_full_mark(self):
+        """The line at 100%, across whatever is under it."""
+
+        return mixed_color(
+            self.fill_color, QColor(Qt.GlobalColor.black), BAR_FULL_MARK_MIX
+        )
+
+    def _full_y(self) -> int | None:
+        """Where 100% is, None with nothing past it."""
+
+        if self._maximum <= 1.0:
+            return None
+
+        return self.height() - round(self.height() / self._maximum)
+
+    def _past_full(self, parts):
+        """The parts above 100% lighter: each cut in two there."""
+
+        full = self._full_y()
+        if full is None:
+            return parts
+
+        width = self.width()
+        above = QRect(0, 0, width, full)
+        below = QRect(0, full, width, self.height() - full)
+
+        # paint_bar leaves out a part cut to nothing
+        return [
+            cut
+            for rect, color in parts
+            for cut in (
+                (
+                    rect.intersected(above),
+                    mixed_color(QColor(color), self.fill_color, BAR_PAST_FULL_FADE),
+                ),
+                (rect.intersected(below), color),
+            )
+        ]
 
     def _filled_parts(self, is_hovered):
         """The volume from the bottom, and under the mouse up to it."""
@@ -2253,17 +2355,27 @@ class OverlayVolumeBar(OverlayBar):
 
     @property
     def position(self):
+        """How far up the bar the volume is, 0 to 1."""
+
         return self._position
 
-    @position.setter
-    def position(self, position):
-        self._position = position
+    def set_volume(self, volume: float, maximum: float):
+        """The volume as it plays, never past its maximum."""
+
+        self._maximum = maximum
+        self._position = volume / maximum
         self.update()
 
     def _update_position(self, y):
         self.progress_select_y = y
-        new_position = 1.0 - (self.progress_select_y / self.height())
-        self.position_changed.emit(new_position)
+        volume = (1.0 - self.progress_select_y / self.height()) * self._maximum
+
+        # held at 100% near its mark
+        full = self._full_y()
+        if full is not None and abs(y - full) <= BAR_FULL_SNAP_PX:
+            volume = 1.0
+
+        self.position_changed.emit(volume)
 
     def _get_y_within_bounds(self, y):
         if y < 0:
@@ -2279,7 +2391,7 @@ class OverlayBorder(OverlayWidget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def showEvent(self, event) -> None:
         self._apply_ring_mask()
@@ -2295,7 +2407,7 @@ class OverlayBorder(OverlayWidget):
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
 
         if getattr(self.parent(), "is_opaque", False):
             # Same idea as OverlayShortLabelFloating: clip the paint, then
@@ -2323,7 +2435,7 @@ class OverlayBorder(OverlayWidget):
 
     def _ring_path(self, width: int | None = None) -> QPainterPath:
         path = QPainterPath()
-        path.setFillRule(Qt.OddEvenFill)
+        path.setFillRule(Qt.FillRule.OddEvenFill)
         path.addRect(QRectF(self.rect()))
         inset = float(self.border_width if width is None else width)
         path.addRect(
@@ -2395,7 +2507,7 @@ class OverlayZoomSelection(OverlayWidget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setMinimumSize(0, 0)
 
         self._selection = QRect()
@@ -2471,7 +2583,7 @@ class OverlayZoomHint(OverlayWidget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setMinimumSize(0, 0)
 
         self._is_wanted = False
@@ -2506,7 +2618,7 @@ class OverlayZoomHint(OverlayWidget):
         line_box.setHeight(metrics.height())
 
         for line in lines:
-            painter.drawText(line_box, Qt.AlignCenter, line)
+            painter.drawText(line_box, Qt.AlignmentFlag.AlignCenter, line)
             line_box.translate(0, metrics.height() + self.line_gap)
 
     def _layout(self) -> tuple[tuple[str, ...], QRect | None]:
@@ -2582,7 +2694,7 @@ class OverlayDiscBadge(OverlayWidget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setMinimumSize(0, 0)
 
         self._colors = (QColor(0, 0, 0), QColor(255, 255, 255))
@@ -2636,17 +2748,17 @@ class OverlayDiscBadge(OverlayWidget):
             return
 
         painter = QPainter(self)
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
 
         if self._is_parent_opaque():
             # Fill the exact X11 mask pixels. drawEllipse() does not match
             # QRegion.Ellipse 1:1, so leftover mask dots showed Window white.
             disc_rect = self._glyph_mask_rect()
-            mask = QRegion(disc_rect, QRegion.Ellipse)
+            mask = QRegion(disc_rect, QRegion.RegionType.Ellipse)
             self._set_mask_if_changed(mask)
             painter.setClipRegion(mask)
             painter.fillRect(disc_rect, self.circle_color)
-            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             self._draw_glyph(painter, QRectF(disc_rect))
             return
 
@@ -2654,34 +2766,14 @@ class OverlayDiscBadge(OverlayWidget):
             self._paint_disc(painter)
             return
 
-        # Painted solid first and let through as one: faded stroke by stroke,
-        # the glyph's strokes would come out darker where they cross, and a
-        # glyph solid on a faded disc reads as a dark disc on the picture.
-        # As large as the disc, the rest of it being empty: it is made anew
-        # at every paint.
+        # as large as the disc, the rest of it being empty
         area = self._glyph_rect().toAlignedRect().adjusted(-1, -1, 1, 1)
-
-        ratio = self.devicePixelRatioF()
-        layer = QImage(
-            round(area.width() * ratio),
-            round(area.height() * ratio),
-            QImage.Format_ARGB32_Premultiplied,
-        )
-        layer.setDevicePixelRatio(ratio)
-        layer.fill(Qt.transparent)
-
-        layer_painter = QPainter(layer)
-        layer_painter.translate(-area.topLeft())
-        self._paint_disc(layer_painter)
-        layer_painter.end()
-
-        painter.setOpacity(self.opacity)
-        painter.drawImage(area.topLeft(), layer)
+        paint_faded(painter, area, self.opacity, self._paint_disc)
 
     def _paint_disc(self, painter: QPainter):
         circle = self._glyph_rect()
-        painter.setPen(Qt.NoPen)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(QBrush(self.circle_color))
         painter.drawEllipse(circle)
         self._draw_glyph(painter, circle)
@@ -2696,7 +2788,7 @@ class OverlayDiscBadge(OverlayWidget):
         return bool(getattr(self.parent(), "is_opaque", False))
 
     def _glyph_rect(self) -> QRectF:
-        side = max(min(self.width(), self.height()) * 0.6, 24.0)
+        side = max(min(self.width(), self.height()) * DISC_SHARE, DISC_LEAST)
         return QRectF(
             (self.width() - side) / 2,
             (self.height() - side) / 2,
@@ -2713,7 +2805,9 @@ class OverlayDiscBadge(OverlayWidget):
                 self.clearMask()
             return
 
-        self._set_mask_if_changed(QRegion(self._glyph_mask_rect(), QRegion.Ellipse))
+        self._set_mask_if_changed(
+            QRegion(self._glyph_mask_rect(), QRegion.RegionType.Ellipse)
+        )
 
     def _set_mask_if_changed(self, mask: QRegion) -> None:
         # X11 Shape setMask briefly unmasks the widget; the opaque parent
@@ -2793,22 +2887,30 @@ class OverlayDropIndicator(OverlayDiscBadge):
     def _draw_dot(self, painter: QPainter, circle: QRectF):
         cx, cy = circle.center().x(), circle.center().y()
         radius = circle.width() / 2 * 0.22
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QPointF(cx, cy), radius, radius)
 
     def _draw_replace(self, painter: QPainter, circle: QRectF):
         cx, cy = circle.center().x(), circle.center().y()
         arm = circle.width() / 2 * 0.38
-        stroke = max(2.0, circle.width() / 2 * 0.145)
-        painter.setPen(QPen(self.glyph_color, stroke, Qt.SolidLine, Qt.RoundCap))
+        stroke = disc_line(circle.width() / 2)
+        painter.setPen(
+            QPen(
+                self.glyph_color, stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
+            )
+        )
         painter.drawLine(QPointF(cx - arm, cy - arm), QPointF(cx + arm, cy + arm))
         painter.drawLine(QPointF(cx + arm, cy - arm), QPointF(cx - arm, cy + arm))
 
     def _draw_add_to_list(self, painter: QPainter, circle: QRectF):
         cx, cy = circle.center().x(), circle.center().y()
         arm = circle.width() / 2 * 0.5
-        stroke = max(2.0, circle.width() / 2 * 0.145)
-        painter.setPen(QPen(self.glyph_color, stroke, Qt.SolidLine, Qt.RoundCap))
+        stroke = disc_line(circle.width() / 2)
+        painter.setPen(
+            QPen(
+                self.glyph_color, stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
+            )
+        )
         painter.drawLine(QPointF(cx - arm, cy), QPointF(cx + arm, cy))
         painter.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
 
@@ -2816,8 +2918,12 @@ class OverlayDropIndicator(OverlayDiscBadge):
         cx, cy = circle.center().x(), circle.center().y()
         radius = circle.width() / 2
         length = radius * 0.52
-        stroke = max(2.0, radius * 0.145)
-        painter.setPen(QPen(self.glyph_color, stroke, Qt.SolidLine, Qt.RoundCap))
+        stroke = disc_line(radius)
+        painter.setPen(
+            QPen(
+                self.glyph_color, stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
+            )
+        )
         for deg in (90.0, 150.0, 210.0):
             rad = math.radians(deg)
             dx = math.cos(rad) * length
@@ -2854,12 +2960,18 @@ class OverlayDropIndicator(OverlayDiscBadge):
         cx, cy = circle.center().x(), circle.center().y()
         radius = circle.width() / 2
         arc_r = radius * 0.44
-        stroke = max(2.0, radius * 0.145)
+        stroke = disc_line(radius)
         color = self.glyph_color
 
-        pen = QPen(color, stroke, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin)
+        pen = QPen(
+            color,
+            stroke,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.FlatCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
         painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
 
         arc_rect = QRectF(cx - arc_r, cy - arc_r, 2 * arc_r, 2 * arc_r)
         span = 118
@@ -2867,7 +2979,7 @@ class OverlayDropIndicator(OverlayDiscBadge):
         painter.drawArc(arc_rect, int(starts[0] * 16), span * 16)
         painter.drawArc(arc_rect, int(starts[1] * 16), span * 16)
 
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(color))
         self._draw_arc_arrow_head(painter, cx, cy, arc_r, starts[0] + span, stroke)
         self._draw_arc_arrow_head(painter, cx, cy, arc_r, starts[1] + span, stroke)
@@ -2899,4 +3011,297 @@ class OverlayDropIndicator(OverlayDiscBadge):
                     QPointF(bx - nx * half, by - ny * half),
                 ]
             )
+        )
+
+
+def draw_picture_changed(painter: QPainter, center: QPointF, radius: float, color):
+    """The mark of a picture changed: a circle, half of it filled."""
+
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    pen = QPen(color)
+    pen.setWidthF(max(1.0, radius / 4))
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(center, radius, radius)
+
+    half = QPainterPath()
+    half.moveTo(center.x(), center.y() - radius)
+    half.arcTo(
+        QRectF(center.x() - radius, center.y() - radius, radius * 2, radius * 2),
+        90,
+        -180,
+    )
+    half.closeSubpath()
+    painter.fillPath(half, color)
+
+    painter.restore()
+
+
+# the mark of a picture changed, beside a cell's number
+TAG_ICON_SIZE = 12
+
+
+def _tag_width(metrics: QFontMetrics, label: str, is_changed: bool, height: int) -> int:
+    """A cell's number and mark, in the corner or under the title: as wide
+    as they need, and no narrower than tall."""
+
+    width = metrics.horizontalAdvance(label)
+    if is_changed:
+        width += TAG_ICON_SIZE + (4 if label else 0)
+    return max(height, width + 10)
+
+
+def _paint_tag(
+    painter: QPainter, rect: QRectF, label: str, is_changed: bool, color: QColor
+):
+    """The number in the middle, the mark of a picture changed at the end."""
+
+    inside = rect.adjusted(5, 0, -5, 0)
+
+    if is_changed:
+        draw_picture_changed(
+            painter,
+            QPointF(inside.right() - TAG_ICON_SIZE / 2, inside.center().y()),
+            TAG_ICON_SIZE / 2 - 1,
+            color,
+        )
+        inside.setRight(inside.right() - TAG_ICON_SIZE - 4)
+
+    if label:
+        painter.setPen(color)
+        painter.drawText(inside, Qt.AlignmentFlag.AlignCenter, label)
+
+
+class OverlayCellMarks(OverlayWidget):
+    """What the cell is marked with, over all of it, while the Video
+    Parameters window is open: its number, as on the window's map, with the
+    mark of its picture changed beside it; and a ring when the window is
+    for its video, its corners alone while its box is pointed at.
+
+    The number and the mark are in one box in the top left corner only with
+    the controls out of sight: with them, the same box is the tag under the
+    title (OverlayCellTag), which shows the mark with the window closed too.
+    Only what is drawn is in its shape, for the opaque overlay to be cut to.
+    """
+
+    casts_shadow = False
+
+    ring_inset = 7
+    ring_width = 2
+    # inside the ring, clear of it
+    badge_margin = 14
+    # the corners of a cell pointed at: a little bolder than the ring
+    corner_width = 3
+    corner_arm_least = 10
+    corner_arm_most = 32
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+        self.number: int | None = None
+        self.is_picked = False
+        self.is_pointed = False
+        self.is_changed = False
+        self.is_badges_shown = True
+
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def set_marks(
+        self, number: int | None, is_picked: bool, is_pointed: bool, is_changed: bool
+    ):
+        self.number = number
+        self.is_picked = is_picked
+        self.is_pointed = is_pointed
+        self.is_changed = is_changed
+        self._marks_changed()
+
+    def set_badges_shown(self, is_shown: bool):
+        if is_shown != self.is_badges_shown:
+            self.is_badges_shown = is_shown
+            self._marks_changed()
+
+    def has_marks(self) -> bool:
+        return not self._shape().isEmpty()
+
+    def _marks_changed(self):
+        shape = self._shape()
+        self.setMask(QRegion(0, 0, 1, 1) if shape.isEmpty() else shape)
+        self.update()
+
+    def resizeEvent(self, event):
+        self._marks_changed()
+
+    def opaque_shape(self) -> QRegion:
+        return self._shape()
+
+    def _ring_rect(self) -> QRect:
+        inset = self.ring_inset
+        return self.rect().adjusted(inset, inset, -inset, -inset)
+
+    def _label(self) -> str:
+        return "" if self.number is None else str(self.number)
+
+    def _badge_rect(self) -> QRect | None:
+        """The number and the mark, in one box, as on the tag."""
+
+        # the window open: every cell is numbered then
+        label = self._label()
+        if not self.is_badges_shown or not label:
+            return None
+
+        height = self.box_height()
+        width = _tag_width(self.fontMetrics(), label, self.is_changed, height)
+
+        return QRect(self.badge_margin, self.badge_margin, width, height)
+
+    def _shape(self) -> QRegion:
+        shape = QRegion()
+
+        if self.is_picked:
+            width = self.ring_width + OPAQUE_RING_EDGE
+            shape += _band(_inset(self._ring_rect(), -1), width + 1)
+        elif self.is_pointed:
+            shape += self._corners_shape()
+
+        badge = self._badge_rect()
+        if badge is not None:
+            shape += QRegion(badge)
+
+        return shape
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, not self._is_solid)
+
+        if self.is_picked:
+            self._paint_ring(painter)
+        elif self.is_pointed:
+            self._paint_corners(painter)
+
+        badge = self._badge_rect()
+        if badge is not None:
+            self._paint_badge(painter, badge)
+
+    def _paint_badge(self, painter: QPainter, badge: QRect):
+        radius = 0 if self._is_solid else BOX_RADIUS
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.fillPath(_rounded_rect_path(QRectF(badge), radius), self.fill_color)
+        _paint_tag(
+            painter, QRectF(badge), self._label(), self.is_changed, self.text_color
+        )
+
+    def _paint_ring(self, painter: QPainter):
+        ring = QRectF(self._ring_rect()).adjusted(
+            self.ring_width / 2,
+            self.ring_width / 2,
+            -self.ring_width / 2,
+            -self.ring_width / 2,
+        )
+
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for pen in self._ring_pens(self.ring_width):
+            painter.setPen(pen)
+            painter.drawRect(ring)
+
+    def _ring_pens(self, width: float) -> tuple[QPen, QPen]:
+        """The line, and the edge under it that keeps it seen on any
+        picture."""
+
+        edge = QPen(self.color_contrast_mid)
+        edge.setWidthF(width + 2 * OPAQUE_RING_EDGE)
+        line = QPen(self.color)
+        line.setWidthF(width)
+
+        for pen in (edge, line):
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+
+        return edge, line
+
+    def _corner_arm(self) -> int:
+        ring = self._ring_rect()
+        arm = min(ring.width(), ring.height()) // 5
+        return min(max(arm, self.corner_arm_least), self.corner_arm_most)
+
+    def _corners_shape(self) -> QRegion:
+        outer = _inset(self._ring_rect(), -1)
+        thickness = self.corner_width + OPAQUE_RING_EDGE + 1
+        reach = self._corner_arm() + OPAQUE_RING_EDGE + 1
+
+        squares = QRegion()
+        for x in (outer.left(), outer.right() + 1 - reach):
+            for y in (outer.top(), outer.bottom() + 1 - reach):
+                squares += QRegion(x, y, reach, reach)
+
+        return _band(outer, thickness) & squares
+
+    def _paint_corners(self, painter: QPainter):
+        """The ring's corners alone, as a viewfinder's."""
+
+        half = self.corner_width / 2
+        ring = QRectF(self._ring_rect()).adjusted(half, half, -half, -half)
+        arm = self._corner_arm() - half
+
+        path = QPainterPath()
+        for corner, across, down in (
+            (ring.topLeft(), 1, 1),
+            (ring.topRight(), -1, 1),
+            (ring.bottomLeft(), 1, -1),
+            (ring.bottomRight(), -1, -1),
+        ):
+            path.moveTo(corner.x(), corner.y() + down * arm)
+            path.lineTo(corner)
+            path.lineTo(corner.x() + across * arm, corner.y())
+
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for pen in self._ring_pens(self.corner_width):
+            painter.setPen(pen)
+            painter.drawPath(path)
+
+
+class OverlayCellTag(OverlayShortLabel):
+    """Under the title, with the controls shown: the cell's number while
+    the Video Parameters window is open, and the mark of a picture changed
+    (see OverlayCellMarks)."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+        self.number: int | None = None
+        self.is_changed = False
+
+    def set_marks(self, number: int | None, is_changed: bool):
+        self.number = number
+        self.is_changed = is_changed
+        self.text = self._label()
+        self.update_visuals()
+
+    def has_marks(self) -> bool:
+        return self.number is not None or self.is_changed
+
+    def _label(self) -> str:
+        return "" if self.number is None else str(self.number)
+
+    def update_visuals(self):
+        self.setMinimumWidth(
+            _tag_width(
+                self.fontMetrics(), self._label(), self.is_changed, self.box_height()
+            )
+        )
+        self._is_visuals_updated = True
+
+    def paintEvent(self, event):
+        if not self._is_visuals_updated:
+            self.update_visuals()
+
+        painter = QPainter(self)
+        self.paint_box(painter)
+        _paint_tag(
+            painter,
+            QRectF(self.rect()),
+            self._label(),
+            self.is_changed,
+            self.text_color,
         )

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtWidgets import QWidget
 
 from gridplayer.models.bookmark import Bookmark
 from gridplayer.models.file_bookmarks import RememberedBookmarks, RememberedFile

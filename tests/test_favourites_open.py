@@ -115,7 +115,7 @@ class TestOpenAndClose:
         dialog.open_close_button.click()
 
         assert opened == [(["a"], [])]
-        assert dialog.result() == ManageFavouritesDialog.Accepted
+        assert dialog.result() == ManageFavouritesDialog.DialogCode.Accepted
 
     def test_changes_kept_as_on_ok(self, monkeypatch):
         def picked_and_renamed(self):

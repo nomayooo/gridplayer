@@ -1,6 +1,6 @@
 import sys
 
-from PyQt5.QtCore import QTimer
+from PyQt6.QtCore import QTimer
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.main.init_app import init_app
@@ -8,36 +8,33 @@ from gridplayer.main.init_icons import init_icon
 from gridplayer.params import env
 from gridplayer.settings import Settings
 from gridplayer.utils.flaresolverr import register_instance
-from gridplayer.utils.libvlc import init_vlc
 from gridplayer.utils.qt import translate
+from gridplayer.utils.video_driver import prepare_video_libs
 from gridplayer.widgets.tooltip import install_tooltips
 
 
 def run_app():
     app = init_app()
 
-    try:
-        vlc_version, vlc_python_version = init_vlc()
-    except FileNotFoundError:
+    if not prepare_video_libs(Settings().get("player/video_driver")):
         QCustomMessageBox.critical(
             None,
             "GridPlayer",
-            translate("Error", "VLC is not installed"),
+            translate("Error", "VLC or MPV is needed"),
             info=translate(
                 "Error",
-                'GridPlayer plays videos with VLC. Get it from the <a href="'
-                'https://www.videolan.org/vlc/">VLC website</a>.',
+                'GridPlayer plays videos with <a href="https://www.videolan.org/vlc/">'
+                'VLC</a> or <a href="https://mpv.io/installation/">MPV</a>. '
+                "Install one and start it again.",
             ),
         )
         return 1
 
-    env.VLC_VERSION = vlc_version
-    env.VLC_PYTHON_VERSION = vlc_python_version
-
-    # Need to postpone import parts that depend on vlc
-    # because python-vlc loads VLC DLL on import
-    # and we need to set environment vars before that
     from gridplayer.player import Player
+    from gridplayer.utils.browser_cookies import read_again_on_start
+
+    # before the first video is opened, which waits for them a moment
+    read_again_on_start()
 
     player = Player()
 
@@ -54,6 +51,13 @@ def run_app():
 
     if env.MOVED_CELLS_FILE is not None:
         player.open_moved_cells(env.MOVED_CELLS_FILE)
+
+    if env.MPV_GL_OUTPUT:
+        # Drawn with GL from the start. A window shown without, Qt makes anew
+        # as GL comes with its first video's frame: off the screen a moment.
+        from gridplayer.widgets.video_surface_gl import GLGridSurface
+
+        GLGridSurface.of(player)
 
     if Settings().get("player/start_fullscreen"):
         player.showFullScreen()
@@ -72,4 +76,4 @@ def run_app():
     if not sys.argv[1:] and env.MOVED_CELLS_FILE is None and not env.IS_NEW_WINDOW:
         QTimer.singleShot(0, player.restore_last_playlist)
 
-    return app.exec_()
+    return app.exec()

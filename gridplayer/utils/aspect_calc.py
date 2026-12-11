@@ -5,6 +5,7 @@ from typing import NamedTuple
 
 from gridplayer.params.static import (
     MAX_SCALE,
+    NO_FILL_LIMIT,
     ROTATION_TRANSFORMS,
     SHIFT_STEP,
     VideoAnchor,
@@ -136,6 +137,66 @@ def calc_view_placement(
             target_h / fit.per_y,
         ),
         target=(target_x, target_y, target_w, target_h),
+    )
+
+
+def calc_render_size(
+    picture_size: tuple[int, int],
+    placement: ViewPlacement,
+    device_ratio: float = 1.0,
+    pixel_aspect: float = 1.0,
+    transform: VideoTransform | None = VideoTransform.NONE,
+    sharp_in: tuple[int, int] | None = None,
+) -> tuple[int, int]:
+    """How big to have the whole picture drawn, for what is on show of it.
+
+    As many pixels as the screen shows of it, so what the picture is scaled
+    with and subtitles are at display size, and more when zoomed in, up to
+    what the picture has: going past that would only be a slower way to
+    blur it. The picture is `picture_size` in the placement's source pixels,
+    each `pixel_aspect` wide for its height, before the transform.
+
+    With something drawn over it to keep sharp, up to as much as fits in this
+    box, if that's more.
+    """
+    picture_w, picture_h = picture_size
+    full_x, full_y = calc_full_pixel_shape(picture_size, transform, pixel_aspect)
+    _, _, source_w, source_h = placement.source
+    _, _, target_w, target_h = placement.target
+
+    # device pixels on screen per pixel of the picture
+    scale_x = target_w * device_ratio / source_w
+    scale_y = target_h * device_ratio / source_h
+
+    has_room = 1.0
+
+    if sharp_in is not None:
+        has_room = max(
+            min(sharp_in[0] / (picture_w * full_x), sharp_in[1] / (picture_h * full_y)),
+            1.0,
+        )
+
+    width = picture_w * min(scale_x, full_x * has_room)
+    height = picture_h * min(scale_y, full_y * has_room)
+
+    return max(round(width), 2), max(round(height), 2)
+
+
+def calc_full_size(
+    picture_size: tuple[int, int],
+    transform: VideoTransform | None = VideoTransform.NONE,
+    pixel_aspect: float = 1.0,
+) -> tuple[int, int]:
+    """The size at which the picture, in its shape, has all that it holds."""
+
+    if not all(picture_size):
+        return 0, 0
+
+    full_x, full_y = calc_full_pixel_shape(picture_size, transform, pixel_aspect)
+
+    return (
+        max(round(picture_size[0] * full_x), 1),
+        max(round(picture_size[1] * full_y), 1),
     )
 
 
@@ -715,6 +776,7 @@ def calc_followed_view(
         and pixel_aspect == shared.pixel_aspect
         and view.crop == shared.view.crop
         and view.cell_view_mode == shared.view.cell_view_mode
+        and view.fill_limit == shared.view.fill_limit
     )
 
     if is_same:
@@ -868,6 +930,43 @@ def calc_frame_pixel_shape(
     return frame_h / frame_w, frame_w * pixel_aspect / frame_h
 
 
+def calc_full_pixel_shape(
+    frame_size: tuple[int, int],
+    transform: VideoTransform | None,
+    pixel_aspect: float = 1.0,
+) -> tuple[float, float]:
+    """How wide and how tall to make a frame pixel for the picture to have its
+    shape and lose nothing, in whole frame pixels of square ones.
+
+    Pixels not square widen the picture or make it taller, as VLC does, rather
+    than shrink it the other way.
+    """
+    unit_x, unit_y = calc_frame_pixel_shape(frame_size, transform, pixel_aspect)
+    square_x, square_y = calc_frame_pixel_shape(frame_size, transform)
+    grown = max(square_x / unit_x, square_y / unit_y, 1)
+
+    return unit_x * grown, unit_y * grown
+
+
+def calc_picture_shape(
+    frame_size: tuple[int, int],
+    crop: VideoCrop,
+    transform: VideoTransform | None,
+    pixel_aspect: float = 1.0,
+) -> float | None:
+    """How wide the picture is for its height on screen: what the crop
+    keeps of the frame, turned and in pixels as wide as pixel_aspect says.
+    None where there is no frame to work it out from."""
+
+    if min(*frame_size, pixel_aspect) <= 0:
+        return None
+
+    _x, _y, region_w, region_h = calc_crop_region(frame_size, crop)
+    unit_x, unit_y = calc_frame_pixel_shape(frame_size, transform, pixel_aspect)
+
+    return region_w * unit_x / (region_h * unit_y)
+
+
 def parse_aspect_ratio(text: str) -> float | None:
     """How wide for its height a ratio as VLC writes one says: "16:9",
     "2.35:1". None for anything else, an empty one among them."""
@@ -1009,7 +1108,10 @@ class _Fit:
         fit_y = pane_h / (region_h * unit_y)
 
         if view.cell_view_mode == VideoCellViewMode.FILL:
-            fit_x = fit_y = max(fit_x, fit_y)
+            if _is_fill_too_much(fit_x, fit_y, view.fill_limit):
+                fit_x = fit_y = min(fit_x, fit_y)
+            else:
+                fit_x = fit_y = max(fit_x, fit_y)
         elif view.cell_view_mode == VideoCellViewMode.FIT:
             fit_x = fit_y = min(fit_x, fit_y)
 
@@ -1021,6 +1123,24 @@ class _Fit:
             per_x=fit_x * unit_x * view.scale,
             per_y=fit_y * unit_y * view.scale,
         )
+
+
+def _is_fill_too_much(fit_x: float, fit_y: float, fill_limit: int) -> bool:
+    """Whether filling the pane would cut more of the picture than the limit
+    allows, a percentage of it (see ViewParams.fill_limit).
+
+    Filled, the picture loses on one axis what its fit on that axis falls
+    short of the other's. The zoom goes on top, whatever the limit made of
+    the picture: it never decides it, and a zoom never jumps the picture
+    from whole to filled.
+    """
+
+    if fill_limit >= NO_FILL_LIMIT:
+        return False
+
+    cut = 1 - min(fit_x, fit_y) / max(fit_x, fit_y)
+
+    return cut * 100 > fill_limit + 1e-9
 
 
 def _picture_position(

@@ -10,7 +10,7 @@ a dub served as a ladder of its own is here, as it takes a reload.
 import dataclasses
 import time
 
-from PyQt5.QtCore import QTimer
+from PyQt6.QtCore import QTimer
 
 from gridplayer.dialogs.input_dialog import QCustomSpinboxInput
 from gridplayer.models.audio_selection import (
@@ -26,9 +26,10 @@ from gridplayer.models.stream import (
     Streams,
     short_quality_name,
 )
+from gridplayer.params.static import MAX_RELOAD_MIN
 from gridplayer.utils.qt import translate
 from gridplayer.utils.video_errors import ProxyFailure
-from gridplayer.vlc_player.static import MediaInput
+from gridplayer.vlc_player.static import MediaInput, StreamAudio
 from gridplayer.widgets.video_block_guards import (
     VideoBlockPart,
     only_initialized,
@@ -40,15 +41,21 @@ from gridplayer.widgets.video_block_guards import (
 # as good as one that never follows it at all
 MAX_QUALITY_ADAPT_DELAY_S = 3600
 
+# what a live manifest's picture is picked for in a pane not shown yet
+HIDDEN_PANE_HEIGHT_PX = 720
+
 
 class StreamControl(VideoBlockPart):
     def __init__(self, block):
         super().__init__(block)
 
-        # the proxy's URL of the stream, for what it was told fetching it,
+        # the proxy's URLs of the stream, for what it was told fetching them,
         # and from when
-        self._proxied_url: str | None = None
+        self._proxied_urls: tuple[str, ...] = ()
         self._loaded_at = 0.0
+
+        # the proxy's URL of the sound, where the driver opens it apart
+        self._sound_url: str | None = None
 
         # what was loaded, as opposed to what was asked for
         self._quality_playing = None
@@ -72,19 +79,33 @@ class StreamControl(VideoBlockPart):
         self._adapt_timer.stop()
 
     def proxy_failure(self) -> ProxyFailure | None:
-        if self._proxied_url is None:
+        failures = [
+            failure
+            for failure in map(
+                self._block._ctx.commands.stream_failure, self._proxied_urls
+            )
+            # what it was told fetching it this time, not before
+            if isinstance(failure, ProxyFailure) and failure.at >= self._loaded_at
+        ]
+
+        return max(failures, key=lambda failure: failure.at, default=None)
+
+    def sound_failure(self) -> ProxyFailure | None:
+        """What the proxy was told fetching the sound opened apart, since it
+        loaded, once asking again with the link renewed was no better either.
+
+        The player says nothing of it: MPV plays the picture on, silent.
+        """
+
+        if self._sound_url is None:
             return None
 
-        failure = self._block._ctx.commands.stream_failure(self._proxied_url)
+        failure = self._block._ctx.commands.stream_failure(self._sound_url)
 
-        if not isinstance(failure, ProxyFailure):
-            return None
+        if isinstance(failure, ProxyFailure) and failure.at >= self._loaded_at:
+            return failure
 
-        # what it was told fetching it this time, not before
-        if failure.at < self._loaded_at:
-            return None
-
-        return failure
+        return None
 
     def quality_detail(self) -> str:
         """The stream picked, of a link with several.
@@ -125,6 +146,7 @@ class StreamControl(VideoBlockPart):
     def get_adapt_delay(self):
         return "{} {}".format(
             self._block.video_params.quality_adapt_delay_sec,
+            #: word it so it fits any number: the app has no plural forms
             translate("Quality Adapt Delay", "second(s)"),
         )
 
@@ -139,7 +161,7 @@ class StreamControl(VideoBlockPart):
             special_text=translate("Auto Reload Timer", "Disabled"),
             initial_value=self._block.video_params.auto_reload_timer_min,
             _min=0,
-            _max=1000,
+            _max=MAX_RELOAD_MIN,
         )
 
         self.set_reload_timer(time_min)
@@ -167,6 +189,7 @@ class StreamControl(VideoBlockPart):
 
         return "{} {}".format(
             self._block.video_params.auto_reload_timer_min,
+            #: word it so it fits any number: the app has no plural forms
             translate("Auto Reload Timer", "minute(s)"),
         )
 
@@ -341,39 +364,101 @@ class StreamControl(VideoBlockPart):
         # switching quality resets the block, which leaves it without a driver
         self._block._ensure_video_driver()
 
+        stream = self._block.driver_class.stream_to_play(
+            stream,
+            max_height=self._live_height_cap(is_auto),
+            languages=self._languages_asked(),
+        )
+
+        stream_audio = None
+
         if stream.protocol == "direct":
             url = stream.url
-            self._proxied_url = None
+            self._proxied_urls = ()
+            self._sound_url = None
         else:
             stream = self._with_audio_language(stream)
-            url = self._block._ctx.commands.add_stream(
-                self._with_origin(stream, quality)
-            )
-            self._proxied_url = url if isinstance(url, str) else None
+            url, stream_audio = self._add_to_proxy(self._with_origin(stream, quality))
 
         self._loaded_at = time.monotonic()
 
-        self.is_adaptive = stream.is_adaptive
+        self.is_adaptive = (
+            stream.is_adaptive and self._block.driver_class.has_adaptive_demuxer
+        )
 
         self._block.status.show_opening()
 
-        self._block.load_video.emit(
+        # a new player: the site's subtitle picked goes in with the video
+        self._block.subtitles.take_files_for_load()
+
+        self._block.send_load(
             MediaInput(
                 uri=url,
                 is_live=self._block.is_live,
                 is_audio_only=stream.is_audio_only,
                 video_codec=stream.video_codec,
-                is_adaptive=stream.is_adaptive,
+                is_adaptive=self.is_adaptive,
                 size=self._block.size_tuple,
                 video=self._block.video_params,
                 # the proxy fetches the rest with them already
                 http_headers=(
                     self._block._item_headers if stream.protocol == "direct" else {}
                 ),
+                stream_audio=stream_audio,
+                selected_subtitle_slaves=self._block.subtitles.selected_slave_uris,
+                has_fragmented_file=stream.has_fragmented_file,
+                is_proxied=stream.protocol != "direct",
                 list_aspect_ratio=self._block.list_aspect_ratio,
                 list_crop_ratio=self._block.list_crop_ratio,
+                fill_limit=self._block.view.fill_limit,
             )
         )
+
+    def _live_height_cap(self, is_auto: bool) -> int:
+        """How tall a picture to pick of a live manifest, which offers one rung
+        for all its sizes: on Auto, the pane's, taken once as it loads; a pane not
+        shown yet, which is 0 tall, a middling size rather than the tallest."""
+
+        if not is_auto:
+            return 0
+
+        return self._pane_height_px or HIDDEN_PANE_HEIGHT_PX
+
+    def _languages_asked(self) -> str:
+        """The languages to pick the sound of a live manifest by, as typed in the
+        settings: the one chosen for this video, none for its own sound."""
+
+        selection = self._block.video_params.audio_selection
+
+        if isinstance(selection, AudioLanguage):
+            return selection.tag
+
+        if isinstance(selection, AudioDefault):
+            return ""
+
+        return self._block.video_params.audio_languages
+
+    def _add_to_proxy(self, stream) -> tuple[str, StreamAudio | None]:
+        """The link to play, and the sound's where the driver opens it apart."""
+
+        add_stream = self._block._ctx.commands.add_stream
+        video, sound = self._block.driver_class.streams_to_open(stream)
+
+        url = add_stream(video)
+
+        if sound is None:
+            self._proxied_urls = (url,) if isinstance(url, str) else ()
+            self._sound_url = None
+
+            return url, None
+
+        name, audio = sound
+        audio_url = add_stream(audio)
+
+        self._proxied_urls = (url, audio_url)
+        self._sound_url = audio_url
+
+        return url, StreamAudio(uri=audio_url, title=name, language=audio.language)
 
     @property
     def _adapt_delay_ms(self) -> int:

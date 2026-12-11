@@ -7,7 +7,7 @@ they always have, and Cancel puts them back.
 
 from collections.abc import Callable
 
-from PyQt5.QtWidgets import QMessageBox, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.dialogs.paged_dialog import PagedDialog
@@ -282,28 +282,34 @@ class PlaylistSettingsDialog(PagedDialog):
         names = ", ".join(FIELDS[key].label for key in changes)
 
         box = QCustomMessageBox(
-            QMessageBox.Question,
+            QMessageBox.Icon.Question,
             translate("SettingsDialog", "New Videos"),
+            #: asked on OK when settings on the New Videos page were changed
             translate("SettingsDialog", "Change the videos already here too?"),
             parent=self,
         )
         box.setInformativeText(
+            #: SETTINGS is the names of the settings changed
             translate(
                 "SettingsDialog",
                 "Changed: {SETTINGS}. New videos get this either way.",
             ).format(SETTINGS=names)
         )
         all_button = box.addButton(
-            translate("SettingsDialog", "All videos"), QMessageBox.AcceptRole
+            #: button: change the videos already open too
+            translate("SettingsDialog", "All videos"),
+            QMessageBox.ButtonRole.AcceptRole,
         )
         new_button = box.addButton(
-            translate("SettingsDialog", "Only new"), QMessageBox.RejectRole
+            #: button: change only the videos added from now on
+            translate("SettingsDialog", "Only new"),
+            QMessageBox.ButtonRole.RejectRole,
         )
         # Cancel, and Escape, back to the window
-        box.addButton(QMessageBox.Cancel)
+        box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(all_button)
 
-        box.exec_()
+        box.exec()
 
         clicked = box.clickedButton()
         box.deleteLater()

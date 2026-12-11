@@ -7,18 +7,20 @@ MPRIS player, the window in focus included: without it the keys never
 reach the player at all.
 """
 
+import configparser
 import logging
 import os
+import secrets
 
-from PyQt5.QtCore import (
-    Q_CLASSINFO,
+from PyQt6.QtCore import (
     QMetaType,
     QObject,
+    pyqtClassInfo,
     pyqtProperty,
     pyqtSignal,
     pyqtSlot,
 )
-from PyQt5.QtDBus import (
+from PyQt6.QtDBus import (
     QDBusAbstractAdaptor,
     QDBusArgument,
     QDBusConnection,
@@ -26,6 +28,7 @@ from PyQt5.QtDBus import (
     QDBusObjectPath,
 )
 
+from gridplayer.params import env
 from gridplayer.utils.media_session import (
     KEY_NEXT,
     KEY_PAUSE,
@@ -42,8 +45,30 @@ OBJECT_PATH = "/org/mpris/MediaPlayer2"
 ROOT_INTERFACE = "org.mpris.MediaPlayer2"
 PLAYER_INTERFACE = "org.mpris.MediaPlayer2.Player"
 
-# one name for each player running, as the spec has it
-SERVICE_NAME = f"org.mpris.MediaPlayer2.{__app_name__.lower()}.instance{os.getpid()}"
+# what Flatpak says of the sandbox, from inside it
+FLATPAK_INFO = "/.flatpak-info"
+
+
+def _service_name() -> str:
+    # one name for each player running, as the spec has it
+    if not env.IS_FLATPAK:
+        return f"org.mpris.MediaPlayer2.{__app_name__.lower()}.instance{os.getpid()}"
+
+    # A Flatpak may own org.mpris.MediaPlayer2.<its app id>.* and no other
+    # such name. Its process number is the same in every sandbox: the
+    # sandbox's own number tells the copies apart, or, should it be missing
+    # or unreadable (ValueError: not UTF-8), a random one
+    instance = configparser.ConfigParser(interpolation=None)
+    try:
+        instance.read(FLATPAK_INFO, encoding="utf-8")
+        instance_id = instance.get("Instance", "instance-id")
+    except (OSError, ValueError, configparser.Error):
+        instance_id = secrets.token_hex(4)
+
+    return f"org.mpris.MediaPlayer2.{os.environ['FLATPAK_ID']}.instance{instance_id}"
+
+
+SERVICE_NAME = _service_name()
 
 # the one track there is: what the grid plays as a whole
 TRACK_ID = "/com/vzhd1701/gridplayer/grid"
@@ -72,10 +97,9 @@ _ROOT_INTROSPECTION = f"""
 """
 
 
+@pyqtClassInfo("D-Bus Interface", ROOT_INTERFACE)
+@pyqtClassInfo("D-Bus Introspection", _ROOT_INTROSPECTION)
 class _RootAdaptor(QDBusAbstractAdaptor):
-    Q_CLASSINFO("D-Bus Interface", ROOT_INTERFACE)
-    Q_CLASSINFO("D-Bus Introspection", _ROOT_INTROSPECTION)
-
     def __init__(self, session):
         super().__init__(session)
 
@@ -154,10 +178,9 @@ _PLAYER_INTROSPECTION = f"""
 """
 
 
+@pyqtClassInfo("D-Bus Interface", PLAYER_INTERFACE)
+@pyqtClassInfo("D-Bus Introspection", _PLAYER_INTROSPECTION)
 class _PlayerAdaptor(QDBusAbstractAdaptor):
-    Q_CLASSINFO("D-Bus Interface", PLAYER_INTERFACE)
-    Q_CLASSINFO("D-Bus Introspection", _PLAYER_INTROSPECTION)
-
     def __init__(self, session):
         super().__init__(session)
 
@@ -336,7 +359,7 @@ class MprisSession(QObject):
                 PLAYER_INTERFACE,
                 changed,
                 # a plain list goes over as av, the spec's is as
-                QDBusArgument([], QMetaType.QStringList),
+                QDBusArgument([], QMetaType.Type.QStringList.value),
             ]
         )
         self._bus.send(message)

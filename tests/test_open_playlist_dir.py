@@ -12,7 +12,7 @@ from tests.conftest import StoredSettings
 class _FakeFileDialog:
     """The dialog: the folder it was opened in, and what is picked."""
 
-    ExistingFile = object()
+    FileMode = SimpleNamespace(ExistingFile=object())
     opened_in = []
     picked = []
 

@@ -7,13 +7,12 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.audio_selection import AudioExternal
 from gridplayer.models.playlist import Playlist
 from gridplayer.models.video import Video
-from gridplayer.params.menu import SECTIONS
 from gridplayer.params.static import VideoEndAction, VideoInitialState
 from gridplayer.player.managers.bookmarks import BookmarksRegistry
 from gridplayer.player.managers.lists import MediaListsRegistry
@@ -22,6 +21,7 @@ from gridplayer.settings import Settings
 from gridplayer.utils.folder_index import FolderIndex, folder_index
 from gridplayer.widgets.video_block import VideoBlock
 from gridplayer.widgets.video_frame_dummy import VideoFrameDummy
+from tests.conftest import menu_item_names
 
 
 class _Frame(VideoFrameDummy):
@@ -38,7 +38,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -544,14 +546,7 @@ class TestPlaylist:
 
 
 def test_the_menu_offers_it():
-    def items(menu):
-        for item in menu:
-            if isinstance(item, tuple):
-                yield from items(item)
-            else:
-                yield item
-
-    offered = {name for section in SECTIONS.values() for name in items(section)}
+    offered = menu_item_names()
 
     assert "Include Subfolders" in offered
     assert "Play Random File" in offered

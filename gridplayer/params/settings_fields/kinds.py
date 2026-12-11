@@ -11,6 +11,18 @@ class When:
     key: str
     values: tuple = (True,)
 
+    @property
+    def rules(self) -> tuple["When", ...]:
+        return (self,)
+
+
+@dataclass(frozen=True)
+class AnyOf:
+    """Met while any of these is: for a field that each of two others lets be
+    there by itself."""
+
+    rules: tuple[When, ...]
+
 
 @dataclass(frozen=True, kw_only=True)
 class SettingField:
@@ -18,12 +30,12 @@ class SettingField:
 
     settings_key: str
     label: str = ""
-    enabled_when: When | None = None
+    enabled_when: When | AnyOf | None = None
     # hidden, it is off as well
-    shown_when: When | None = None
+    shown_when: When | AnyOf | None = None
     # while met, it shows forced_value, greyed out; its own value is kept
     # meanwhile, saved and reset as its own, and shown again once not met
-    forced_when: When | None = None
+    forced_when: When | AnyOf | None = None
     forced_value: object = True
     # or what works it out, called when the form is built; None for none
     tooltip: str | Callable[[], str | None] | None = None
@@ -53,6 +65,29 @@ class ComboField(SettingField):
     choices: Callable[[], dict]
     # shown side by side as a row of buttons, for two to four short choices
     buttons: bool = False
+    # value -> why it can't be picked here: listed, greyed out with the reason
+    unavailable_choices: Callable[[], dict] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class VideoDriverField(ComboField):
+    """One stored value shown as two choices: the decoder, in the combo, and on
+    a second line of the row, whether it's multi-process or a single process."""
+
+    processes_label: str
+    # is single process -> text
+    processes: Callable[[], dict]
+    processes_tooltip: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class FlagsField(SettingField):
+    """Some of the choices, each on or off."""
+
+    # value -> text, called when the form is built so the texts are translated
+    choices: Callable[[], dict]
+    # what those on are kept as, made from a frozenset of them
+    value_type: Callable[[frozenset], object]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,6 +114,9 @@ class _NumberField(SettingField):
     # shown in place of the lowest value, for when that one means something else
     special_text: str | None = None
     suffix: str | None = None
+    # the number shown for 1 stored: 100 for a fraction shown in percent;
+    # minimum and maximum are as shown
+    scale: int = 1
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -177,8 +215,19 @@ class Slot:
     """Whatever the dialog puts here: a button, a list, anything that isn't
     a setting. The dialog is handed the name and gives the widget."""
 
-    def __init__(self, name: str, fills: bool = False, label: str | None = None):
+    def __init__(
+        self,
+        name: str,
+        fills: bool = False,
+        label: str | None = None,
+        under_card: bool = False,
+        before_field: bool = False,
+    ):
         self.name = name
+        # between the label of the field after it in the row and the field
+        self.before_field = before_field
+        # out of the card it would go in, under it, which goes on after it
+        self.under_card = under_card
         # takes what the page has left, as a list or a table does
         self.fills = fills
         # where the labels go, as a field's: what the dialog gives goes on

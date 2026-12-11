@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from PyQt5.QtWidgets import QWidget
+from PyQt6.QtWidgets import QWidget
 
 from gridplayer.dialogs.favourites import ManageFavouritesDialog
 from gridplayer.models.favourites import (
@@ -38,7 +38,9 @@ HERE = Path(__file__).resolve()
 @pytest.fixture
 def playlists(monkeypatch):
     window = QWidget()
-    manager = PlaylistManager(context=SimpleNamespace(), parent=window)
+    manager = PlaylistManager(
+        context=SimpleNamespace(video_blocks=[], is_single_mode=False), parent=window
+    )
     manager.changed = False
     monkeypatch.setattr(manager, "_playlist_state", lambda: ((), ()))
     monkeypatch.setattr(manager, "_is_playlist_changed", lambda: manager.changed)

@@ -18,6 +18,7 @@ from gridplayer.utils.error_txts import (
     http_code_txt,
     http_error_txts,
     read_error_txts,
+    where_file_txt,
     where_link_txt,
     where_player_txt,
     where_server_txt,
@@ -29,7 +30,9 @@ from gridplayer.utils.list_errors import (
     host_of,
     read_error_of,
 )
+from gridplayer.utils.media_libs import MediaLib
 from gridplayer.utils.qt import translate
+from gridplayer.utils.strm import NoLinkError, UnplayableLinkError
 
 # an HTTP status in what VLC said, fetching a link itself: "HTTP 404",
 # "HTTP/1.1 403 Forbidden", "status 410"
@@ -216,6 +219,32 @@ def file_error(kind: ReadErrorKind, path) -> ShownError:
     return shown_read_error(read, str(path))
 
 
+def strm_error(error: Exception, path) -> ShownError:
+    """Why the link in a .strm file could not be read: the file gone or
+    not to be opened, nothing in it, or a link that is no video."""
+
+    if isinstance(error, NoLinkError):
+        title = translate("Video Error", "Nothing to play")
+        about = translate("Video Error", "The .strm file has no link in it.")
+        code = translate("Video Error", "Empty")
+    elif isinstance(error, UnplayableLinkError):
+        title = translate("Video Error", "Can't play the link")
+        about = translate("Video Error", "The .strm file doesn't link to a video.")
+        code = translate("Video Error", "Unsupported")
+    else:
+        read = read_error_of(error, ListSource(kind=ListSourceKind.FILE, location=path))
+        return shown_read_error(read, chain_txt(error))
+
+    return ShownError(
+        title=title,
+        about=about,
+        where=where_file_txt(),
+        code=code,
+        raw=str(error),
+        is_retryable=False,
+    )
+
+
 @dataclass(frozen=True)
 class ProxyFailure:
     """What the stream proxy ran into fetching a stream for VLC: the
@@ -229,7 +258,11 @@ class ProxyFailure:
     at: float = field(default_factory=time.monotonic)
 
 
-def proxy_error(failure: ProxyFailure, vlc_lines: tuple[str, ...] = ()) -> ShownError:
+def proxy_error(
+    failure: ProxyFailure,
+    vlc_lines: tuple[str, ...] = (),
+    media_lib: MediaLib = MediaLib.VLC,
+) -> ShownError:
     host = host_of(failure.url)
 
     raw_lines = [f"{failure.url}"]
@@ -240,7 +273,7 @@ def proxy_error(failure: ProxyFailure, vlc_lines: tuple[str, ...] = ()) -> Shown
     if failure.error:
         raw_lines.append(failure.error)
 
-    raw_lines.extend(_vlc_said_lines(vlc_lines))
+    raw_lines.extend(_vlc_said_lines(vlc_lines, media_lib))
 
     raw = "\n".join(raw_lines)
 
@@ -262,22 +295,32 @@ def proxy_error(failure: ProxyFailure, vlc_lines: tuple[str, ...] = ()) -> Shown
     return shown_read_error(read, raw)
 
 
-def _vlc_said_lines(vlc_lines: tuple[str, ...]) -> list[str]:
-    """What VLC said, set apart under the rest of the raw text."""
+def _vlc_said_lines(vlc_lines: tuple[str, ...], media_lib: MediaLib) -> list[str]:
+    """What the player said, set apart under the rest of the raw text."""
 
     if not vlc_lines:
         return []
 
-    return ["", translate("Video Error", "VLC errors:"), *vlc_lines]
+    if media_lib == MediaLib.MPV:
+        #: heading above the player's own messages, which stay in English
+        heading = translate("Video Error", "MPV errors:")
+    else:
+        #: heading above the player's own messages, which stay in English
+        heading = translate("Video Error", "VLC errors:")
+
+    return ["", heading, *vlc_lines]
 
 
 def player_error(
-    message: str, vlc_lines: tuple[str, ...] = (), url: str = ""
+    message: str,
+    vlc_lines: tuple[str, ...] = (),
+    url: str = "",
+    media_lib: MediaLib = MediaLib.VLC,
 ) -> ShownError:
-    """VLC could not play it, by what it said: an HTTP status where it
+    """The player could not play it, by what it said: an HTTP status where it
     fetched a link itself and was turned away."""
 
-    raw = "\n".join((message, *_vlc_said_lines(vlc_lines)))
+    raw = "\n".join((message, *_vlc_said_lines(vlc_lines, media_lib)))
 
     status = _vlc_http_status(vlc_lines)
 
@@ -300,7 +343,7 @@ def player_error(
         title=message,
         about=_first_vlc_line(vlc_lines),
         where=where_player_txt(),
-        code="VLC",
+        code=media_lib.name,
         host=host_of(url),
         raw=raw,
     )

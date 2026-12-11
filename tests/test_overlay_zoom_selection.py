@@ -4,10 +4,12 @@ See ZoomSelectManager for the selecting, and ViewControl.show_zoom_selection
 for the overlay shown for it.
 """
 
+from functools import partial
+
 import pytest
-from PyQt5.QtCore import QPoint, QRect, Qt
-from PyQt5.QtGui import QFontMetrics, QRegion
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt6.QtCore import QPoint, QRect, Qt
+from PyQt6.QtGui import QFontMetrics, QRegion
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.widgets.video_overlay import OverlayBlock, OverlayBlockFloating
 
@@ -20,7 +22,7 @@ def _qapp():
 
 
 def _shown(overlay, holder):
-    holder.setAttribute(Qt.WA_DontShowOnScreen)
+    holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     holder.resize(640, 360)
     overlay.resize(640, 360)
     overlay.set_color("#ffffff")
@@ -162,6 +164,7 @@ class TestItsOwnControls:
 
 
 def _block(mocker, **ctx):
+    from gridplayer.widgets.video_block import VideoBlock
     from gridplayer.widgets.video_block_view import ViewControl
 
     block = mocker.Mock()
@@ -169,7 +172,8 @@ def _block(mocker, **ctx):
     block._ctx.is_drag_ui = False
     block._ctx.is_disable_overlay = ctx.get("is_disable_overlay", False)
     block._ctx.is_overlay_hide_on_timeout = True
-    block.is_overlay_fits = ctx.get("is_overlay_fits", True)
+    block._is_overlay_marks_only = False
+    block._sync_overlay_chrome = partial(VideoBlock._sync_overlay_chrome, block)
 
     return block
 
@@ -213,12 +217,9 @@ class TestTheCellWhileSelecting:
         block.show_overlay.assert_called_once_with()
         assert block.view._zoom_selection is None
 
-    @pytest.mark.parametrize(
-        "ctx", [{"is_disable_overlay": True}, {"is_overlay_fits": False}]
-    )
-    def test_done_an_overlay_that_is_off_goes_again(self, mocker, ctx):
+    def test_done_an_overlay_that_is_off_goes_again(self, mocker):
 
-        block = _block(mocker, **ctx)
+        block = _block(mocker, is_disable_overlay=True)
 
         block.view.show_zoom_selection(SELECTION)
         block.view.show_zoom_selection(None)

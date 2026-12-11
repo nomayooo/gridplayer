@@ -75,3 +75,34 @@ def test_a_length_that_makes_no_sense_is_no_length():
     _read, told = _told(response)
 
     assert told == [(1, None)]
+
+
+class _Http:
+    def __init__(self, verify):
+        self.verify = verify
+        self.asked = {}
+
+    def get(self, url, **kwargs):
+        self.asked = kwargs
+        return SimpleNamespace(
+            status_code=200, headers={}, iter_content=lambda _: [], close=lambda: None
+        )
+
+
+class TestVerifyAskedEachTime:
+    """A CA bundle named in the environment comes before the session's own
+    verify in requests: given with the request, it is the session's."""
+
+    def test_off_stays_off(self):
+        http = _Http(verify=False)
+
+        network.fetch_capped(SimpleNamespace(http=http), "https://a/", 10)
+
+        assert http.asked["verify"] is False
+
+    def test_one_given_kept(self):
+        http = _Http(verify=False)
+
+        network.fetch_capped(SimpleNamespace(http=http), "https://a/", 10, verify=True)
+
+        assert http.asked["verify"] is True

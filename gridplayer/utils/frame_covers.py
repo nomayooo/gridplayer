@@ -22,8 +22,8 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, Qt, pyqtSignal
-from PyQt5.QtGui import QImage
+from PyQt6.QtCore import QObject, Qt, pyqtSignal
+from PyQt6.QtGui import QImage
 
 from gridplayer.params import env
 from gridplayer.utils import covers, ffmpeg_tool
@@ -122,8 +122,11 @@ def spread_of(image: QImage) -> tuple[float, float]:
 
     # made grey after it is made small: made small, it is no longer grey
     small = image.scaled(
-        32, 32, Qt.IgnoreAspectRatio, Qt.SmoothTransformation
-    ).convertToFormat(QImage.Format_Grayscale8)
+        32,
+        32,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    ).convertToFormat(QImage.Format.Format_Grayscale8)
 
     values = []
     for y in range(small.height()):

@@ -6,9 +6,9 @@ import random
 import time
 
 import pytest
-from PyQt5.QtCore import QEvent, QPoint, Qt
-from PyQt5.QtGui import QColor, QImage
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, QPoint, Qt
+from PyQt6.QtGui import QColor, QImage
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import (
@@ -35,7 +35,7 @@ class _FakePreviewer:
         self.unreadable = set()
         self.sizes = []
 
-        from PyQt5.QtCore import QObject, pyqtSignal
+        from PyQt6.QtCore import QObject, pyqtSignal
 
         class _Signals(QObject):
             frame = pyqtSignal(QImage)
@@ -109,7 +109,7 @@ def _rest_on(dialog, *path):
 
 
 def _frame(width=320, height=180):
-    image = QImage(width, height, QImage.Format_RGB32)
+    image = QImage(width, height, QImage.Format.Format_RGB32)
     image.fill(QColor("red"))
     return image
 
@@ -189,7 +189,9 @@ class TestNotShown:
 
     def test_while_dragging(self, dialog, previewer, monkeypatch):
         monkeypatch.setattr(
-            dialogs.QApplication, "mouseButtons", staticmethod(lambda: Qt.LeftButton)
+            dialogs.QApplication,
+            "mouseButtons",
+            staticmethod(lambda: Qt.MouseButton.LeftButton),
         )
 
         _rest_on(dialog, 0)
@@ -205,7 +207,7 @@ class TestGone:
         return dialog
 
     @pytest.mark.parametrize(
-        "event", [QEvent.Leave, QEvent.MouseButtonPress, QEvent.Wheel]
+        "event", [QEvent.Type.Leave, QEvent.Type.MouseButtonPress, QEvent.Type.Wheel]
     )
     def test_as_the_mouse_leaves_clicks_or_scrolls(self, shown, previewer, event):
         shown.eventFilter(shown.tree.viewport(), QEvent(event))
@@ -243,7 +245,7 @@ class TestTheBox:
         screen = QApplication.primaryScreen().availableGeometry()
         cursor = screen.topLeft() + QPoint(10, 10)
 
-        from PyQt5.QtGui import QPixmap
+        from PyQt6.QtGui import QPixmap
 
         box.show_frame(QPixmap.fromImage(_frame(100, 50)), cursor)
 
@@ -256,7 +258,7 @@ class TestTheBox:
         screen = QApplication.primaryScreen().availableGeometry()
         cursor = screen.bottomRight() - QPoint(5, 5)
 
-        from PyQt5.QtGui import QPixmap
+        from PyQt6.QtGui import QPixmap
 
         box.show_frame(QPixmap.fromImage(_frame(100, 50)), cursor)
 
@@ -267,9 +269,9 @@ class TestTheBox:
     def test_takes_neither_keys_nor_mouse(self):
         box = HoverPreview()
 
-        assert box.testAttribute(Qt.WA_TransparentForMouseEvents)
-        assert box.testAttribute(Qt.WA_ShowWithoutActivating)
-        assert box.windowFlags() & Qt.ToolTip == Qt.ToolTip
+        assert box.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        assert box.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        assert box.windowFlags() & Qt.WindowType.ToolTip == Qt.WindowType.ToolTip
 
 
 class TestThePlaces:
@@ -449,7 +451,7 @@ class TestTheRowUnderTheMouse:
 
         assert dialog.tree.hovered_item is _tree_item(dialog, 1, 0)
 
-    @pytest.mark.parametrize("event", [QEvent.Leave, QEvent.Wheel])
+    @pytest.mark.parametrize("event", [QEvent.Type.Leave, QEvent.Type.Wheel])
     def test_unmarked_as_the_mouse_leaves_or_scrolls(self, dialog, previewer, event):
         dialog._hovered(_tree_item(dialog, 0))
 
@@ -460,7 +462,7 @@ class TestTheRowUnderTheMouse:
     def test_kept_on_a_click(self, dialog, previewer):
         dialog._hovered(_tree_item(dialog, 0))
 
-        dialog.eventFilter(dialog.tree.viewport(), QEvent(QEvent.MouseButtonPress))
+        dialog.eventFilter(dialog.tree.viewport(), QEvent(QEvent.Type.MouseButtonPress))
 
         assert dialog.tree.hovered_item is _tree_item(dialog, 0)
 

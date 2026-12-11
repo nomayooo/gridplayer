@@ -13,13 +13,13 @@ The bookmarks themselves are the block's (VideoBlock.bookmarks); this is
 what is done with them.
 """
 
-from PyQt5.QtGui import QIcon
+from PyQt6.QtGui import QIcon
 
 from gridplayer.dialogs.bookmark_rename_dialog import QBookmarkRenameDialog
 from gridplayer.dialogs.bookmarks import BookmarksDialog, held_end_action_txt
 from gridplayer.models.bookmark import Bookmark, bookmark_color
 from gridplayer.models.seek_mark import SeekMark, SeekMarkKind
-from gridplayer.params.static import VideoEndAction
+from gridplayer.params.static import SeekAim, VideoEndAction
 from gridplayer.settings import Settings
 from gridplayer.utils.bookmarks import (
     bookmark_at,
@@ -300,7 +300,7 @@ class Bookmarker(VideoBlockPart):
     def _seek(self, index: int):
         time_ms = self._block.bookmarks[index].time_ms
 
-        self._block.seek(time_ms)
+        self._block.seek(time_ms, aim=SeekAim.MARK)
         self._skipped_to[file_key(self._block.video_params.uri)] = time_ms
 
         self._block.info_change.emit(self.name(index))
@@ -347,7 +347,7 @@ class Bookmarker(VideoBlockPart):
         if menu is None:
             return
 
-        menu.exec_(global_pos)
+        menu.exec(global_pos)
 
         # parented to the window, which would otherwise keep every one
         menu.deleteLater()
@@ -603,20 +603,20 @@ class Bookmarker(VideoBlockPart):
 
     @only_initialized
     @only_seekable
-    def manage(self, indexes=None):
+    def manage(self, indexes=None, parent=None):
         """The bookmarks manager, the ones told picked out in it, or the one
-        the video is at."""
+        the video is at; over the window given, or the player's."""
 
         if indexes is None:
             here = self.here
             indexes = () if here is None else (here,)
 
         dialog = BookmarksDialog(
-            self._block, selected=indexes, parent=self._block.parent()
+            self._block, selected=indexes, parent=parent or self._block.parent()
         )
 
         self._manager = dialog
-        dialog.exec_()
+        dialog.exec()
         self._manager = None
 
         dialog.deleteLater()
@@ -645,6 +645,7 @@ class Bookmarker(VideoBlockPart):
         # the box the name is typed in, or the colour picked in, has no room
         # to say it: the video does
         self._block.info_change.emit(
+            #: ACTION is what the video does when it ends, as "Next File"
             translate("Bookmarks", "Paused at the start instead of “{ACTION}”").format(
                 ACTION=held_end_action_txt(end_action)
             )

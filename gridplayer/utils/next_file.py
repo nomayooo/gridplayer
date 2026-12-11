@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from gridplayer.models.media_list import is_strm_file_name
 from gridplayer.params.extensions import SUPPORTED_MEDIA_EXT
 from gridplayer.utils.list_progress import ReadingEnough
 
@@ -179,9 +180,13 @@ def order_key(path: Path, root: Path) -> tuple:
 
 
 def is_media_file_name(name: str) -> bool:
+    """A video or a sound, or a .strm file, played as the link in it."""
+
     _, dot, extension = name.rpartition(".")
 
-    return bool(dot) and extension.lower() in SUPPORTED_MEDIA_EXT
+    return (
+        bool(dot) and extension.lower() in SUPPORTED_MEDIA_EXT
+    ) or is_strm_file_name(name)
 
 
 def scan_folder(

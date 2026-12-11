@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor, QDrag
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QCursor, QDrag
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.models.media_list import as_path
 from gridplayer.params import env
@@ -66,22 +66,30 @@ class DragNDropManager(ManagerBase):
     def commands(self):
         return {
             "handle_fake_drag_click": self.handle_fake_drag_click,
+            "forget_drag_press": self.forget_press,
         }
+
+    def forget_press(self):
+        """The press taken for something else dragged, a tile or a line
+        between cells: no drag of a video from it, the button still held
+        once that is over."""
+
+        self._drag_start_position = None
 
     @property
     def event_map(self):
         return {
-            QEvent.MouseMove: self.mouseMoveEvent,
-            QEvent.MouseButtonPress: self.mousePressEvent,
-            QEvent.MouseButtonRelease: self.mouseReleaseEvent,
-            QEvent.KeyPress: self.keyPressEvent,
-            QEvent.KeyRelease: self.keyReleaseEvent,
-            QEvent.ShortcutOverride: self.shortcutOverrideEvent,
-            QEvent.ApplicationDeactivate: self.applicationDeactivateEvent,
-            QEvent.DragEnter: self.dragEnterEvent,
-            QEvent.Drop: self.dropEvent,
-            QEvent.DragMove: self.dragMoveEvent,
-            QEvent.DragLeave: self.dragLeaveEvent,
+            QEvent.Type.MouseMove: self.mouseMoveEvent,
+            QEvent.Type.MouseButtonPress: self.mousePressEvent,
+            QEvent.Type.MouseButtonRelease: self.mouseReleaseEvent,
+            QEvent.Type.KeyPress: self.keyPressEvent,
+            QEvent.Type.KeyRelease: self.keyReleaseEvent,
+            QEvent.Type.ShortcutOverride: self.shortcutOverrideEvent,
+            QEvent.Type.ApplicationDeactivate: self.applicationDeactivateEvent,
+            QEvent.Type.DragEnter: self.dragEnterEvent,
+            QEvent.Type.Drop: self.dropEvent,
+            QEvent.Type.DragMove: self.dragMoveEvent,
+            QEvent.Type.DragLeave: self.dragLeaveEvent,
         }
 
     def eventFilter(self, event_object, event) -> bool:
@@ -114,7 +122,7 @@ class DragNDropManager(ManagerBase):
         # is delivered if the click started while another app was focused.
         self._ctx.commands.activate_window()
 
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return
 
         # dragging the picture about instead, see PanManager (a selection
@@ -126,7 +134,7 @@ class DragNDropManager(ManagerBase):
         # on the screen: the press and each move come through here once for
         # each widget they go by, in that widget's own coordinates, a cell
         # away from the window's corner hundreds of pixels from the window's
-        self._drag_start_position = event.globalPos()
+        self._drag_start_position = event.globalPosition().toPoint()
 
     def mouseMoveEvent(self, event):
         if is_modal_open():
@@ -157,26 +165,38 @@ class DragNDropManager(ManagerBase):
             self._end_drag_ui()
 
     def mouseReleaseEvent(self, event):
-        if not self._is_fake_drag_active:
+        if event.button() != Qt.MouseButton.LeftButton:
             return None
 
-        if event.button() != Qt.LeftButton:
+        # a drag only from the press it is let go of, and none after
+        self._drag_start_position = None
+
+        if not self._is_fake_drag_active:
             return None
 
         self._finish_fake_drag()
 
     def _is_drag_started(self, event):
-        if is_modal_open():
+        # one video, or one big and a strip: no grid to move it about in,
+        # and none dragged out to another window either (it would be one
+        # drag here, another there). Files dropped from outside are still
+        # added, Single Mode left for the grid they go into
+        if is_modal_open() or self._ctx.is_single_mode:
             return False
 
-        if not event.buttons() & Qt.LeftButton:
+        # in Free Tiles, a press on a tile is the tile's until the pointer
+        # goes far enough to move it (see FreeTilesManager)
+        if self._ctx.commands.is_tile_pressed():
+            return False
+
+        if not event.buttons() & Qt.MouseButton.LeftButton:
             return False
 
         if self._drag_start_position is None:
             return False
 
         drag_distance = (
-            event.globalPos() - self._drag_start_position
+            event.globalPosition().toPoint() - self._drag_start_position
         ).manhattanLength()
         if drag_distance < drag_start_distance():
             return False
@@ -203,7 +223,7 @@ class DragNDropManager(ManagerBase):
 
         self._is_fake_drag_active = True
         self._drag_start_position = None
-        QApplication.setOverrideCursor(Qt.ClosedHandCursor)
+        QApplication.setOverrideCursor(Qt.CursorShape.ClosedHandCursor)
         self._ensure_drag_ui()
         self._set_source(block)
         self._update_drop_target(QCursor.pos(), is_internal=True)
@@ -232,8 +252,8 @@ class DragNDropManager(ManagerBase):
     def handle_fake_drag_click(self, event) -> bool:
         if not (
             self._is_swallow_click_after_fake_drag
-            and event.type() == QEvent.MouseButtonRelease
-            and event.button() == Qt.LeftButton
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
         ):
             return False
 
@@ -254,7 +274,7 @@ class DragNDropManager(ManagerBase):
         if not self._is_fake_drag_active:
             return None
 
-        if event.key() == Qt.Key_Escape:
+        if event.key() == Qt.Key.Key_Escape:
             self._cancel_fake_drag()
             return True
 
@@ -484,9 +504,9 @@ class DragNDropManager(ManagerBase):
         if not hasattr(event_object, "mapToGlobal"):
             return
 
-        # event.pos() + mapToGlobal: QCursor.pos() is stale during X11 XDND
+        # event.position() + mapToGlobal: QCursor.pos() is stale during X11 XDND
         self._update_drop_target(
-            event_object.mapToGlobal(event.pos()),
+            event_object.mapToGlobal(event.position().toPoint()),
             is_internal=self._local_block_from_event(event) is not None,
             event=event,
         )
@@ -524,7 +544,7 @@ class DragNDropManager(ManagerBase):
             local.y(),
             block.width(),
             block.height(),
-            self._ctx.grid_state.mode,
+            self._ctx.commands.grid_drop_mode(),
         )
         return block, zone
 
@@ -552,7 +572,7 @@ class DragNDropManager(ManagerBase):
                 indicator_for(
                     zone,
                     is_internal,
-                    self._ctx.grid_state.mode,
+                    self._ctx.commands.grid_drop_mode(),
                     is_replace=is_replace,
                     is_add_to_list=is_add_to_list,
                 )

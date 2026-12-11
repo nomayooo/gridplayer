@@ -1,7 +1,8 @@
 import pytest
-from PyQt5.QtCore import QSettings
+from PyQt6.QtCore import QSettings
 
 from gridplayer.params.static import (
+    SubtitleOutline,
     UnsavedChangesMode,
     VideoCellViewMode,
     VideoEndAction,
@@ -13,13 +14,13 @@ from gridplayer.settings import _Settings
 def _make_settings(tmp_path, values):
     ini_path = tmp_path / "settings.ini"
 
-    writer = QSettings(str(ini_path), QSettings.IniFormat)
+    writer = QSettings(str(ini_path), QSettings.Format.IniFormat)
     for key, value in values.items():
         writer.setValue(key, value)
     writer.sync()
 
     settings = _Settings.__new__(_Settings)
-    settings.settings = QSettings(str(ini_path), QSettings.IniFormat)
+    settings.settings = QSettings(str(ini_path), QSettings.Format.IniFormat)
     return settings
 
 
@@ -286,3 +287,97 @@ def test_migrate_aspect_noop_without_legacy_keys(tmp_path):
 
     assert not settings.settings.contains("video_defaults/cell_view_mode")
     assert not settings.settings.contains("player/keymap")
+
+
+def test_the_subtitle_style_of_0_6_0_becomes_new_videos(tmp_path):
+    settings = _make_settings(
+        tmp_path,
+        {
+            "subtitles/size_scale": 150,
+            "subtitles/color": "#ffff00",
+            "subtitles/bold": True,
+            "subtitles/outline": SubtitleOutline.THICK.value,
+        },
+    )
+
+    settings._migrate_legacy_keys()
+
+    assert settings.get("video_defaults/subtitle_size") == 150
+    assert settings.get("video_defaults/subtitle_color") == "#ffff00"
+    assert settings.get("video_defaults/subtitle_bold") is True
+    assert settings.get("video_defaults/subtitle_outline") is SubtitleOutline.THICK
+    assert not any(key.startswith("subtitles/") for key in settings.settings.allKeys())
+
+
+class TestMigrateResolverPatterns:
+    """Regexes saved when they were matched from the start of a link keep
+    to it now they are matched anywhere."""
+
+    OLD = "streaming/resolver_priority_patterns"
+    NEW = "streaming/resolver_patterns"
+
+    @staticmethod
+    def _saved(*rows):
+        return (
+            "["
+            + ",".join(
+                f'{{"pattern": "{pattern}", "pattern_type": "{kind}",'
+                ' "resolver": "yt_dlp"}'
+                for pattern, kind in rows
+            )
+            + "]"
+        )
+
+    def test_a_regex_gets_a_caret(self, tmp_path):
+        settings = _make_settings(
+            tmp_path,
+            {
+                self.OLD: self._saved(
+                    ("https://x", "regex"), ("*.x.com", "wildcard_host")
+                )
+            },
+        )
+
+        settings._migrate_resolver_patterns()
+
+        assert [p.pattern for p in settings.get(self.NEW)] == ["^https://x", "*.x.com"]
+        assert not settings.settings.contains(self.OLD)
+
+    def test_once_only(self, tmp_path):
+        settings = _make_settings(tmp_path, {self.OLD: self._saved(("x", "regex"))})
+
+        settings._migrate_resolver_patterns()
+        settings._migrate_resolver_patterns()
+
+        assert [p.pattern for p in settings.get(self.NEW)] == ["^x"]
+
+    def test_patterns_saved_under_the_new_key_win(self, tmp_path):
+        settings = _make_settings(
+            tmp_path,
+            {
+                self.OLD: self._saved(("old", "regex")),
+                self.NEW: self._saved(("new", "regex")),
+            },
+        )
+
+        settings._migrate_resolver_patterns()
+
+        assert [p.pattern for p in settings.get(self.NEW)] == ["new"]
+        assert not settings.settings.contains(self.OLD)
+
+    def test_unreadable_ones_are_kept_for_a_version_that_can_read_them(self, tmp_path):
+        settings = _make_settings(tmp_path, {self.OLD: "not json"})
+
+        settings._migrate_resolver_patterns()
+
+        assert list(settings.get(self.NEW)) == []
+        assert settings.settings.value(self.OLD) == "not json"
+
+    def test_none_at_all_is_the_default_left_unwritten(self, tmp_path):
+        # for a default changed later to reach it
+        settings = _make_settings(tmp_path, {self.OLD: "[]"})
+
+        settings._migrate_resolver_patterns()
+
+        assert not settings.settings.contains(self.NEW)
+        assert not settings.settings.contains(self.OLD)

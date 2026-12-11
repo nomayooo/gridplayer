@@ -16,8 +16,8 @@ from collections import OrderedDict
 from multiprocessing import get_context
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, pyqtSignal
-from PyQt5.QtGui import QImage
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QImage
 
 from gridplayer.utils.seek_preview_reader import serve
 
@@ -174,7 +174,7 @@ class SeekPreviewer(QObject):
                         self._unreadable.add(path)
                 continue
 
-            image = QImage(data, width, height, width * 4, QImage.Format_RGB32)
+            image = QImage(data, width, height, width * 4, QImage.Format.Format_RGB32)
 
             self._frame_read.emit(path, time_ms, image.copy())
 

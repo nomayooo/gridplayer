@@ -101,7 +101,7 @@ OTHER_WINDOW = textwrap.dedent(
     import sys
     from pathlib import Path
 
-    from PyQt5.QtCore import QCoreApplication, QTimer
+    from PyQt6.QtCore import QCoreApplication, QTimer
 
     from gridplayer.utils.session_server import SessionServer
 
@@ -113,7 +113,7 @@ OTHER_WINDOW = textwrap.dedent(
     assert server.start()
     print("ready", flush=True)
     QTimer.singleShot(15000, app.quit)
-    app.exec_()
+    app.exec()
     server.stop()
     """
 )

@@ -14,7 +14,7 @@ import base64
 import functools
 import math
 
-from PyQt5.QtCore import (
+from PyQt6.QtCore import (
     QBuffer,
     QByteArray,
     QIODevice,
@@ -24,7 +24,7 @@ from PyQt5.QtCore import (
     QRectF,
     Qt,
 )
-from PyQt5.QtGui import (
+from PyQt6.QtGui import (
     QBrush,
     QColor,
     QIcon,
@@ -36,7 +36,7 @@ from PyQt5.QtGui import (
     QPainterPathStroker,
     QPixmap,
 )
-from PyQt5.QtWidgets import QColorDialog, QHBoxLayout, QWidget
+from PyQt6.QtWidgets import QColorDialog, QHBoxLayout, QWidget
 
 from gridplayer.params.theme import current_colors
 from gridplayer.utils.qt import translate
@@ -79,12 +79,19 @@ def bookmark_color_presets() -> list[tuple[str, str]]:
     """The colours offered, with their names."""
 
     return [
+        #: a bookmark's colour
         ("#ff3d3d", translate("Actions", "Red")),
+        #: a bookmark's colour
         ("#ff4fb8", translate("Actions", "Pink")),
+        #: a bookmark's colour
         ("#b36bff", translate("Actions", "Purple")),
+        #: a bookmark's colour
         ("#3d8bff", translate("Actions", "Blue")),
+        #: a bookmark's colour
         ("#1fd6e8", translate("Actions", "Cyan")),
+        #: a bookmark's colour
         ("#3ddc5a", translate("Actions", "Green")),
+        #: a bookmark's colour
         ("#ffffff", translate("Actions", "White")),
     ]
 
@@ -118,7 +125,7 @@ def _rim_inside(shape: QPainterPath, width: float) -> QPainterPath:
 
     stroker = QPainterPathStroker()
     stroker.setWidth(width * 2)
-    stroker.setJoinStyle(Qt.MiterJoin)
+    stroker.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
 
     return shape.intersected(stroker.createStroke(shape))
 
@@ -144,9 +151,9 @@ class _MarkerIconEngine(QIconEngine):
         shape = _icon_outline(middle_x, top, size)
 
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        if mode == QIcon.Disabled:
+        if mode == QIcon.Mode.Disabled:
             painter.setOpacity(0.4)
 
         fill_bookmark_marker(painter, shape, self._fills(shape))
@@ -168,7 +175,7 @@ class _MarkerIconEngine(QIconEngine):
 
     def pixmap(self, size, mode, state):
         pixmap = QPixmap(size)
-        pixmap.fill(Qt.transparent)
+        pixmap.fill(Qt.GlobalColor.transparent)
 
         painter = QPainter(pixmap)
         self.paint(painter, QRect(QPoint(0, 0), size), mode, state)
@@ -211,11 +218,13 @@ def _text_marker_png(color: str | None, rim_rgba: int, scale: int) -> bytes:
     size = BOOKMARK_MARKER
     width, height = _text_marker_size()
 
-    image = QImage(width * scale, height * scale, QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
+    image = QImage(
+        width * scale, height * scale, QImage.Format.Format_ARGB32_Premultiplied
+    )
+    image.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.scale(scale, scale)
 
     draw_bookmark_marker(
@@ -229,7 +238,7 @@ def _text_marker_png(color: str | None, rim_rgba: int, scale: int) -> bytes:
 
     data = QByteArray()
     buffer = QBuffer(data)
-    buffer.open(QIODevice.WriteOnly)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "PNG")
 
     return bytes(data)

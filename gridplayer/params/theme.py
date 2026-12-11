@@ -1,7 +1,8 @@
 from types import MappingProxyType
 
-from PyQt5.QtGui import QColor, QIcon, QPalette, QTextCursor
-from PyQt5.QtWidgets import (
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap, QTextCursor
+from PyQt6.QtWidgets import (
     QApplication,
     QLabel,
     QProxyStyle,
@@ -14,8 +15,12 @@ from PyQt5.QtWidgets import (
 from gridplayer.main.init_icons import switch_icon_theme
 from gridplayer.params import env
 from gridplayer.params.static import ColorScheme
-from gridplayer.settings import Settings
-from gridplayer.utils.darkmode import is_dark_mode, is_system_dark_mode
+from gridplayer.utils.darkmode import (
+    app_color_scheme,
+    is_dark_mode,
+    is_system_dark_mode,
+)
+from gridplayer.widgets.canvas import repaint_canvas
 
 THEME_LIGHT = MappingProxyType(
     {
@@ -33,6 +38,8 @@ THEME_LIGHT = MappingProxyType(
         "tooltip_text": "#000000",
         "link": "#0066cc",
         "border": "#aaaaaa",
+        # a dialog's title bar on Windows 11 (utils/win32_window.py)
+        "caption": "#ffffff",
         "background": "#eeeeee",
         "background_selected": "#aaaaaa",
         "scroll_handle": "#b4b4b4",
@@ -56,6 +63,7 @@ THEME_DARK = MappingProxyType(
         "tooltip_text": "#eeeeee",
         "link": "#6ab0ff",
         "border": "#888888",
+        "caption": "#333333",
         "background": "#444444",
         "background_selected": "#888888",
         "scroll_handle": "#6e6e6e",
@@ -66,28 +74,54 @@ THEME_DARK = MappingProxyType(
 _applying_theme = False
 
 _DIALOG_ICON_ROLES = (
-    QStyle.SP_DialogOkButton,
-    QStyle.SP_DialogCancelButton,
-    QStyle.SP_DialogHelpButton,
-    QStyle.SP_DialogOpenButton,
-    QStyle.SP_DialogSaveButton,
-    QStyle.SP_DialogCloseButton,
-    QStyle.SP_DialogApplyButton,
-    QStyle.SP_DialogResetButton,
-    QStyle.SP_DialogDiscardButton,
-    QStyle.SP_DialogYesButton,
-    QStyle.SP_DialogNoButton,
+    QStyle.StandardPixmap.SP_DialogOkButton,
+    QStyle.StandardPixmap.SP_DialogCancelButton,
+    QStyle.StandardPixmap.SP_DialogHelpButton,
+    QStyle.StandardPixmap.SP_DialogOpenButton,
+    QStyle.StandardPixmap.SP_DialogSaveButton,
+    QStyle.StandardPixmap.SP_DialogCloseButton,
+    QStyle.StandardPixmap.SP_DialogApplyButton,
+    QStyle.StandardPixmap.SP_DialogResetButton,
+    QStyle.StandardPixmap.SP_DialogDiscardButton,
+    QStyle.StandardPixmap.SP_DialogYesButton,
+    QStyle.StandardPixmap.SP_DialogNoButton,
 )
 
 
-class NoDialogButtonIcons(QProxyStyle):
-    """Blanks the standard OK/Cancel/etc icons that Linux themes add."""
+class AppStyle(QProxyStyle):
+    """Fusion, with what the app wants of it.
+
+    A disabled icon drawn in the disabled text's grey: Fusion blends it
+    towards the window's colour, which leaves a white icon of the dark theme
+    almost as it was. And on Linux, the standard OK/Cancel/etc icons its
+    themes add blanked.
+    """
 
     def standardIcon(self, element, option=None, widget=None):
-        if element in _DIALOG_ICON_ROLES:
+        if env.IS_LINUX and element in _DIALOG_ICON_ROLES:
             return QIcon()
 
         return super().standardIcon(element, option, widget)
+
+    def generatedIconPixmap(self, mode, pixmap, option):
+        if mode != QIcon.Mode.Disabled or pixmap.isNull():
+            return super().generatedIconPixmap(mode, pixmap, option)
+
+        palette = option.palette if option is not None else QApplication.palette()
+        grey = palette.color(
+            QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText
+        )
+
+        # the icon's shape, all of it that grey
+        tinted = QPixmap(pixmap.size())
+        tinted.setDevicePixelRatio(pixmap.devicePixelRatio())
+        tinted.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(tinted)
+        painter.drawPixmap(0, 0, pixmap)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(tinted.rect(), grey)
+        painter.end()
+        return tinted
 
 
 def current_colors():
@@ -95,40 +129,66 @@ def current_colors():
 
 
 def create_fusion_style() -> QProxyStyle:
-    """Fusion style with the platform icons stripped from dialog buttons."""
-    if env.IS_LINUX:
-        return NoDialogButtonIcons(QStyleFactory.create("Fusion"))
+    """Fusion style, as the app wants it (see AppStyle)."""
 
-    return QStyleFactory.create("Fusion")
+    return AppStyle(QStyleFactory.create("Fusion"))
+
+
+# The shades Fusion and our borders (palette(mid)) draw with, as Windows' light
+# palette has them, in either scheme: left unset, they come from the system's
+# palette, which Qt 6 makes dark with the system whatever the app's scheme is
+# (black borders, no checkbox outline). Active then Disabled.
+_SHADES = {
+    QPalette.ColorRole.Light: ("#ffffff", "#ffffff"),
+    QPalette.ColorRole.Midlight: ("#e3e3e3", "#f7f7f7"),
+    QPalette.ColorRole.Mid: ("#a0a0a0", "#a0a0a0"),
+    QPalette.ColorRole.Dark: ("#a0a0a0", "#a0a0a0"),
+    QPalette.ColorRole.Shadow: ("#696969", "#000000"),
+}
 
 
 def fusion_palette() -> QPalette:
     colors = current_colors()
     palette = QPalette()
 
+    for role, (active, disabled) in _SHADES.items():
+        palette.setColor(role, QColor(active))
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(disabled))
+
     def color(key: str) -> QColor:
         return QColor(colors[key])
 
-    palette.setColor(QPalette.Window, color("window"))
-    palette.setColor(QPalette.WindowText, color("text"))
-    palette.setColor(QPalette.Base, color("base"))
-    palette.setColor(QPalette.AlternateBase, color("alternate"))
-    palette.setColor(QPalette.ToolTipBase, color("tooltip_base"))
-    palette.setColor(QPalette.ToolTipText, color("tooltip_text"))
-    palette.setColor(QPalette.Text, color("text"))
-    palette.setColor(QPalette.Button, color("button"))
-    palette.setColor(QPalette.ButtonText, color("button_text"))
-    palette.setColor(QPalette.BrightText, QColor("#ff4444"))
-    palette.setColor(QPalette.Link, color("link"))
-    palette.setColor(QPalette.Highlight, color("highlight"))
-    palette.setColor(QPalette.HighlightedText, color("highlighted_text"))
-    palette.setColor(QPalette.PlaceholderText, color("text_disabled"))
+    palette.setColor(QPalette.ColorRole.Window, color("window"))
+    palette.setColor(QPalette.ColorRole.WindowText, color("text"))
+    palette.setColor(QPalette.ColorRole.Base, color("base"))
+    palette.setColor(QPalette.ColorRole.AlternateBase, color("alternate"))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, color("tooltip_base"))
+    palette.setColor(QPalette.ColorRole.ToolTipText, color("tooltip_text"))
+    palette.setColor(QPalette.ColorRole.Text, color("text"))
+    palette.setColor(QPalette.ColorRole.Button, color("button"))
+    palette.setColor(QPalette.ColorRole.ButtonText, color("button_text"))
+    palette.setColor(QPalette.ColorRole.BrightText, QColor("#ff4444"))
+    palette.setColor(QPalette.ColorRole.Link, color("link"))
+    palette.setColor(QPalette.ColorRole.LinkVisited, color("link"))
+    palette.setColor(QPalette.ColorRole.Highlight, color("highlight"))
+    # not the system's accent colour: the app stays grey
+    palette.setColor(QPalette.ColorRole.Accent, color("highlight"))
+    palette.setColor(QPalette.ColorRole.HighlightedText, color("highlighted_text"))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, color("text_disabled"))
 
     disabled_text = color("text_disabled")
-    for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
-        palette.setColor(QPalette.Disabled, role, disabled_text)
-    palette.setColor(QPalette.Disabled, QPalette.Highlight, QColor("#666666"))
-    palette.setColor(QPalette.Disabled, QPalette.HighlightedText, disabled_text)
+    for role in (
+        QPalette.ColorRole.Text,
+        QPalette.ColorRole.WindowText,
+        QPalette.ColorRole.ButtonText,
+    ):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, disabled_text)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.Highlight, QColor("#666666")
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.HighlightedText, disabled_text
+    )
 
     return palette
 
@@ -172,13 +232,19 @@ SCROLL_HANDLE_INSET = 3
 SCROLL_HANDLE_MIN_LENGTH = 24
 
 
-def settings_scroll_bar_stylesheet(colors) -> str:
-    """A thin rounded handle and nothing else, in the settings dialogs:
-    Fusion's arrows and track sat square in the round corners of the boxes."""
+# a window's property: its scroll bars thin handles
+THIN_SCROLL_BARS = "thin_scroll_bars"
 
+
+def settings_scroll_bar_stylesheet(colors) -> str:
+    """A thin rounded handle and nothing else, in the windows that have
+    THIN_SCROLL_BARS (the settings dialogs, the Video Parameters window):
+    Fusion's arrows and track sat square in the round corners of the
+    boxes."""
+
+    scope = f'*[{THIN_SCROLL_BARS}="true"]'
     extent = SCROLL_HANDLE_WIDTH + 2 * SCROLL_HANDLE_INSET
     radius = SCROLL_HANDLE_WIDTH // 2
-    scope = "QDialog#settings_dialog"
 
     return (
         f"{scope} QScrollBar {{"
@@ -229,6 +295,9 @@ def set_secondary(widget: QWidget, is_secondary: bool = True) -> None:
     """A label in the secondary text colour, or back in the text colour;
     it follows the theme as it switches."""
 
+    if widget.property("secondary") == is_secondary:
+        return
+
     widget.setProperty("secondary", is_secondary)
 
     # a property is matched by the style sheet only as the widget is polished
@@ -262,12 +331,7 @@ def tooltip_stylesheet() -> str:
 
 def on_system_theme_changed(app=None) -> None:
     """Re-apply theme only when the user is following the OS."""
-    try:
-        scheme = Settings().get("player/color_scheme")
-    except RuntimeError:
-        return
-
-    if scheme != ColorScheme.SYSTEM:
+    if app_color_scheme() != ColorScheme.SYSTEM:
         return
 
     apply_theme(app)
@@ -286,7 +350,7 @@ def _recolor_document_anchors(document, color: QColor) -> None:
                 cursor.setPosition(fragment.position())
                 cursor.setPosition(
                     fragment.position() + fragment.length(),
-                    QTextCursor.KeepAnchor,
+                    QTextCursor.MoveMode.KeepAnchor,
                 )
                 cursor.mergeCharFormat(fmt)
             iterator += 1
@@ -365,6 +429,7 @@ def apply_theme(app=None) -> None:
 
     _applying_theme = True
     try:
+        _tell_qt_the_scheme(app)
         switch_icon_theme()
         _install_dialog_button_style(app)
         app.setPalette(fusion_palette())
@@ -372,9 +437,37 @@ def apply_theme(app=None) -> None:
             combo_popup_stylesheet() + tooltip_stylesheet() + secondary_stylesheet()
         )
         _refresh_html_links(app)
+        # put back over by the style sheet just set, before the player's
+        # title bar is coloured as its background
+        repaint_canvas()
         _apply_native_window_chrome(app)
     finally:
         _applying_theme = False
+
+
+# what Qt was last told, so as not to set it off again for nothing
+_told_scheme: list = []
+
+
+def _tell_qt_the_scheme(app) -> None:
+    """Qt 6 draws some of Fusion by its colour scheme rather than by the
+    palette (a check box's outline): the one the palette is of. Following the
+    system on Windows and macOS, it's left to Qt, as Qt is how the system's is
+    heard there: once told one, Qt says only that one. On Linux Qt doesn't
+    always know the system's (darkmode.watch_system_theme): it is told the
+    one the app's own watcher heard."""
+
+    following = app_color_scheme() in {ColorScheme.SYSTEM, None}
+    if following and not env.IS_LINUX:
+        scheme = Qt.ColorScheme.Unknown
+    else:
+        scheme = Qt.ColorScheme.Dark if is_dark_mode() else Qt.ColorScheme.Light
+
+    if _told_scheme == [scheme]:
+        return
+
+    _told_scheme[:] = [scheme]
+    app.styleHints().setColorScheme(scheme)
 
 
 _dialog_button_style_installed = False
@@ -396,7 +489,7 @@ def _install_dialog_button_style(app) -> None:
     if _dialog_button_style_installed:
         return
 
-    app.setStyle(NoDialogButtonIcons(QStyleFactory.create("Fusion")))
+    app.setStyle(create_fusion_style())
     _dialog_button_style_installed = True
 
 

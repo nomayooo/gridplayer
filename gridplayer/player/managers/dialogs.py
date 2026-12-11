@@ -1,4 +1,4 @@
-from PyQt5.QtCore import pyqtSlot
+from PyQt6.QtCore import pyqtSlot
 
 from gridplayer.dialogs.about import AboutDialog
 from gridplayer.dialogs.add_choice import show_failed
@@ -17,7 +17,7 @@ class DialogsManager(ManagerBase):
 
     def about(self):
         dialog = AboutDialog(self.parent())
-        dialog.exec_()
+        dialog.exec()
         dialog.deleteLater()
 
     @pyqtSlot(str)

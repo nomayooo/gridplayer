@@ -11,14 +11,14 @@ from collections.abc import Callable
 from enum import IntEnum
 from uuid import UUID
 
-from PyQt5.QtCore import QPoint, Qt, QTimer
-from PyQt5.QtGui import (
+from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtGui import (
     QContextMenuEvent,
     QPainter,
     QStandardItem,
     QStandardItemModel,
 )
-from PyQt5.QtWidgets import (
+from PyQt6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
@@ -46,7 +46,7 @@ from gridplayer.widgets.settings_controls import (
     icon_button,
 )
 
-LIST_ID_ROLE = Qt.UserRole
+LIST_ID_ROLE = Qt.ItemDataRole.UserRole
 
 
 class Column(IntEnum):
@@ -63,9 +63,9 @@ class _ListRows(QTreeView):
         self.setRootIsDecorated(False)
         self.setUniformRowHeights(True)
         self.setAllColumnsShowFocus(True)
-        self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
         self.setStyleSheet(
             f"""
@@ -82,7 +82,7 @@ class _ListRows(QTreeView):
         self.delete_handler = None
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Delete and self.delete_handler is not None:
+        if event.key() == Qt.Key.Key_Delete and self.delete_handler is not None:
             self.delete_handler()
             event.accept()
             return
@@ -90,7 +90,7 @@ class _ListRows(QTreeView):
         super().keyPressEvent(event)
 
     def contextMenuEvent(self, event):
-        if event.reason() == QContextMenuEvent.Keyboard:
+        if event.reason() == QContextMenuEvent.Reason.Keyboard:
             index = self.currentIndex()
             pos = self.visualRect(index).bottomLeft() if index.isValid() else QPoint()
         else:
@@ -179,9 +179,9 @@ class PlaylistListsPage(QWidget):
 
         header = self._list.header()
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(Column.NAME, QHeaderView.Stretch)
+        header.setSectionResizeMode(Column.NAME, QHeaderView.ResizeMode.Stretch)
         for column in (Column.ITEMS, Column.SOURCE, Column.CELLS):
-            header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
 
         self._hint = QLabel()
         self._hint.setWordWrap(True)
@@ -286,12 +286,15 @@ class PlaylistListsPage(QWidget):
             cells = numbers.get(media_list.id)
 
             name_item = QStandardItem(
+                #: name of a list that has none
                 media_list.name or translate("Dialog - Playlist lists", "Untitled")
             )
             name_item.setData(media_list.id, LIST_ID_ROLE)
 
             count_item = QStandardItem(count_txt(len(media_list.items)))
-            count_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            count_item.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
 
             source_item = QStandardItem(_source_txt(media_list))
             if media_list.source is not None:
@@ -314,7 +317,9 @@ class PlaylistListsPage(QWidget):
                         "Its cells didn't open. It stays in the playlist.",
                     )
                 )
-            cells_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            cells_item.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
 
             self._model.appendRow([name_item, count_item, source_item, cells_item])
 
@@ -424,10 +429,12 @@ class PlaylistListsPage(QWidget):
             media_list.model_copy(
                 update={
                     "id": MediaList().id,
+                    #: name of a duplicated list; NAME is the list's name
                     "name": translate(
                         "Dialog - Playlist lists", "{NAME} (copy)"
                     ).format(
                         NAME=media_list.name
+                        #: name of a list that has none
                         or translate("Dialog - Playlist lists", "Untitled")
                     ),
                 }
@@ -437,6 +444,7 @@ class PlaylistListsPage(QWidget):
         self._added.add(copy.id)
 
         self._reload(copy.id)
+        #: status line: the list was duplicated
         self._say(translate("Dialog - Playlist lists", "Duplicated"))
 
     def _export(self):
@@ -449,12 +457,14 @@ class PlaylistListsPage(QWidget):
 
         if error is not None:
             self._say(
+                #: status line; WHAT is the system's error
                 translate("Dialog - List", "Could not be exported: {WHAT}").format(
                     WHAT=error
                 )
             )
         elif exported is not None:
             self._say(
+                #: status line; FILE is the file written
                 translate("Dialog - List", "Exported: {FILE}").format(
                     FILE=exported.name
                 )
@@ -514,10 +524,13 @@ class PlaylistListsPage(QWidget):
                 menu.addSeparator()
                 continue
 
-            action = menu.addAction(button.icon(), button.text(), button.click)
+            # an icon alone on the page: its name is its accessible name
+            action = menu.addAction(
+                button.icon(), button.accessibleName(), button.click
+            )
             action.setEnabled(button.isEnabled())
 
-        menu.exec_(global_pos)
+        menu.exec(global_pos)
         menu.deleteLater()
 
 
@@ -525,6 +538,7 @@ def _source_txt(media_list: MediaList) -> str:
     source = media_list.source
 
     if source is None:
+        #: Source column, for a list with no source: made by adding things to it
         return translate("Dialog - Playlist lists", "Added")
 
     kind = {

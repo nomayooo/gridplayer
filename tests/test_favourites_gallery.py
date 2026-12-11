@@ -5,9 +5,9 @@ tree too, for the buttons; and the list a click away."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt
-from PyQt5.QtGui import QColor, QMouseEvent
-from PyQt5.QtWidgets import QApplication, QLabel
+from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, QSize, Qt
+from PyQt6.QtGui import QColor, QMouseEvent
+from PyQt6.QtWidgets import QApplication, QLabel
 
 from gridplayer.dialogs import favourites as dialogs
 from gridplayer.dialogs.favourites import ManageFavouritesDialog
@@ -367,22 +367,23 @@ class TestFolders:
         assert made.gallery.folder is None
 
     @pytest.mark.parametrize(
-        ("button", "after"), [(Qt.BackButton, None), (Qt.ForwardButton, "pool")]
+        ("button", "after"),
+        [(Qt.MouseButton.BackButton, None), (Qt.MouseButton.ForwardButton, "pool")],
     )
     def test_the_mouse_buttons(self, made, button, after):
         pool = made.tree.topLevelItem(0).child(0)
         made.gallery.enter(pool)
-        if button == Qt.ForwardButton:
+        if button == Qt.MouseButton.ForwardButton:
             made.gallery.go_back()
         _settle()
 
         grid = made.gallery.grids[0]
         press = QMouseEvent(
-            QEvent.MouseButtonPress,
-            QPoint(5, 5),
+            QEvent.Type.MouseButtonPress,
+            QPointF(5, 5),
             button,
             button,
-            Qt.NoModifier,
+            Qt.KeyboardModifier.NoModifier,
         )
         QApplication.sendEvent(grid.viewport(), press)
 
@@ -395,11 +396,11 @@ class TestFolders:
 
         grid = made.gallery.grids[0]
         press = QMouseEvent(
-            QEvent.MouseButtonPress,
-            QPoint(5, 5),
-            Qt.BackButton,
-            Qt.BackButton,
-            Qt.NoModifier,
+            QEvent.Type.MouseButtonPress,
+            QPointF(5, 5),
+            Qt.MouseButton.BackButton,
+            Qt.MouseButton.BackButton,
+            Qt.KeyboardModifier.NoModifier,
         )
         QApplication.sendEvent(grid.viewport(), press)
 
@@ -591,24 +592,28 @@ class TestPicked:
 def _hover(dialog, row_index, tile_index=0):
     """The mouse brought onto a tile, as the grid hears of it."""
 
-    from PyQt5.QtCore import QEvent, QPointF
-    from PyQt5.QtGui import QMouseEvent
+    from PyQt6.QtCore import QEvent, QPointF
+    from PyQt6.QtGui import QMouseEvent
 
     grid = dialog.gallery.grids[row_index]
     spot = grid.visualItemRect(grid.item(tile_index)).center()
     QCoreApplication.sendEvent(
         grid.viewport(),
         QMouseEvent(
-            QEvent.MouseMove, QPointF(spot), Qt.NoButton, Qt.NoButton, Qt.NoModifier
+            QEvent.Type.MouseMove,
+            QPointF(spot),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
         ),
     )
 
 
 def _mouse_gone(dialog, row_index):
-    from PyQt5.QtCore import QEvent
+    from PyQt6.QtCore import QEvent
 
     QCoreApplication.sendEvent(
-        dialog.gallery.grids[row_index].viewport(), QEvent(QEvent.Leave)
+        dialog.gallery.grids[row_index].viewport(), QEvent(QEvent.Type.Leave)
     )
 
 
@@ -841,9 +846,9 @@ class TestFitted:
     def _striped(width, height):
         """Red, green in the middle third, red."""
 
-        from PyQt5.QtGui import QImage, QPainter
+        from PyQt6.QtGui import QImage, QPainter
 
-        image = QImage(width, height, QImage.Format_RGB32)
+        image = QImage(width, height, QImage.Format.Format_RGB32)
         image.fill(QColor("red"))
         painter = QPainter(image)
         painter.fillRect(width // 3, 0, width // 3, height, QColor("green"))
@@ -863,11 +868,11 @@ class TestFitted:
         assert picture.pixelColor(1, 1).name() == TILE_BACKGROUND.name()
 
     def test_a_tall_one_whole_down(self):
-        from PyQt5.QtGui import QImage
+        from PyQt6.QtGui import QImage
 
         from gridplayer.dialogs.favourites_gallery import tile_picture
 
-        image = QImage(141, 200, QImage.Format_RGB32)
+        image = QImage(141, 200, QImage.Format.Format_RGB32)
         image.fill(QColor("blue"))
 
         picture = tile_picture(image, "x", TILE_SIZE).toImage()
@@ -880,11 +885,11 @@ class TestFitted:
         assert picture.pixelColor(w - 1, h // 2).name() == TILE_BACKGROUND.name()
 
     def test_one_shaped_as_the_tile_fills_it(self):
-        from PyQt5.QtGui import QImage
+        from PyQt6.QtGui import QImage
 
         from gridplayer.dialogs.favourites_gallery import tile_picture
 
-        image = QImage(TILE_SIZE * 3, QImage.Format_RGB32)
+        image = QImage(TILE_SIZE * 3, QImage.Format.Format_RGB32)
         image.fill(QColor("blue"))
 
         picture = tile_picture(image, "x", TILE_SIZE).toImage()
@@ -899,7 +904,7 @@ class TestTheGrid:
 
     @staticmethod
     def _size_picked(dialog, width, height):
-        from PyQt5.QtTest import QTest
+        from PyQt6.QtTest import QTest
 
         dialog.cover_width_box.setValue(width)
         dialog.cover_height_box.setValue(height)
@@ -987,7 +992,7 @@ class TestTheGrid:
         )
 
     def test_opens_big_enough_for_four_across(self, values, rule, films, previewer):  # noqa: F811
-        from PyQt5.QtWidgets import QApplication
+        from PyQt6.QtWidgets import QApplication
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
         area = QApplication.primaryScreen().availableGeometry()
@@ -1001,7 +1006,7 @@ class TestTheGrid:
         """A screen as big as most, the test one being smaller than the
         dialog can be."""
 
-        from PyQt5.QtCore import QRect
+        from PyQt6.QtCore import QRect
 
         screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 1920, 1080))
         monkeypatch.setattr(ManageFavouritesDialog, "screen", lambda _self: screen)
@@ -1042,7 +1047,7 @@ class TestTheGrid:
     def test_it_can_be_maximized(self, values, rule, films, previewer):  # noqa: F811
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
 
-        assert made.windowFlags() & Qt.WindowMaximizeButtonHint
+        assert made.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint
 
     def test_maximized_kept_and_the_size_before(
         self,
@@ -1053,7 +1058,7 @@ class TestTheGrid:
         big_screen,
         monkeypatch,
     ):
-        from PyQt5.QtCore import QRect
+        from PyQt6.QtCore import QRect
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
         monkeypatch.setattr(made, "isMaximized", lambda: True)
@@ -1073,7 +1078,7 @@ class TestTheGrid:
 
         made = ManageFavouritesDialog(Favourites([_video("Emma", path=films["emma"])]))
 
-        assert made.windowState() & Qt.WindowMaximized
+        assert made.windowState() & Qt.WindowState.WindowMaximized
         made.showNormal()
         assert (made.width(), made.height()) == (1000, 700)
 
@@ -1101,7 +1106,7 @@ class TestTheGrid:
         assert many.gallery.across == 4
         assert lots.height() == 3 * lots.gridSize().height() + 2 * lots.frameWidth()
         assert lots.verticalScrollBar().maximum() == 0
-        assert lots.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+        assert lots.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
     def test_the_gallery_scrolled_to_one_picked(self, many):
         many.resize(many.width(), 400)

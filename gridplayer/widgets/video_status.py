@@ -12,31 +12,30 @@ import math
 import time
 from enum import Enum, auto
 
-from PyQt5.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PyQt5.QtGui import (
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PyQt6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
-    QIcon,
     QPainter,
     QPainterPath,
     QPen,
 )
-from PyQt5.QtWidgets import QGraphicsOpacityEffect, QSizePolicy, QWidget
+from PyQt6.QtWidgets import QGraphicsOpacityEffect, QSizePolicy, QWidget
 
 from gridplayer.utils.qt import translate
 from gridplayer.utils.video_errors import ShownError
+from gridplayer.widgets.canvas import take_canvas_color
 from gridplayer.widgets.cell_chrome import (
     CHROME_ALPHA,
+    DIM_ALPHA,
     TEXT_ALPHA,
     chrome_color,
     dashed_frame,
     paint_solid_outline,
+    paint_theme_icon,
 )
 from gridplayer.widgets.error_tag import paint_tag, tag_widths
-
-# the details, fainter than what it is doing, still easily read
-DIM_ALPHA = 140
 
 # the bar's groove
 TRACK_ALPHA = 40
@@ -169,11 +168,16 @@ def elapsed_txt(seconds: float) -> str:
 
 
 class VideoStatus(QWidget):
+    # in the colour picked for behind the videos, see widgets/canvas.py
+    is_on_canvas = True
+
     def __init__(self, icon="processing", is_framed=False, **kwargs):
         super().__init__(**kwargs)
 
+        take_canvas_color(self)
+
         self.setAutoFillBackground(True)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         # Due to VLC video block glitch, cannot hide video block
         # workaround - make overlay loading screen 99% opaque
@@ -407,7 +411,7 @@ class VideoStatus(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         if self._is_framed:
             paint_solid_outline(self, painter, is_active=self._is_active)
@@ -456,7 +460,7 @@ class VideoStatus(QWidget):
 
         painter.save()
         painter.setOpacity(0.5)
-        QIcon.fromTheme(self._icon_name).paint(painter, rect.toRect())
+        paint_theme_icon(painter, self, self._icon_name, rect.toRect())
         painter.restore()
 
     # Each row: (height, paint(painter, rect), drop order). Rows that do not
@@ -599,11 +603,13 @@ class VideoStatus(QWidget):
 
     def _draw_line(self, painter, rect, text, font, color):
         metrics = QFontMetrics(font)
-        shown = metrics.elidedText(text, Qt.ElideMiddle, int(rect.width()))
+        shown = metrics.elidedText(
+            text, Qt.TextElideMode.ElideMiddle, int(rect.width())
+        )
 
         painter.setFont(font)
         painter.setPen(color)
-        painter.drawText(rect, Qt.AlignCenter, shown)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, shown)
 
     def _row_status(self, painter, rect):
         bold, _ = self._fonts()
@@ -699,7 +705,7 @@ class VideoStatus(QWidget):
             if index:
                 was_done = steps[index - 1][1] is StepState.DONE
                 line = QRectF(left + gap, middle - self._px(1), link, self._px(2))
-                painter.setPen(Qt.NoPen)
+                painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(dim if was_done else track)
                 painter.drawRoundedRect(line, line.height() / 2, line.height() / 2)
                 left += gap + link + gap
@@ -707,21 +713,21 @@ class VideoStatus(QWidget):
             center = QPointF(left + marker / 2, middle)
 
             if state is StepState.DONE:
-                painter.setPen(Qt.NoPen)
+                painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(dim)
                 painter.drawEllipse(center, dot / 2, dot / 2)
                 color = dim
             elif state is StepState.CURRENT:
                 stroke = self._px(STEP_RING_STROKE)
                 painter.setPen(QPen(text, stroke))
-                painter.setBrush(Qt.NoBrush)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
                 radius = (ring - stroke) / 2
                 painter.drawEllipse(center, radius, radius)
                 color = text
             else:
                 stroke = self._px(STEP_TODO_STROKE)
                 painter.setPen(QPen(chrome, stroke))
-                painter.setBrush(Qt.NoBrush)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
                 radius = (dot - stroke) / 2
                 painter.drawEllipse(center, radius, radius)
                 color = chrome
@@ -732,7 +738,7 @@ class VideoStatus(QWidget):
             painter.setPen(color)
             painter.drawText(
                 QRectF(left, rect.top(), advance + 1, rect.height()),
-                Qt.AlignVCenter | Qt.AlignLeft,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                 label,
             )
             left += advance
@@ -765,7 +771,7 @@ class VideoStatus(QWidget):
         now_ms = time.monotonic() * 1000
 
         painter.save()
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
 
         for index, offset in enumerate(BARS_OFFSETS_MS):
@@ -801,7 +807,7 @@ class VideoStatus(QWidget):
         now = time.monotonic()
 
         painter.save()
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
 
         for row in range(3):
             phase = ((now - row * ROWS_STEP_S) % ROWS_PERIOD_S) / ROWS_PERIOD_S
@@ -847,7 +853,7 @@ class VideoStatus(QWidget):
         painter.translate(box.center())
         painter.rotate(-45)
         painter.setPen(QPen(color, stroke))
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
 
         for sign in (-1, 1):
             link = QRectF(0, 0, length, width)
@@ -866,12 +872,12 @@ class VideoStatus(QWidget):
         share = left / self._countdown_total if self._countdown_total else 0
 
         painter.save()
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(track, stroke))
         painter.drawEllipse(ring)
 
         pen = QPen(chrome, stroke)
-        pen.setCapStyle(Qt.RoundCap)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawArc(ring, 90 * 16, int(share * 360 * 16))
 
@@ -879,7 +885,7 @@ class VideoStatus(QWidget):
         bold.setPointSizeF(max(bold.pointSizeF(), box.height() * 0.3 * 0.75))
         painter.setFont(bold)
         painter.setPen(text)
-        painter.drawText(ring, Qt.AlignCenter, str(self._countdown_left))
+        painter.drawText(ring, Qt.AlignmentFlag.AlignCenter, str(self._countdown_left))
         painter.restore()
 
     def _row_error_icon(self, painter, rect):
@@ -891,7 +897,7 @@ class VideoStatus(QWidget):
 
         painter.save()
         painter.setOpacity(TEXT_ALPHA / 255)
-        QIcon.fromTheme(icon).paint(painter, box)
+        paint_theme_icon(painter, self, icon, box)
         painter.restore()
 
     def _row_error_title(self, painter, rect):
@@ -916,11 +922,14 @@ class VideoStatus(QWidget):
 
             if metrics.horizontalAdvance(candidate) > width and first:
                 rest = " ".join(words[index:])
-                return [first, metrics.elidedText(rest, Qt.ElideRight, width)]
+                return [
+                    first,
+                    metrics.elidedText(rest, Qt.TextElideMode.ElideRight, width),
+                ]
 
             first = candidate
 
-        return [metrics.elidedText(about, Qt.ElideRight, width)]
+        return [metrics.elidedText(about, Qt.TextElideMode.ElideRight, width)]
 
     def _row_about(self, painter, rect):
         _, small = self._fonts()

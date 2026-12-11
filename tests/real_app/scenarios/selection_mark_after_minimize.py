@@ -12,8 +12,8 @@ def _state(a):
 
 
 def scenario(d):
-    from PyQt5.QtGui import QHideEvent, QShowEvent
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtGui import QHideEvent, QShowEvent
+    from PyQt6.QtWidgets import QApplication
 
     clips = d.media.clips[:2]
     d.open(*clips)

@@ -6,15 +6,15 @@ frame of it taken as its cover, if the settings say so
 
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QIcon, QImage, QImageReader, QPixmap
+from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QIcon, QImage, QImageReader, QPixmap
 
 from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.qt import count_txt, translate
 
 # what a video's cover is kept under, None for one that has none (its file
 # does not match the pattern set)
-ITEM_COVER_KEY = Qt.UserRole + 3
+ITEM_COVER_KEY = Qt.ItemDataRole.UserRole + 3
 
 # how large a cover is drawn in the tooltip of its cell, in pixels
 TOOLTIP_COVER_HEIGHT = 240
@@ -228,7 +228,10 @@ class FavouriteCovers(QObject):
         size = reader.size()
         if size.isValid() and size.width() > 0 and size.height() > 0:
             fit = size.scaled(
-                box, Qt.KeepAspectRatioByExpanding if is_filling else Qt.KeepAspectRatio
+                box,
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding
+                if is_filling
+                else Qt.AspectRatioMode.KeepAspectRatio,
             )
             if fit.width() < size.width():
                 reader.setScaledSize(fit)

@@ -11,7 +11,6 @@ MANY_CELLS = 20
 
 PLAYER_INITIAL_SIZE = (640, 360)
 PLAYER_MIN_SIZE = (200, 150)
-CHROME_MIN_SIZE = (150, 100)
 INFO_LABEL_MIN_SIZE = (250, 250)
 
 OVERLAY_ACTIVITY_EVENT = 2000
@@ -57,7 +56,157 @@ class AutoName(Enum):
 class GridMode(AutoName):
     AUTO_ROWS = auto()
     AUTO_COLS = auto()
+    # Fit Shapes: each video in a tile of its own shape
+    AUTO_SHAPES = auto()
     FIXED = auto()
+    # Free Tiles: each video in a tile placed and sized by hand
+    FREE = auto()
+    # Mosaic: tiles filling the window, the others arranged around one
+    # moved or sized by hand, and around those locked
+    MOSAIC = auto()
+
+
+# the modes with tiles of their own, laid out by FreeTiles
+TILED_MODES = frozenset({GridMode.FREE, GridMode.MOSAIC})
+
+
+# Free Tiles: whether a tile moved or sized goes over another, stops at its
+# edge, or pushes it aside
+class TileOverlap(AutoName):
+    OFF = auto()
+    ON = auto()
+    PUSH = auto()
+
+
+# Free Tiles: what the tiles do as the window is resized: scaled together
+# to fill it, or kept as big as they were made, made smaller only to fit
+class TileResize(AutoName):
+    FIT = auto()
+    KEEP = auto()
+
+
+# Mosaic: a tile moved lands against an edge of the window it is let go of
+# near: never, near it, or further from it too
+class TilePull(AutoName):
+    OFF = auto()
+    NEAR = auto()
+    FAR = auto()
+
+
+# Free Tiles: what a tile moved or sized can snap to, each on or off: the
+# other tiles' edges, their middles, the page's (the window's) edges, its
+# middle, where the tile started, its video's shape, and gaps as big as
+# others have. Named as the menu has them.
+class TileSnap(AutoName):
+    TILE_EDGES = auto()
+    TILE_MIDDLES = auto()
+    WINDOW_EDGES = auto()
+    WINDOW_MIDDLE = auto()
+    OLD_PLACE = auto()
+    VIDEO_SHAPE = auto()
+    EQUAL_GAPS = auto()
+
+
+# Single Mode's strip: none; the others in it, the one picked trading places
+# with the big one; or every video in its own place, the big one's held
+class StripMode(AutoName):
+    OFF = auto()
+    SWAP = auto()
+    FIXED = auto()
+
+
+# where the strip goes: on Auto, on the right of a wide window, along the
+# bottom of a tall one
+class StripSide(AutoName):
+    AUTO = auto()
+    RIGHT = auto()
+    LEFT = auto()
+    BOTTOM = auto()
+    TOP = auto()
+
+
+# what Fit Shapes may cut off each video to fill the window, in percent
+GRID_CROPS = (0, 5, 10, 20, 30, 50)
+
+# what Free Tiles' Arrange may cut off each video to fill the room, in
+# percent
+TILE_CROPS = (0, 5, 10, 20, 30, 50)
+
+# how loud a video may be set, in percent: past 100% the players raise it
+# themselves (VLC and MPV alike, cubed: 150% is 3.4 times the signal, 200%
+# 8 times), and a loud video clips
+VOLUME_MAXIMUMS = (100, 150, 200)
+
+# a video's volume of 1.0, in the percent shown
+VOLUME_PERCENT = 100
+
+# a fill limit of all the picture: any cut allowed
+NO_FILL_LIMIT = 100
+
+# what Single Mode may cut off the video shown big to fill the window, in
+# percent, Any the last
+SINGLE_MODE_CROPS = (0, 10, 20, 30, 50, NO_FILL_LIMIT)
+
+# the most rows or columns a Fixed Grid has
+MAX_FIXED_SIZE = 100
+
+
+class GridTemplate(NamedTuple):
+    """A Fixed Grid with big cells: cols x rows, and each big cell's row,
+    col, rowspan and colspan. The videos go into the big cells first, in
+    their order, then into the others, row by row."""
+
+    cols: int
+    rows: int
+    big: tuple[tuple[int, int, int, int], ...]
+
+    def fits(self) -> bool:
+        """Whether it is a grid there can be: no bigger than a Fixed Grid
+        goes, its big cells inside it, none over another."""
+
+        if not (1 <= self.rows <= MAX_FIXED_SIZE and 1 <= self.cols <= MAX_FIXED_SIZE):
+            return False
+
+        covered = set()
+        for row, col, rowspan, colspan in self.big:
+            if min(row, col) < 0 or min(rowspan, colspan) < 1:
+                return False
+            if row + rowspan > self.rows or col + colspan > self.cols:
+                return False
+            area = {(row + r, col + c) for r in range(rowspan) for c in range(colspan)}
+            if area & covered:
+                return False
+            covered |= area
+
+        return True
+
+    def places(self) -> list[tuple[int, int, int, int]]:
+        covered = {
+            (row + r, col + c)
+            for row, col, rowspan, colspan in self.big
+            for r in range(rowspan)
+            for c in range(colspan)
+        }
+        return [
+            *self.big,
+            *(
+                (row, col, 1, 1)
+                for row in range(self.rows)
+                for col in range(self.cols)
+                if (row, col) not in covered
+            ),
+        ]
+
+
+# by the number of big cells and small ones in them
+GRID_TEMPLATES = {
+    "1 + 2": GridTemplate(3, 2, ((0, 0, 2, 2),)),
+    "1 + 3": GridTemplate(4, 3, ((0, 0, 3, 3),)),
+    "1 + 5": GridTemplate(3, 3, ((0, 0, 2, 2),)),
+    "1 + 7": GridTemplate(4, 4, ((0, 0, 3, 3),)),
+    "1 + 12": GridTemplate(4, 4, ((1, 1, 2, 2),)),
+    "2 + 8": GridTemplate(4, 4, ((0, 0, 2, 2), (0, 2, 2, 2))),
+}
 
 
 class DropAction(AutoName):
@@ -173,6 +322,10 @@ class ViewParams(NamedTuple):
     # picked: to be shown, and never kept as picked (see with_list)
     is_aspect_ratio_listed: bool = False
     is_crop_ratio_listed: bool = False
+    # with Fill, the most of the picture it may lose, as a percentage: one
+    # that would lose more is shown whole, as with Fit. NO_FILL_LIMIT for
+    # none, 0 for none to lose. Single Mode's, for the video shown big
+    fill_limit: int = NO_FILL_LIMIT
 
     def with_list(self, list_aspect_ratio: str, list_crop_ratio: str) -> "ViewParams":
         """The view with the shapes the video's list says where none is
@@ -279,6 +432,12 @@ class ListFailAction(AutoName):
 
 # how long a failed item's error may be shown before the next one, in seconds
 MAX_LIST_FAIL_WAIT_SEC = 300
+
+# the most times a network video is reloaded after an error, as asked
+MAX_NETWORK_RETRIES = 1000
+
+# the longest a live stream's auto reload timer is set to, in minutes
+MAX_RELOAD_MIN = 1000
 
 
 class ListEndAction(AutoName):
@@ -391,6 +550,8 @@ class VideoDriver(AutoName):
     VLC_SW_SP = auto()
     VLC_HW = auto()
     VLC_HW_SP = auto()
+    MPV_HW = auto()
+    MPV_SW = auto()
     DUMMY = auto()
 
 
@@ -428,6 +589,80 @@ class SeekSyncMode(AutoName):
     DISABLED = auto()
     PERCENT = auto()
     TIMECODE = auto()
+
+
+class SeekPrecision(AutoName):
+    """Which seeks land on the very frame asked for, where the driver has a choice:
+    the rest land on a key frame, which is quicker."""
+
+    EXACT = auto()
+    EXACT_MARKS = auto()
+    FAST = auto()
+
+
+class MpvOutput(AutoName):
+    """How MPV's frames reach the window: read back and painted like any other
+    widget, or drawn by GL, which often costs less CPU."""
+
+    READBACK = auto()
+    GL = auto()
+    # mpv draws into a native window a cell itself, with its own output
+    WINDOW = auto()
+
+
+class DisplayServer(AutoName):
+    """Linux: X11 (Xwayland on a Wayland desktop) or Wayland itself. Auto
+    takes Wayland, if the desktop is one and draws the window frames, unless
+    the decoder is VLC Hardware, which draws into an X11 window."""
+
+    AUTO = auto()
+    X11 = auto()
+    WAYLAND = auto()
+
+
+class MpvCpuDecoding(AutoName):
+    """Hardware MPV decoding on the CPU rather than the GPU, its frames still
+    drawn by OpenGL. Software MPV has no GPU in it at all. Auto decodes a new
+    video on the CPU when there's no room for it in video memory."""
+
+    AUTO = auto()
+    ON = auto()
+    OFF = auto()
+
+
+class MpvPictureQuality(AutoName):
+    """How Hardware MPV scales the picture: the cheapest way, mpv's own way, or,
+    on Auto, by the size it's drawn at. See mpv_player/quality.py."""
+
+    AUTO = auto()
+    FAST = auto()
+    HIGH = auto()
+
+
+class GLLineFix(AutoName):
+    """Windows, GL output: a window with an alpha channel, which some drivers
+    show without the black rows they leave at its bottom. Auto is on for
+    NVIDIA."""
+
+    AUTO = auto()
+    ON = auto()
+    OFF = auto()
+
+
+class SeekAim(Enum):
+    """What a seek is for, which says how exact it has to be."""
+
+    # other videos following one, a loop, a skip, a place put back
+    EXACT = auto()
+    # a bookmark, a chapter, a time typed in
+    MARK = auto()
+    # the bar, a seek key, a random place
+    HAND = auto()
+    # A frame step. The time is worked out from the frame rate, which is only an
+    # average: a driver that can step by the video's own frames does that instead,
+    # and says where it landed (see VideoBlock.step_frame).
+    NEXT_FRAME = auto()
+    PREVIOUS_FRAME = auto()
 
 
 class UnsavedChangesMode(AutoName):
@@ -521,6 +756,13 @@ class ColorScheme(AutoName):
     SYSTEM = auto()
     LIGHT = auto()
     DARK = auto()
+
+
+# behind the videos: the colour scheme's window colour, or a colour picked
+# (playlist/background_color)
+class Background(AutoName):
+    THEME = auto()
+    CUSTOM = auto()
 
 
 class ScreenshotFormat(AutoName):

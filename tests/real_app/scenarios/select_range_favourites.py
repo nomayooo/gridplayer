@@ -7,18 +7,18 @@ Favourites.
 
 
 def _click(d, cell, modifier):
-    from PyQt5.QtCore import QPoint, Qt
-    from PyQt5.QtTest import QTest
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
 
     # the middle of the picture, above the controls
     where = QPoint(cell.width() // 2, cell.height() // 3)
     d.ctx.active_block = cell
-    QTest.mouseClick(cell, Qt.LeftButton, modifier, where)
+    QTest.mouseClick(cell, Qt.MouseButton.LeftButton, modifier, where)
     d.pump()
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
+    from PyQt6.QtCore import Qt
 
     from gridplayer.models.favourites import Favourites
     from gridplayer.settings import Settings
@@ -32,24 +32,26 @@ def scenario(d):
         d.wait_until(lambda cell=cell: cell.is_playable, f"{cell.title} plays")
     a, b, c = cells
 
-    _click(d, a, Qt.ControlModifier)
+    _click(d, a, Qt.KeyboardModifier.ControlModifier)
     d.check("a picked", [x.is_selected for x in cells] == [True, False, False])
 
-    _click(d, c, Qt.ShiftModifier)
+    _click(d, c, Qt.KeyboardModifier.ShiftModifier)
     d.check("a to c picked", [x.is_selected for x in cells] == [True, True, True])
 
     # as a file manager: from a again, to b now, c let go
-    _click(d, b, Qt.ShiftModifier)
+    _click(d, b, Qt.KeyboardModifier.ShiftModifier)
     d.check("a to b only", [x.is_selected for x in cells] == [True, True, False])
 
-    _click(d, c, Qt.ShiftModifier)
+    _click(d, c, Qt.KeyboardModifier.ShiftModifier)
     d.check("a to c again", [x.is_selected for x in cells] == [True, True, True])
 
     # Ctrl+Click a lets it go, the range now from it; Ctrl+Shift+Click on
     # it adds it back, b and c kept, where Shift+Click would let them go
-    _click(d, a, Qt.ControlModifier)
+    _click(d, a, Qt.KeyboardModifier.ControlModifier)
     d.check("b and c left", [x.is_selected for x in cells] == [False, True, True])
-    _click(d, a, Qt.ControlModifier | Qt.ShiftModifier)
+    _click(
+        d, a, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    )
     d.check("a added", [x.is_selected for x in cells] == [True, True, True])
     d.shot("three picked")
 

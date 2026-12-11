@@ -4,12 +4,14 @@ Ctrl+Shift+M takes away the one last gone to; and Bookmarks in the video's menu 
 
 
 def _press(d, key, modifiers=None):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     QTest.keyClick(
-        QApplication.focusWidget() or d.player, key, modifiers or Qt.NoModifier
+        QApplication.focusWidget() or d.player,
+        key,
+        modifiers or Qt.KeyboardModifier.NoModifier,
     )
     d.pump()
 
@@ -20,8 +22,8 @@ def _at(d, a, ms, what):
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication
 
     from gridplayer.player.managers.menu import MenuManager
 
@@ -34,26 +36,30 @@ def scenario(d):
 
     for ms in (3_000, 9_000, 15_000):
         _at(d, a, ms, f"at {ms // 1000}s")
-        _press(d, Qt.Key_M)
+        _press(d, Qt.Key.Key_M)
 
     times = [b.time_ms for b in a.bookmarks]
     d.check("three marked with M", len(times) == 3, times)
 
     _at(d, a, 5_000, "at 5s")
-    _press(d, Qt.Key_Period, Qt.AltModifier)
+    _press(d, Qt.Key.Key_Period, Qt.KeyboardModifier.AltModifier)
     d.wait_until(lambda: abs(a.time - times[1]) < 400, "Alt+. to the next")
 
-    _press(d, Qt.Key_Period, Qt.AltModifier)
+    _press(d, Qt.Key.Key_Period, Qt.KeyboardModifier.AltModifier)
     d.wait_until(lambda: abs(a.time - times[2]) < 400, "and the next")
 
-    _press(d, Qt.Key_Period, Qt.AltModifier)
+    _press(d, Qt.Key.Key_Period, Qt.KeyboardModifier.AltModifier)
     d.wait_until(lambda: abs(a.time - times[0]) < 400, "round to the first")
 
-    _press(d, Qt.Key_Comma, Qt.AltModifier)
+    _press(d, Qt.Key.Key_Comma, Qt.KeyboardModifier.AltModifier)
     d.wait_until(lambda: abs(a.time - times[2]) < 400, "Alt+, round to the last")
 
     _at(d, a, 17_000, "played on to 17s")
-    _press(d, Qt.Key_M, Qt.ControlModifier | Qt.ShiftModifier)
+    _press(
+        d,
+        Qt.Key.Key_M,
+        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+    )
     left = [b.time_ms for b in a.bookmarks]
     d.check("Ctrl+Shift+M takes the one skipped to", left == times[:2], left)
 

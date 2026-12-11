@@ -9,17 +9,17 @@ def _at(d, a, ms, what):
 
 
 def _press(d, key):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     target = QApplication.focusWidget() or d.player
-    QTest.keyClick(target, key, Qt.ControlModifier)
+    QTest.keyClick(target, key, Qt.KeyboardModifier.ControlModifier)
     d.pump(0.3)
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
+    from PyQt6.QtCore import Qt
 
     clip = d.media.clips[0]
     d.open(clip)
@@ -35,7 +35,7 @@ def scenario(d):
     _at(d, a, 4_000, "at 4s")
     d.act(a, "A-B Loop")
     _at(d, a, 3_500, "at 3.5s")
-    _press(d, Qt.Key_Period)
+    _press(d, Qt.Key.Key_Period)
     d.wait_until(lambda: abs(a.time - 2_000) < 400, "one loop: back to its start")
 
     # another, 12-14s, and one begun at 8s
@@ -53,11 +53,11 @@ def scenario(d):
         (2_000, "next round: 2s"),
         (8_000, "next: 8s"),
     ):
-        _press(d, Qt.Key_Period)
+        _press(d, Qt.Key.Key_Period)
         d.wait_until(lambda ms=ms: abs(a.time - ms) < 400, what)
 
     for ms, what in ((2_000, "previous: 2s"), (12_000, "previous round: 12s")):
-        _press(d, Qt.Key_Comma)
+        _press(d, Qt.Key.Key_Comma)
         d.wait_until(lambda ms=ms: abs(a.time - ms) < 400, what)
 
     d.check("still begun", a.video_params.loop_start is not None)

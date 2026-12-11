@@ -8,8 +8,8 @@ its videos. A folder of playlists looked through as the favourites are
 from datetime import datetime
 from pathlib import Path
 
-from PyQt5.QtCore import pyqtSignal
-from PyQt5.QtWidgets import QFileDialog
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtWidgets import QFileDialog
 
 from gridplayer.dialogs.favourites import (
     AddAllFavouritesDialog,

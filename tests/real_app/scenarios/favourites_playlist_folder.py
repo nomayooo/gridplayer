@@ -9,7 +9,7 @@ The folder picker cannot be answered here; what it gives back is set.
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
+    from PyQt6.QtCore import Qt
 
     from gridplayer.dialogs.favourites import ManageFavouritesDialog
     from gridplayer.dialogs.favourites_gallery import FOLDER_SEPARATOR
@@ -76,7 +76,7 @@ def scenario(d):
         d.wait_until(lambda: len(window.gallery.titles()) == 3, "back out")
 
         # Evening's folder picked by its title and opened
-        evening = window.tree.findItems("Evening", Qt.MatchExactly)[0]
+        evening = window.tree.findItems("Evening", Qt.MatchFlag.MatchExactly)[0]
         window.tree.setCurrentItem(evening)
         window.open_selected_and_close()
 

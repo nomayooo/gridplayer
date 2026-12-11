@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QSettings, Qt
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtWidgets import QApplication
 
 from gridplayer.dialogs.subtitle_encoding import SetSubtitleEncodingDialog
 from gridplayer.models.playlist import PlaylistVideoDefaults
@@ -22,6 +22,7 @@ from gridplayer.params.menu import SECTIONS
 from gridplayer.params.settings_bindings import VIDEO_DEFAULT_ATTRS
 from gridplayer.params.settings_fields.choices import subtitle_encodings
 from gridplayer.params.settings_fields.video import VIDEO_FIELDS
+from gridplayer.params.static import VideoTransform
 from gridplayer.params.subtitle_encodings import DEFAULT_ENCODING, SUBTITLE_ENCODINGS
 from gridplayer.player.managers.active_block import (
     LOADING_COMMANDS,
@@ -53,7 +54,9 @@ def _isolated_settings(tmp_path):
     settings = Settings()
     real_settings = settings.settings
 
-    settings.settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    settings.settings = QSettings(
+        str(tmp_path / "test.ini"), QSettings.Format.IniFormat
+    )
 
     yield
 
@@ -239,6 +242,13 @@ class TestTakingHold:
     def test_the_first_video_has_nothing_to_differ_from(self):
         assert not is_reopen_needed(None, Video(uri=URI, subtitle_encoding="KOI8-R"))
 
+    def test_a_turn_is_not(self):
+        """The player's own filter, changed as it plays."""
+
+        assert not is_reopen_needed(
+            Video(uri=URI), Video(uri=URI, transform=VideoTransform.ROTATE_90)
+        )
+
     def test_a_change_reaches_the_videos_already_open(self):
         block = _block("")
 
@@ -339,7 +349,7 @@ class TestTheBox:
         assert dialog.combo.currentData() == DEFAULT_ENCODING
 
     def test_dismissing_it_leaves_the_video_alone(self, monkeypatch):
-        monkeypatch.setattr(SetSubtitleEncodingDialog, "exec_", lambda self: 0)
+        monkeypatch.setattr(SetSubtitleEncodingDialog, "exec", lambda self: 0)
 
         assert SetSubtitleEncodingDialog.get_encoding(encoding="KOI8-R") is None
 
@@ -348,7 +358,7 @@ class TestTheBox:
             dialog.combo.setCurrentIndex(dialog.combo.findData("Windows-1251"))
             return 1
 
-        monkeypatch.setattr(SetSubtitleEncodingDialog, "exec_", _pick)
+        monkeypatch.setattr(SetSubtitleEncodingDialog, "exec", _pick)
 
         assert SetSubtitleEncodingDialog.get_encoding() == "Windows-1251"
 
@@ -363,14 +373,20 @@ class TestTheListFitsOnScreen:
         # maxVisibleItems is ignored while the popup is the platform's own
         assert "combobox-popup: 0" in combo.styleSheet()
         # and a combo's list is built with its scroll bar off
-        assert combo.view().verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+        assert (
+            combo.view().verticalScrollBarPolicy()
+            == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
 
     def test_the_box_the_menu_opens_is_capped_the_same_way(self):
         dialog = SetSubtitleEncodingDialog()
 
         assert dialog.combo.maxVisibleItems() == MAX_VISIBLE_COMBO_ITEMS
         assert "combobox-popup: 0" in dialog.combo.styleSheet()
-        assert dialog.combo.view().verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+        assert (
+            dialog.combo.view().verticalScrollBarPolicy()
+            == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
 
     def test_the_short_lists_keep_the_popup_the_platform_draws(self):
         form = SettingsForm(VIDEO_FIELDS)

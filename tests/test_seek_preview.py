@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QPoint, Qt
-from PyQt5.QtGui import QColor, QImage
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtGui import QColor, QImage
 
 from gridplayer.models.seek_mark import SeekMark, SeekMarkKind
 from gridplayer.utils import seek_preview
@@ -30,7 +30,7 @@ FILE = Path("/videos/a.mp4").absolute()
 
 
 def _picture(width=320, height=180, color="#3070c0"):
-    picture = QImage(width, height, QImage.Format_RGB32)
+    picture = QImage(width, height, QImage.Format.Format_RGB32)
     picture.fill(QColor(color))
     return picture
 
@@ -38,7 +38,7 @@ def _picture(width=320, height=180, color="#3070c0"):
 @pytest.fixture
 def overlay():
     overlay = OverlayBlock()
-    overlay.setAttribute(Qt.WA_DontShowOnScreen)
+    overlay.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     overlay.resize(900, 600)
     overlay.set_color("#ffffff")
     overlay.set_position(27000, LENGTH)

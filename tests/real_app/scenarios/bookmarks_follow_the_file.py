@@ -9,9 +9,9 @@ from pathlib import Path
 
 
 def scenario(d):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtTest import QTest
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     from gridplayer.settings import Settings
     from gridplayer.utils.bookmarks import file_key
@@ -32,7 +32,7 @@ def scenario(d):
 
     d.run(a, "active", "seek", 4_000)
     d.wait_until(lambda: abs(a.time - 4_000) < 400, "at 4s")
-    QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key_M)
+    QTest.keyClick(QApplication.focusWidget() or d.player, Qt.Key.Key_M)
     d.pump()
     marked = [b.time_ms for b in a.bookmarks]
     d.check("one marked", len(marked) == 1, marked)

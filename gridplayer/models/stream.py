@@ -1,6 +1,6 @@
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from gridplayer.utils.track_language import parse_preferences, pick_by_language
@@ -79,6 +79,20 @@ class Stream:
     init_fragment: StreamFragment | None = None
     duration: float = 0.0
     origin: StreamOrigin | None = None
+    # How much the host gives at full speed in one request, the rest of a file
+    # asked for to its end being slowed to about its bit rate (yt-dlp's
+    # http_chunk_size, on YouTube's): the proxy asks for it in pieces this
+    # size. None where it's asked for as it is.
+    piece_size: int | None = None
+    # A live DASH manifest, to be followed: VLC does, mpv can't. For mpv the proxy
+    # serves it as live HLS ("dash_live"), the video at most max_height tall, and
+    # the picture and the sound in each language as playlists of their own:
+    # rendition "video", "audio:en", see stream_proxy.dash_live.
+    is_live_dash: bool = False
+    max_height: int = 0
+    rendition: str | None = None
+    # and its sound by the languages asked for, as they're typed in the settings
+    languages_asked: str = ""
 
     @property
     def is_adaptive(self) -> bool:
@@ -95,13 +109,52 @@ class Stream:
     def is_complex(self) -> bool:
         """Stream carries data that does not fit into a proxy URL query."""
 
-        return bool(self.audio_tracks or self.fragments or self.duration)
+        return bool(
+            self.audio_tracks
+            or self.fragments
+            or self.duration
+            or self.piece_size
+            or self.max_height
+            or self.languages_asked
+            or self.rendition is not None
+        )
 
     @property
     def is_refreshable(self) -> bool:
         """Stream knows where it came from, so its URLs can be renewed."""
 
         return self.origin is not None
+
+    @property
+    def has_fragmented_file(self) -> bool:
+        """The picture or the sound that will be played of this is a file in fragments."""
+
+        return self.protocol == "http_hls" or (
+            bool(self.audio_tracks) and self.audio_tracks.best[1].protocol == "http_hls"
+        )
+
+    def as_file(self) -> "Stream":
+        """A file in fragments, for what can open one as it is and has no need of the
+        playlist made of it for VLC."""
+
+        return replace(self, protocol="http") if self.protocol == "http_hls" else self
+
+    def apart(self) -> tuple["Stream", str, "Stream"]:
+        """The picture with no sound, the best of its sound and that one's name,
+        for a stream with separate audio tracks.
+
+        Noted on the sound is which it is, so that it can be found again once
+        renewed.
+        """
+
+        name, audio_track = self.audio_tracks.best
+
+        if self.origin is not None:
+            audio_track = replace(
+                audio_track, origin=replace(self.origin, audio_track=name)
+            )
+
+        return replace(self, audio_tracks=None), name, audio_track
 
 
 class Streams:

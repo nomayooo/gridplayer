@@ -2,7 +2,7 @@
 own at the bottom of the tree."""
 
 import pytest
-from PyQt5.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication
 
 import gridplayer.widgets.keymap_tree_view as tree_module
 from gridplayer.params.gestures import (
@@ -80,7 +80,7 @@ def test_moving_a_video_is_only_shown(editor, mocker):
 
 def test_the_drop_key_is_picked_from_the_few_there_are(editor, mocker):
     menus = []
-    mocker.patch.object(CustomMenu, "exec_", lambda menu, *_: menus.append(menu))
+    mocker.patch.object(CustomMenu, "exec", lambda menu, *_: menus.append(menu))
 
     editor._show_action_menu(GESTURE_DROP_SWITCH, None)
 
@@ -97,7 +97,7 @@ def test_the_drop_key_is_picked_from_the_few_there_are(editor, mocker):
 
 def test_a_drag_row_offers_a_drag_not_shortcuts(editor, mocker):
     menus = []
-    mocker.patch.object(CustomMenu, "exec_", lambda menu, *_: menus.append(menu))
+    mocker.patch.object(CustomMenu, "exec", lambda menu, *_: menus.append(menu))
 
     editor._show_action_menu(GESTURE_PAN, None)
 
@@ -169,3 +169,19 @@ def test_alt_is_told_of_on_linux(mocker, dialog_class, is_linux):
 
     assert dialog._ok_button.isEnabled()
     assert bool(dialog._note_label.text()) is is_linux
+
+
+def test_a_click_shared_with_show_big_is_told_of_not_taken():
+    dialog = AddMouseShortcutDialog(
+        action_title="Pause",
+        path=["Video"],
+        existing_shortcuts=[],
+        conflict_map={},
+        shared_map={"Middle Click": [("Show Big", "Show Big")]},
+    )
+
+    dialog._mouse_field.set_sequence("Middle Click")
+
+    assert dialog._ok_button.isEnabled()
+    assert not dialog._warning_frame.isVisibleTo(dialog)
+    assert dialog._note_label.text() == ("On a video in the strip, Show Big takes it.")

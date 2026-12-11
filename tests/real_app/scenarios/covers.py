@@ -17,7 +17,7 @@ def scenario(d):
     import os
     from pathlib import Path
 
-    from PyQt5.QtGui import QColor, QImage
+    from PyQt6.QtGui import QColor, QImage
 
     from gridplayer.models.cover_sources import CoverSource, CoverSources
     from gridplayer.models.favourites import FavouriteVideo
@@ -31,7 +31,7 @@ def scenario(d):
         '<html><body><div class="result"><img src="/pics/a.png"></div></body></html>'
     )
     (site / "pics").mkdir(exist_ok=True)
-    red = QImage(64, 36, QImage.Format_RGB32)
+    red = QImage(64, 36, QImage.Format.Format_RGB32)
     red.fill(QColor("red"))
     red.save(str(site / "pics" / "a.png"))
     base = d.serve(site)

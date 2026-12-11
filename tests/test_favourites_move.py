@@ -2,7 +2,7 @@
 whatever they are shown sorted by: videos and folders, with all a folder
 holds."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -195,7 +195,7 @@ class TestWhereTo:
 
 
 def _at(day):
-    return datetime(2026, 1, day, tzinfo=timezone.utc)
+    return datetime(2026, 1, day, tzinfo=UTC)
 
 
 class TestWhileSorted:

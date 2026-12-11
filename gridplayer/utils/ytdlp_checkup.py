@@ -21,7 +21,7 @@ import logging
 import re
 import shutil
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from streamlink import Streamlink
@@ -30,15 +30,17 @@ from yt_dlp.globals import supported_js_runtimes
 from yt_dlp.version import __version__ as YT_DLP_VERSION
 
 from gridplayer.utils.checkup import Check, CheckResult, CheckStatus, Checkup
-from gridplayer.utils.cookies import RewindingBuffer, merged_with
+from gridplayer.utils.cookies import RewindingBuffer, is_of_site, merged_with
 from gridplayer.utils.js_runtime import configured_dir, ytdl_js_runtimes
 from gridplayer.utils.network import (
     apply_to_streamlink,
     fetch_capped,
     ytdl_network_opts,
 )
+from gridplayer.utils.network_errors import log_failure
 from gridplayer.utils.percent_re import untangle_percent_re
 from gridplayer.utils.qt import translate
+from gridplayer.utils.url_resolve.resolver_yt_dlp import ytdl_client_opts
 
 # yt-dlp patches urllib3 as it is imported; see utils/percent_re.py
 untangle_percent_re()
@@ -177,8 +179,9 @@ class YouTubeCheckup(Checkup):
         if released is None:
             return CheckResult(CheckStatus.PASSED, YT_DLP_VERSION)
 
-        age = (datetime.now(tz=timezone.utc).date() - released).days
+        age = (datetime.now(tz=UTC).date() - released).days
 
+        #: the yt-dlp version, as "2025.10.22"
         summary = translate(
             "yt-dlp Checkup", "{VERSION}, released {DAYS} days ago"
         ).format(VERSION=YT_DLP_VERSION, DAYS=age)
@@ -227,6 +230,7 @@ class YouTubeCheckup(Checkup):
         if installed:
             return CheckResult(
                 CheckStatus.WARNING,
+                #: RUNTIMES is JavaScript engines found, as "Deno 1.40"
                 translate("yt-dlp Checkup", "{RUNTIMES} is too old for yt-dlp").format(
                     RUNTIMES=_runtime_list(installed.values())
                 ),
@@ -269,12 +273,15 @@ class YouTubeCheckup(Checkup):
         others = [other for key, other in usable.items() if key != name]
 
         if others:
+            #: PATH is the JavaScript engine's program; OTHERS is other engines found,
+            #: as "Node 20.1"
             hint = translate(
                 "yt-dlp Checkup",
                 "Running {PATH}. Also installed: {OTHERS}, which yt-dlp"
                 " ranks lower and will not use.",
             ).format(PATH=_runtime_path(info), OTHERS=_runtime_list(others))
         else:
+            #: PATH is the JavaScript engine's program
             hint = translate("yt-dlp Checkup", "Running {PATH}").format(
                 PATH=_runtime_path(info)
             )
@@ -333,6 +340,7 @@ class YouTubeCheckup(Checkup):
                 ),
             )
 
+        #: COOKIES is a number; DOMAINS is sites, as ".youtube.com"
         stored = translate("yt-dlp Checkup", "{COOKIES} cookies for {DOMAINS}").format(
             COOKIES=sum(count for _, count in domains),
             DOMAINS=", ".join(domain for domain, _ in domains),
@@ -341,19 +349,21 @@ class YouTubeCheckup(Checkup):
         if not self._are_cookies_enabled:
             return CheckResult(
                 CheckStatus.WARNING,
+                #: STORED is as "12 cookies for .youtube.com"
                 translate("yt-dlp Checkup", "{STORED}, but switched off").format(
                     STORED=stored
                 ),
                 translate(
                     "yt-dlp Checkup",
                     "The rest of the checkup runs without them, as playback"
-                    ' would. Tick "Use stored cookies" to have them sent.',
+                    ' would. Turn on "Use cookies" to have them sent.',
                 ),
             )
 
         if self._cookie_header is None:
             return CheckResult(
                 CheckStatus.WARNING,
+                #: STORED is as "12 cookies for .youtube.com"
                 translate("yt-dlp Checkup", "{STORED}, none of them still good").format(
                     STORED=stored
                 ),
@@ -385,6 +395,7 @@ class YouTubeCheckup(Checkup):
         except OSError as e:
             return CheckResult(
                 CheckStatus.FAILED,
+                #: ERROR is the system's error
                 translate("yt-dlp Checkup", "Could not reach YouTube: {ERROR}").format(
                     ERROR=e
                 ),
@@ -429,11 +440,12 @@ class YouTubeCheckup(Checkup):
         except DownloadError as e:
             return _resolve_failure(_last_line(str(e)))
         except Exception as e:
-            self._log.exception("yt-dlp checkup - resolve failed")
+            log_failure(self._log, "yt-dlp checkup - resolve failed", e)
             return CheckResult(CheckStatus.FAILED, str(e))
 
         formats = self._video_info.get("formats") or []
 
+        #: how many formats yt-dlp found for the test video, and its title
         summary = translate("yt-dlp Checkup", '{FORMATS} formats for "{TITLE}"').format(
             FORMATS=len(formats), TITLE=self._video_info.get("title") or TEST_VIDEO_URL
         )
@@ -441,6 +453,7 @@ class YouTubeCheckup(Checkup):
         if logger.warnings:
             return CheckResult(
                 CheckStatus.WARNING,
+                #: SUMMARY is as "18 formats for …"
                 translate("yt-dlp Checkup", "{SUMMARY}, with warnings").format(
                     SUMMARY=summary
                 ),
@@ -478,6 +491,7 @@ class YouTubeCheckup(Checkup):
         except OSError as e:
             return CheckResult(
                 CheckStatus.FAILED,
+                #: ERROR is the system's error
                 translate(
                     "yt-dlp Checkup", "Could not reach the stream: {ERROR}"
                 ).format(ERROR=e),
@@ -489,6 +503,7 @@ class YouTubeCheckup(Checkup):
         if not read:
             return CheckResult(
                 CheckStatus.FAILED,
+                #: STATUS is an HTTP status code
                 translate(
                     "yt-dlp Checkup", "The stream answered {STATUS} but sent nothing"
                 ).format(STATUS=status),
@@ -496,6 +511,8 @@ class YouTubeCheckup(Checkup):
 
         return CheckResult(
             CheckStatus.PASSED,
+            #: a test download worked: its HTTP status code, its size, and the format,
+            #: as yt-dlp names it ("18")
             translate(
                 "yt-dlp Checkup", "HTTP {STATUS}, {KIB} KiB from format {FORMAT}"
             ).format(
@@ -554,6 +571,7 @@ class YouTubeCheckup(Checkup):
 
         if jar is not None:
             options["cookiefile"] = RewindingBuffer(jar.dump())
+            options.update(ytdl_client_opts(has_cookies=True))
 
         with YoutubeDL(options) as ydl:
             return ydl.extract_info(TEST_VIDEO_URL, download=False)
@@ -713,6 +731,7 @@ def _barren_folder_note(js_runtime_path: str | None = None) -> str:
     if answered_here:
         return ""
 
+    #: FOLDER is the folder set on this page
     return translate(
         "yt-dlp Checkup",
         "Nothing named deno, node, qjs or bun is in {FOLDER}, which this"
@@ -747,6 +766,7 @@ def _minimum_version_hint(too_old: dict) -> str:
         f"{name} {_version_text(supported_js_runtimes.value[name])}" for name in too_old
     )
 
+    #: WANTED is engines with the oldest version taken, as "Deno 2.0"
     return translate("yt-dlp Checkup", "yt-dlp needs {WANTED} or newer.").format(
         WANTED=wanted
     )
@@ -769,11 +789,7 @@ def _youtube_domains(jar) -> list[tuple[str, int]]:
 
 
 def _is_youtube_domain(domain: str) -> bool:
-    host = domain.lstrip(".")
-
-    return any(
-        host == site or host.endswith(f".{site}") for site in YOUTUBE_COOKIE_SITES
-    )
+    return any(is_of_site(domain, site) for site in YOUTUBE_COOKIE_SITES)
 
 
 def _sample_format(video_info):
@@ -831,6 +847,7 @@ def _resolve_failure(message: str) -> CheckResult:
 
 
 def _fetch_failure(status: int, sample_format) -> CheckResult:
+    #: FORMAT is the format, as yt-dlp names it ("18")
     summary = translate(
         "yt-dlp Checkup", "The stream answered HTTP {STATUS} for {FORMAT}"
     ).format(STATUS=status, FORMAT=_format_name(sample_format))
