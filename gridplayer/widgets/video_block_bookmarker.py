@@ -5,8 +5,9 @@ the file they are in (see BookmarksRegistry): a cell gone on to another
 file finds them again when it comes back. A jump to one is the viewer's
 own seek, the same as a click on the bar, so one inside a sponsor is
 played rather than skipped. Next and Previous go round them: past the last
-to the first, and before the first to the last. A loop narrows them down to itself, as it
-does the chapters. One past the end of what plays -- marked on another
+to the first, and before the first to the last, the whole video's, a loop
+or not: one outside the loop playing is gone to as a click on the bar goes
+there. One past the end of what plays -- marked on another
 cut of a stream -- is kept, but is nowhere to go.
 
 The bookmarks themselves are the block's (VideoBlock.bookmarks); this is
@@ -248,12 +249,11 @@ class Bookmarker(VideoBlockPart):
         if not bookmarks:
             return False
 
-        # round to the first past the last, as Next Loop goes round
+        # round to the first past the last, as Next Loop goes round; not
+        # narrowed down to a loop, which would leave a loop with one bookmark
+        # in it, or none, nowhere to go on to
         index = next_bookmark_cycling(
-            bookmarks,
-            self._block.arriving_time,
-            self._block.loop_start,
-            self._block.loop_end,
+            bookmarks, self._block.arriving_time, 0, self._block.video_driver.length
         )
 
         if index is None:
@@ -273,10 +273,7 @@ class Bookmarker(VideoBlockPart):
             return False
 
         index = previous_bookmark_cycling(
-            bookmarks,
-            self._block.arriving_time,
-            self._block.loop_start,
-            self._block.loop_end,
+            bookmarks, self._block.arriving_time, 0, self._block.video_driver.length
         )
 
         if index is None:
