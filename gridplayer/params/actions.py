@@ -1496,6 +1496,12 @@ ACTIONS = MappingProxyType(
             "func": ("active", "screenshot.take"),
             "show_if": "is_active_has_video",
         },
+        "Find Cover": {
+            "title": translate("Actions", "Find Cover"),
+            "icon": "screenshot",
+            "func": ("active", "cover.find"),
+            "show_if": "is_active_local_file",
+        },
         "New Random Frame": {
             "title": translate("Actions", "New Random Cover Frame"),
             "icon": "screenshot",

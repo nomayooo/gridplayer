@@ -6,8 +6,8 @@ settings say.
 A video with no cover of its own shows a frame of it instead, if one was
 taken and kept (see utils.frame_covers) and the settings say so: one whose
 cover is looked for and not found, and one not looked for. A frame is
-taken only when asked: here by New Random Cover Frame, or in Manage
-Favourites."""
+taken only when asked: here by Find Cover (none found) or New Random Cover
+Frame, or in Manage Favourites."""
 
 from pathlib import Path
 
@@ -34,6 +34,10 @@ class CoverControl(VideoBlockPart):
         self._is_frame_cover = False
         self._is_new_frame = False
         self._is_listening_frames = False
+
+        # the cover looked for anew by Find Cover, by its key
+        self._find_key: str | None = None
+        self._is_listening_find = False
 
         # the cover being set from a link, by its key
         self._url_key: str | None = None
@@ -141,6 +145,81 @@ class CoverControl(VideoBlockPart):
         )
 
         self._ask_frame(uri, is_cover=is_cover, is_again=True)
+
+    def find(self):
+        """Its cover looked for anew, whatever its path, as Manage
+        Favourites' Find Covers for Selected does: one found kept in place
+        of any before and shown where that was. None found: a frame taken
+        of it, if frames are wanted and none is kept."""
+
+        uri = self._uri()
+
+        if uri is None:
+            return
+
+        rule = covers.rule_from_settings()
+
+        if not rule.usable_sources:
+            self._block.overlay.show_cover_note(
+                translate("Covers", "Set where covers are looked for in Settings")
+            )
+            return
+
+        fetcher = covers.fetcher()
+
+        if not self._is_listening_find:
+            fetcher.found.connect(self._on_find_came)
+            self._is_listening_find = True
+
+        # what video_set asked for is asked anew here: come, it is this one's
+        self._key = None
+
+        self._block.overlay.show_cover_note(
+            translate("Covers", "Looking for cover..."), is_lasting=True
+        )
+        self._find_key = fetcher.cover(rule, uri.stem, is_again=True)
+
+    def _on_find_came(self, key: str, image):
+        if key != self._find_key:
+            return
+
+        self._find_key = None
+        params = self._block.video_params
+        overlay = self._block.overlay
+        is_waiting = params is not None and bool(params.is_cover_wanted)
+
+        if image is not None:
+            if is_waiting:
+                # its own now, not the frame
+                self._frame_key = None
+                self._is_frame_cover = False
+                overlay.clear_cover_note()
+                overlay.set_cover(image)
+            else:
+                overlay.show_cover_note(translate("Covers", "Cover found"))
+
+            self._forget_thumbnail()
+            self.playback_changed()
+            return
+
+        uri = self._uri()
+
+        if uri is None or not self.is_frame_wanted:
+            overlay.show_cover_note(translate("Covers", "No cover found"))
+            return
+
+        # a frame kept of it: shown, or there to be had
+        if is_waiting and not self.is_shown and self._show_kept_frame(uri):
+            return
+
+        if covers.is_kept(frame_covers.frame_key(uri)):
+            overlay.show_cover_note(translate("Covers", "No cover found"))
+            return
+
+        overlay.show_cover_note(
+            translate("Covers", "No cover found, taking a frame..."), is_lasting=True
+        )
+        self._ask_frame(uri, is_cover=is_waiting and not self.is_shown, is_again=True)
 
     def set_from_url_dialog(self):
         """Its cover set from a link asked for (Set Cover from URL)."""
@@ -300,6 +379,11 @@ class CoverControl(VideoBlockPart):
         if self._is_listening_frames:
             frame_covers.fetcher().found.disconnect(self._on_frame)
             self._is_listening_frames = False
+
+        if self._is_listening_find:
+            covers.fetcher().found.disconnect(self._on_find_came)
+            self._is_listening_find = False
+        self._find_key = None
 
         if self._is_listening_url:
             fetcher = covers.fetcher()
