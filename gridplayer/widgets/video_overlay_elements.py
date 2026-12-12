@@ -1722,8 +1722,9 @@ class OverlayProgressBar(OverlayBar):
 
         width, other_width = loop_mark_widths()
         color = QColor(self._loop_color)
-        # 100 for none set yet; those waiting have 1 for none
-        has_end = self.loop_end <= 1
+        # 100 for none set yet, and 1 in the Bookmarks window with no loop at
+        # all, from 0; those waiting have 1 for none
+        has_end = self.loop_end < 1 or (self.loop_end == 1 and self.loop_start > 0)
 
         # the whole loops tinted, under every marker: those waiting their
         # turn under the one playing

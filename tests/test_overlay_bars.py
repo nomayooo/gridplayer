@@ -285,6 +285,16 @@ class TestLoopMarks:
         assert image.pixel(150, self.UNDER) != bare.pixel(150, self.UNDER)
         assert image.pixel(50, self.UNDER) == bare.pixel(50, self.UNDER)
 
+    def test_no_loop_from_start_to_end_is_nothing_to_mark(self, seek_bar):
+        """As the Bookmarks window has it with no loop set."""
+
+        bare = _over_dark_picture(seek_bar)
+
+        seek_bar.loop_start = 0
+        seek_bar.loop_end = 1.0
+
+        assert _over_dark_picture(seek_bar) == bare
+
     def test_the_widths_out_of_the_box_3_and_2(self):
         assert loop_mark_widths() == (LOOP_MARK_WIDTH, OTHER_LOOP_MARK_WIDTH)
 
