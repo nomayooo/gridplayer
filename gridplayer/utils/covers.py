@@ -754,6 +754,21 @@ class CoverFetcher(QObject):
 
         return key
 
+    def set_from_image(self, rule: CoverRule, name: str, data: bytes) -> str:
+        """The cover of a file of this name set to this picture, kept in
+        place of any kept before: come as found, and searched (True), at
+        once. The key it comes as."""
+
+        key = cover_key(rule, name)
+
+        if key in self._asked:
+            self.cancel(key)
+
+        keep_cover(key, data)
+        self._on_came(key, QImage.fromData(data), True)
+
+        return key
+
     def _fetch_url(self, key: str, url: str):
         try:
             data, why = picture_at(url)

@@ -379,6 +379,8 @@ SECTIONS = MappingProxyType(
                     "Deinterlace Mode - Phosphor",
                     "Deinterlace Mode - Film NTSC (IVTC)",
                 ),
+                "Find Cover",
+                "Set Current Frame as Cover",
                 "New Random Frame",
                 "Set Cover from URL",
                 "---",

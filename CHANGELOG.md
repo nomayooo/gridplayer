@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Find Cover and Set Current Frame as Cover in a video's Video menu: its cover looked for again whatever its path, or a frame taken as its cover where none is found and frames are on; or the frame shown now kept as its own cover ([#86](https://github.com/nomayooo/gridplayer/pull/86))
 - Open in New Window, beside Open in Manage Favourites and Open Playlist Folder: those selected opened as Open opens them, but what Open would put in this window goes into a new GridPlayer window instead, paused, a folder naming it, this window left as it is even when empty; Sort by moved up beside View to make room ([#82](https://github.com/nomayooo/gridplayer/pull/82))
 - Set Cover from URL..., in Manage Favourites for the one video selected and in a video's Video menu, sets its cover to the picture at a link pasted in: a picture's own link, a web page's share picture, or a picture file on this computer ([#79](https://github.com/nomayooo/gridplayer/pull/79))
 - Pick several videos and folders at once in the covers view of Manage Favourites and Open Playlist Folder, with Ctrl-click, Shift-click, dragging round them or Ctrl+A, each framed in blue, so Find Covers for Selected, New Random Frame for Selected, Open and Remove work on all of them ([#78](https://github.com/nomayooo/gridplayer/pull/78)), ([#80](https://github.com/nomayooo/gridplayer/pull/80))

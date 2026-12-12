@@ -1,6 +1,7 @@
 """Screenshots of a video block: the frame asked of the player, and the file
 it is saved into off the GUI thread."""
 
+from collections import deque
 from datetime import datetime
 from functools import partial
 
@@ -27,6 +28,10 @@ class ScreenshotControl(VideoBlockPart):
         self._jobs: set[ScreenshotJob] = set()
         self._is_quiet = False
 
+        # what each frame asked of the player is for, in the order asked:
+        # True for the cover (Set Current Frame as Cover), False to save
+        self._is_for_cover: deque[bool] = deque()
+
     @only_initialized
     @only_with_video_tacks
     def take(self, is_quiet=False):
@@ -35,9 +40,22 @@ class ScreenshotControl(VideoBlockPart):
         # than not. Quiet says so on the video's overlay instead.
         self._is_quiet = is_quiet
 
+        self._is_for_cover.append(False)
+        self._block.video_driver.take_screenshot()
+
+    @only_initialized
+    @only_with_video_tacks
+    def take_for_cover(self):
+        """The frame shown now made its cover, as it is shown."""
+
+        self._is_for_cover.append(True)
         self._block.video_driver.take_screenshot()
 
     def taken(self, frame, view):
+        if self._is_for_cover and self._is_for_cover.popleft():
+            self._block.cover.set_from_frame(frame, view)
+            return
+
         if frame is None:
             self._report_failure(
                 translate("Warning", "There is no video frame to take a screenshot of")
