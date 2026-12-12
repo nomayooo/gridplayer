@@ -63,29 +63,49 @@ BAR_PAST_FULL_FADE = 0.45
 BAR_FULL_MARK_MIX = 0.45
 BAR_FULL_SNAP_PX = 3
 
-# Loops are marked by full-height lines at their start and end, each loop's
-# pair in a colour of its own, as "[" at its start and "]" at its end: the
-# one playing, or being made, wider. Each line is centred on its time.
+# Loops are marked the way bookmarks are, by a marker pointing down at its
+# place, here hanging in the bar itself from its top: each loop's pair in a
+# colour of its own, the one playing, or being made, wider. A loop with both
+# its ends set has the bar between them tinted in its colour as well, which
+# says which way each marker faces.
 #
 # The colours are light and far apart in hue, and none of them red, pink or
 # the bookmarks' amber; no one colour stands out against every bar there is
 # (the red played, the blue under the mouse, the green of a reddish video,
-# the light rest), so each line is edged in black, which does, at 4:1 or
+# the light rest), so each marker is rimmed in black, which does, at 4:1 or
 # more against each of those, and the colour at 13:1 or more against it.
 LOOP_COLORS = ("#ffeb3b", "#18ffff", "#76ff03", "#b388ff", "#ffffff")
 LOOP_MARK_EDGE_COLOR = "#000000"
-# how far the top and bottom of a "[" or "]" reach in, and how thick
-LOOP_MARK_TAB_LENGTH = 4
-LOOP_MARK_TAB_THICKNESS = 2
+# how much of the bar's height a marker hangs down, to the tip of its point
+LOOP_MARK_HEIGHT = 0.65
+# how far the tint of a whole loop lets the bar through: the one playing
+# stronger than those waiting
+LOOP_TINT_ALPHA = 0.55
+OTHER_LOOP_TINT_ALPHA = 0.4
 
 
 def loop_mark_widths() -> tuple[int, int]:
-    """How wide the loop playing is marked, as set, and the others: a pixel
-    less, never under one."""
+    """How wide the marker of the loop playing is across its middle, as set,
+    and the others': a pixel less, never under one."""
 
     width = max(1, Settings().get("player/loop_mark_width"))
 
     return width, max(1, width - 1)
+
+
+def loop_marker_size(width: int, bar_height: int) -> "MarkerSize":
+    """A loop marker for the width set, in a bar this tall, shaped as a
+    bookmark's: its sides on whole pixels, as far out as the width again and
+    a pixel more, and its point a pixel longer than half its width."""
+
+    height = max(3, round(bar_height * LOOP_MARK_HEIGHT))
+    half_width = width + 1 + (0.5 if width % 2 else 0)
+
+    return MarkerSize(
+        half_width=half_width,
+        height=height,
+        point=min(height / 2, half_width + 1),
+    )
 
 
 def loop_color(index: int) -> str:
@@ -98,8 +118,7 @@ def loop_color(index: int) -> str:
 SELECTION_COLOR = "#2f80ed"
 
 # A chapter is marked the way mpv marks it: a wedge cut into the top and the
-# bottom edge of the bar, which leaves the middle of it to the loop marks'
-# full-height lines.
+# bottom edge of the bar, which leaves the middle of it to the loop markers.
 CHAPTER_NOTCH_DEPTH = 3
 
 # The wedges narrow along with the bar, down to a 1px tick, so a small cell
@@ -1702,22 +1721,33 @@ class OverlayProgressBar(OverlayBar):
         self.draw_chapter_notches(painter)
 
         width, other_width = loop_mark_widths()
+        color = QColor(self._loop_color)
+        # 100 for none set yet; those waiting have 1 for none
+        has_end = self.loop_end <= 1
 
-        # the loops waiting their turn under the one playing
-        for start, end, color in self._other_loops:
-            if start > 0:
-                self.draw_loop_mark(painter, start, QColor(color), other_width, 1)
+        # the whole loops tinted, under every marker: those waiting their
+        # turn under the one playing
+        for start, end, other_color in self._other_loops:
             if end < 1:
-                self.draw_loop_mark(painter, end, QColor(color), other_width, -1)
+                self.tint_loop(painter, start, end, other_color, OTHER_LOOP_TINT_ALPHA)
+
+        if has_end:
+            self.tint_loop(
+                painter, self.loop_start, self.loop_end, color, LOOP_TINT_ALPHA
+            )
+
+        for start, end, other_color in self._other_loops:
+            if start > 0:
+                self.draw_loop_mark(painter, start, QColor(other_color), other_width)
+            if end < 1:
+                self.draw_loop_mark(painter, end, QColor(other_color), other_width)
 
         # and the one playing
-        color = QColor(self._loop_color)
-
         if self.loop_start > 0:
-            self.draw_loop_mark(painter, self.loop_start, color, width, 1)
+            self.draw_loop_mark(painter, self.loop_start, color, width)
 
-        if self.loop_end < 100:
-            self.draw_loop_mark(painter, self.loop_end, color, width, -1)
+        if has_end:
+            self.draw_loop_mark(painter, self.loop_end, color, width)
 
     def _filled_parts(self, is_hovered):
         """What is played from the left, and under the mouse up to it."""
@@ -1741,31 +1771,36 @@ class OverlayProgressBar(OverlayBar):
             (QRect(played, 0, mouse - played, height), self.color_ahead),
         ]
 
-    def draw_loop_mark(self, painter, fraction, color, width, inward):
-        """A full-height line centred on where a loop starts or ends, its top
-        and bottom reaching in towards the rest of the loop (inward 1 for a
-        start, -1 for an end), as "[" or "]", all of it edged in black."""
+    def tint_loop(self, painter, start, end, color, alpha):
+        """The bar from where a loop starts to where it ends in its colour,
+        the bar showing through."""
 
-        x = math.ceil(self.width() * fraction) - width // 2
-        height = self.height()
+        left = math.ceil(self.width() * start)
+        right = math.ceil(self.width() * end)
 
-        line = QRect(x, 0, width, height)
-        tab_x = x + width if inward > 0 else x - LOOP_MARK_TAB_LENGTH
-        tabs = [
-            QRect(tab_x, 0, LOOP_MARK_TAB_LENGTH, LOOP_MARK_TAB_THICKNESS),
-            QRect(
-                tab_x,
-                height - LOOP_MARK_TAB_THICKNESS,
-                LOOP_MARK_TAB_LENGTH,
-                LOOP_MARK_TAB_THICKNESS,
-            ),
-        ]
+        tint = QColor(color)
+        tint.setAlphaF(alpha)
 
-        edge = QColor(LOOP_MARK_EDGE_COLOR)
-        for part in (line, *tabs):
-            painter.fillRect(part.adjusted(-1, -1, 1, 1), edge)
-        for part in (line, *tabs):
-            painter.fillRect(part, color)
+        painter.fillRect(QRect(left, 0, right - left, self.height()), tint)
+
+    def draw_loop_mark(self, painter, fraction, color, width):
+        """A marker hanging from the top of the bar, shaped as a bookmark's,
+        its point on where a loop starts or ends, rimmed in black."""
+
+        size = loop_marker_size(width, self.height())
+        # on a pixel's middle, as the line it replaced was, an odd width
+        # sharp
+        x = math.ceil(self.width() * fraction) + (0.5 if width % 2 else 0)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        draw_bookmark_marker(
+            painter,
+            marker_shape(x, 0.5, size),
+            [color],
+            QColor(LOOP_MARK_EDGE_COLOR),
+        )
+        painter.restore()
 
     def draw_hovered_chapter(self, painter):
         """Set the chapter under the mouse apart from the rest of the bar."""
