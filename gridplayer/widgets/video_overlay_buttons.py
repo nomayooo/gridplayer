@@ -13,7 +13,11 @@ from PyQt6.QtGui import QColor, QCursor, QFontMetrics, QPainter
 from PyQt6.QtWidgets import QWIDGETSIZE_MAX
 
 from gridplayer.utils.qt import QABC
-from gridplayer.widgets.video_overlay_elements import OverlayWidget, mixed_color
+from gridplayer.widgets.video_overlay_elements import (
+    TITLE_FILL_ALPHA,
+    OverlayWidget,
+    mixed_color,
+)
 from gridplayer.widgets.video_overlay_icons import (
     draw_bookmark_off,
     draw_bookmark_on,
@@ -212,6 +216,9 @@ class OverlayExitButton(OverlayButton):
 
 
 class OverlayParametersButton(OverlayButton):
+    # beside the title, as see-through as its box
+    fill_alpha = TITLE_FILL_ALPHA
+
     def icon(self, rect, painter, color_fg, color_bg):
         return draw_sliders(rect, painter, color_fg, color_bg)
 

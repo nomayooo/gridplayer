@@ -81,7 +81,8 @@ if [ ! -d "$VLC_EMBED_SRC" ]; then
     fi
 
     rm -rf "$VLC_UNPACKED"
-    unzip -oq "$VLC_ZIP" -d "$VLC_UNPACKED"
+    # by Python: the runners' Git Bash no longer has unzip
+    python -m zipfile -e "$VLC_ZIP" "$VLC_UNPACKED"
 
     mkdir -p "$VLC_EMBED_SRC/plugins"
 
@@ -165,7 +166,8 @@ rm -rf "$LICENSES_DIR"
 mkdir -p "$LICENSES_DIR"
 
 cp "$ROOT_DIR/LICENSE" "$LICENSES_DIR/GridPlayer-GPL-3.0.txt"
-unzip -p "$VLC_ZIP" "vlc-$VLC_VERSION/COPYING.txt" > "$LICENSES_DIR/VLC-GPL-2.0.txt"
+python -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))' \
+    "$VLC_ZIP" "vlc-$VLC_VERSION/COPYING.txt" > "$LICENSES_DIR/VLC-GPL-2.0.txt"
 cp "$LIBMPV_LICENSES"/* "$LICENSES_DIR"
 
 cat > "$LICENSES_DIR/SOURCES.txt" <<EOF
