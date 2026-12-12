@@ -1502,6 +1502,13 @@ ACTIONS = MappingProxyType(
             "func": ("active", "cover.find"),
             "show_if": "is_active_local_file",
         },
+        "Set Current Frame as Cover": {
+            "title": translate("Actions", "Set Current Frame as Cover"),
+            "icon": "screenshot",
+            "func": ("active", "screenshot.take_for_cover"),
+            "show_if": "is_active_local_file",
+            "enable_if": "is_active_has_video",
+        },
         "New Random Frame": {
             "title": translate("Actions", "New Random Cover Frame"),
             "icon": "screenshot",

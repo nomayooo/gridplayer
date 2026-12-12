@@ -11,12 +11,14 @@ Frame, or in Manage Favourites."""
 
 from pathlib import Path
 
+from PyQt6.QtCore import QBuffer, QIODevice, Qt
 from PyQt6.QtGui import QImage
 
 from gridplayer.params.static import VideoInitialState
 from gridplayer.settings import Settings
 from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.qt import translate
+from gridplayer.utils.screenshots import frame_image, remove_frame_file
 from gridplayer.widgets.video_block_guards import VideoBlockPart
 
 
@@ -258,6 +260,44 @@ class CoverControl(VideoBlockPart):
         )
         self._url_key = fetcher.set_from_url(covers.rule_from_settings(), uri.stem, url)
 
+    def set_from_frame(self, frame, view):
+        """Its cover set to the frame shown now (Set Current Frame as
+        Cover), as it is shown, kept in place of any before, or a frame:
+        shown where that was, as one set from a link is. The frame is what
+        a screenshot takes: a PNG file VLC wrote, or the picture itself."""
+
+        # VLC says none could be taken with no file, the others with None
+        is_taken = frame is not None and frame != ""
+
+        try:
+            data = _cover_data(frame, view) if is_taken else None
+        except OSError:
+            data = None
+        finally:
+            if isinstance(frame, str) and is_taken:
+                remove_frame_file(frame)
+
+        uri = self._uri()
+
+        if uri is None:
+            return
+
+        if data is None:
+            self._block.overlay.show_cover_note(
+                translate("Covers", "No frame to set as the cover")
+            )
+            return
+
+        fetcher = covers.fetcher()
+
+        if not self._is_listening_url:
+            fetcher.found.connect(self._on_url_found)
+            fetcher.not_set.connect(self._on_url_not_set)
+            self._is_listening_url = True
+
+        self._url_key = covers.cover_key(covers.rule_from_settings(), uri.stem)
+        fetcher.set_from_image(covers.rule_from_settings(), uri.stem, data)
+
     def _on_url_found(self, key: str, image):
         if key != self._url_key or image is None:
             return
@@ -492,3 +532,22 @@ class CoverControl(VideoBlockPart):
 
         if overlay.has_cover:
             overlay.set_cover(None)
+
+
+def _cover_data(frame, view) -> bytes | None:
+    """The frame as it is shown, no wider than a frame cover, as a JPEG."""
+
+    image = frame_image(frame, view)
+
+    if image.width() > frame_covers.MAX_WIDTH:
+        image = image.scaledToWidth(
+            frame_covers.MAX_WIDTH, Qt.TransformationMode.SmoothTransformation
+        )
+
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+
+    if not image.save(buffer, "JPG", 90):
+        return None
+
+    return bytes(buffer.data())

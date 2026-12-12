@@ -436,13 +436,36 @@ def _write_frame(
         shutil.copyfile(source, path)
         return
 
+    image = frame_image(source, view)
+
+    extension = FORMAT_EXTENSIONS[image_format].upper()
+    quality = jpg_quality if image_format == ScreenshotFormat.JPG else -1
+
+    # False is all QImage says, whether the folder is not writable or,
+    # in a build that left the plugin out, there is no JPG writer at all
+    if not image.save(str(path), extension, quality):
+        raise OSError(f"Cannot write {extension} image to {path}")
+
+
+def frame_image(source: str | QImage, view: ScreenshotView | None) -> QImage:
+    """The frame as it is shown: a PNG file VLC wrote turned as the view
+    says, cut down to it and shaped back, as a screenshot is."""
+
+    is_file = isinstance(source, str)
     image = QImage(source) if is_file else source
 
     if image.isNull():
         raise OSError(f"Cannot read the frame from {source}")
 
+    # a frame handed over as an image is already the way it is shown
+    turn = view.orientation if is_file and view is not None else None
+
     if turn is not None:
         image = transformed_image(image, turn)
+
+    rect, shape = (
+        (None, None) if view is None else view.cut(image.width(), image.height())
+    )
 
     if rect is not None:
         image = image.copy(rect)
@@ -454,13 +477,7 @@ def _write_frame(
             Qt.TransformationMode.SmoothTransformation,
         )
 
-    extension = FORMAT_EXTENSIONS[image_format].upper()
-    quality = jpg_quality if image_format == ScreenshotFormat.JPG else -1
-
-    # False is all QImage says, whether the folder is not writable or,
-    # in a build that left the plugin out, there is no JPG writer at all
-    if not image.save(str(path), extension, quality):
-        raise OSError(f"Cannot write {extension} image to {path}")
+    return image
 
 
 def transformed_image(image: QImage, transform: VideoTransform) -> QImage:
