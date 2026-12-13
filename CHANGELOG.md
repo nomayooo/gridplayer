@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- Loops marked on the seek bar by markers shaped as the bookmarks', hanging from its top in each loop's colour, in place of [ and ]; a whole loop's part of the bar tinted in its colour, the one playing more ([#87](https://github.com/nomayooo/gridplayer/pull/87))
 - Make the Parameters button beside a video's name as see-through as the name's box ([#85](https://github.com/nomayooo/gridplayer/pull/85))
 - Take in upstream GridPlayer's latest: Qt 6, MPV as the default driver, the Video Parameters window, Free Tiles and Mosaic, undo in Edit Grid, Recently Closed, picture controls and volume past 100%. Our Duplicate and Delete File stay. With one video shown, its name goes in front of the window's title. Grid Undo is Ctrl+Alt+Z and Redo Ctrl+Y outside the editors, and Bring to Front and Send to Back are Ctrl+Alt+Click and Ctrl+Alt+Shift+Click ([#83](https://github.com/nomayooo/gridplayer/pull/83))
 - Set Loop End with no start set makes a loop from the start of the video to there, instead of doing nothing ([#56](https://github.com/nomayooo/gridplayer/pull/56))

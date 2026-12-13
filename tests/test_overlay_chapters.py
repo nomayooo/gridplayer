@@ -160,7 +160,7 @@ class TestTheNotches:
 
         assert with_marks != without
 
-    def test_the_notch_leaves_the_middle_of_the_bar_to_the_loop_marks(self, overlay):
+    def test_the_notch_leaves_the_middle_of_the_bar_to_the_loop_markers(self, overlay):
         bar = overlay.progress_bar
         x = round(bar.width() * 40000 / LENGTH)
         middle = bar.height() // 2

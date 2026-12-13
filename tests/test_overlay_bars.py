@@ -13,7 +13,8 @@ from gridplayer.widgets.video_overlay_elements import (
     BOX_RADIUS,
     LOOP_COLORS,
     LOOP_MARK_EDGE_COLOR,
-    LOOP_MARK_TAB_LENGTH,
+    LOOP_TINT_ALPHA,
+    OTHER_LOOP_TINT_ALPHA,
     OverlayLabel,
     OverlayProgressBar,
     OverlayVolumeBar,
@@ -158,12 +159,35 @@ def _line_at(image, x, y):
 WAITING_COLOR = LOOP_COLORS[1]
 
 
+def _mixed(under, color, alpha):
+    under, color = QColor(under), QColor(color)
+
+    return tuple(
+        round(u + (c - u) * alpha)
+        for u, c in zip(
+            (under.red(), under.green(), under.blue()),
+            (color.red(), color.green(), color.blue()),
+        )
+    )
+
+
+def _rgb(image, x, y):
+    pixel = QColor(image.pixel(x, y))
+
+    return pixel.red(), pixel.green(), pixel.blue()
+
+
 class TestLoopMarks:
-    """On the 200px bar: the loop playing from 50px to 100px, another
-    waiting from 150px to 180px."""
+    """On the 200px bar, 23px tall: the loop playing from 50px to 100px,
+    another waiting from 150px to 180px. A marker hangs from the top of the
+    bar, as a bookmark's does over it, pointing down at its time."""
+
+    # a row through a marker's sides, and one under its point
+    SIDES = 4
+    UNDER = 20
 
     @pytest.fixture
-    def image(self, seek_bar):
+    def image(self, seek_bar, bare):
         seek_bar.loop_start = 0.25
         seek_bar.loop_end = 0.5
         seek_bar.loop_color = loop_color(0)
@@ -171,44 +195,108 @@ class TestLoopMarks:
 
         return _over_dark_picture(seek_bar)
 
+    @pytest.fixture
+    def bare(self, seek_bar):
+        """The same bar before its loops are set."""
+
+        return _over_dark_picture(seek_bar)
+
     @pytest.mark.parametrize("x", [50, 100])
     def test_the_loop_playing_in_its_colour_and_widest(self, image, x):
-        assert _line_at(image, x, image.height() // 2) == (
-            loop_color(0),
-            LOOP_MARK_WIDTH,
-        )
+        # within its rim
+        assert _line_at(image, x, self.SIDES) == (loop_color(0), 7)
 
     @pytest.mark.parametrize("x", [150, 180])
     def test_one_waiting_in_its_own_colour_both_ends(self, image, x):
-        assert _line_at(image, x, image.height() // 2) == (
+        assert _line_at(image, x, self.SIDES) == (WAITING_COLOR, 4)
+
+    @pytest.mark.parametrize("x", [50, 100])
+    def test_pointed_at_its_time(self, image, x):
+        """Its point a pixel wide, where the line it replaced was centred."""
+
+        tip = 13
+
+        assert QColor(image.pixel(x, tip)).name() == loop_color(0)
+        assert QColor(image.pixel(x - 1, tip)).name() != loop_color(0)
+        assert QColor(image.pixel(x + 1, tip)).name() != loop_color(0)
+
+    @pytest.mark.parametrize("x", [50, 150])
+    def test_hangs_from_the_top_leaving_the_bottom_to_the_bar(self, image, x):
+        assert QColor(image.pixel(x, self.UNDER)).name() not in (
+            loop_color(0),
             WAITING_COLOR,
-            OTHER_LOOP_MARK_WIDTH,
         )
 
-    @pytest.mark.parametrize(("x", "width"), [(50, 3), (150, 2)])
-    def test_each_line_edged_in_black(self, image, x, width):
-        middle = image.height() // 2
-        left = x - width // 2 - 1
-        right = left + width + 1
+    @pytest.mark.parametrize(("x", "half"), [(50, 4), (150, 3)])
+    def test_rimmed_in_black(self, image, x, half):
+        """Its sides and its top darker than the bar beside it."""
 
-        for edge in (left, right):
-            assert QColor(image.pixel(edge, middle)).name() == LOOP_MARK_EDGE_COLOR
+        bar = QColor(image.pixel(30, self.SIDES)).lightness()
 
-    def test_a_start_reaches_in_to_the_right_an_end_to_the_left(self, image):
-        """As "[" and "]": the top of each, a pixel down."""
+        for side in (x - half, x + half):
+            assert QColor(image.pixel(side, self.SIDES)).lightness() < bar / 2
 
-        start_tab = 50 - LOOP_MARK_WIDTH // 2 + LOOP_MARK_WIDTH + 1
-        end_tab = 100 - LOOP_MARK_WIDTH // 2 - 2
+        assert QColor(image.pixel(x, 0)).name() == LOOP_MARK_EDGE_COLOR
 
-        assert QColor(image.pixel(start_tab, 1)).name() == loop_color(0)
-        assert QColor(image.pixel(end_tab, 1)).name() == loop_color(0)
-        # and not out the other way
-        outside_start = 50 - LOOP_MARK_WIDTH // 2 - 3
-        assert QColor(image.pixel(outside_start, 1)).name() != loop_color(0)
+    def test_a_whole_loop_playing_tints_the_bar_between_its_ends(self, image, bare):
+        for x in (60, 75, 95):
+            assert _rgb(image, x, self.UNDER) == pytest.approx(
+                _mixed(bare.pixel(x, self.UNDER), loop_color(0), LOOP_TINT_ALPHA),
+                abs=2,
+            )
 
-    def test_the_lines_are_3_and_2_pixels(self):
+    def test_one_waiting_less(self, image, bare):
+        for x in (155, 175):
+            assert _rgb(image, x, self.UNDER) == pytest.approx(
+                _mixed(bare.pixel(x, self.UNDER), WAITING_COLOR, OTHER_LOOP_TINT_ALPHA),
+                abs=2,
+            )
+
+    @pytest.mark.parametrize("x", [20, 49, 101, 140, 181, 199])
+    def test_nothing_tinted_outside_them(self, image, bare, x):
+        assert image.pixel(x, self.UNDER) == bare.pixel(x, self.UNDER)
+
+    def test_a_loop_begun_is_not_tinted(self, seek_bar):
+        """With its start alone set: the one playing, or one waiting with
+        its end at the end of the video."""
+
+        bare = _over_dark_picture(seek_bar)
+
+        seek_bar.loop_start = 0.25
+        seek_bar.loop_end = 100
+        seek_bar.other_loops = ((0.75, 1.0, WAITING_COLOR),)
+
+        image = _over_dark_picture(seek_bar)
+
+        assert _line_at(image, 50, self.SIDES)[0] == seek_bar.loop_color
+        assert _line_at(image, 150, self.SIDES)[0] == WAITING_COLOR
+
+        for x in (60, 120, 160, 199):
+            assert image.pixel(x, self.UNDER) == bare.pixel(x, self.UNDER)
+
+    def test_the_loop_playing_to_the_very_end_is_tinted(self, seek_bar):
+        bare = _over_dark_picture(seek_bar)
+
+        seek_bar.loop_start = 0.5
+        seek_bar.loop_end = 1.0
+
+        image = _over_dark_picture(seek_bar)
+
+        assert image.pixel(150, self.UNDER) != bare.pixel(150, self.UNDER)
+        assert image.pixel(50, self.UNDER) == bare.pixel(50, self.UNDER)
+
+    def test_no_loop_from_start_to_end_is_nothing_to_mark(self, seek_bar):
+        """As the Bookmarks window has it with no loop set."""
+
+        bare = _over_dark_picture(seek_bar)
+
+        seek_bar.loop_start = 0
+        seek_bar.loop_end = 1.0
+
+        assert _over_dark_picture(seek_bar) == bare
+
+    def test_the_widths_out_of_the_box_3_and_2(self):
         assert loop_mark_widths() == (LOOP_MARK_WIDTH, OTHER_LOOP_MARK_WIDTH)
-        assert LOOP_MARK_TAB_LENGTH >= 3
 
     def test_as_wide_as_set(self, seek_bar, stored):
         stored.set("player/loop_mark_width", 6)
@@ -219,8 +307,8 @@ class TestLoopMarks:
 
         image = _over_dark_picture(seek_bar)
 
-        assert _line_at(image, 50, image.height() // 2) == (loop_color(0), 6)
-        assert _line_at(image, 150, image.height() // 2) == (WAITING_COLOR, 5)
+        assert _line_at(image, 50, self.SIDES) == (loop_color(0), 12)
+        assert _line_at(image, 150, self.SIDES) == (WAITING_COLOR, 11)
 
     def test_one_pixel_wide_the_others_too(self, stored):
         stored.set("player/loop_mark_width", 1)
