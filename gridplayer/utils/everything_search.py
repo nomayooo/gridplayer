@@ -117,7 +117,7 @@ def search_text(
     terms = ["file:"]
 
     if folder is not None:
-        location = str(PureWindowsPath(folder))
+        location = str(PureWindowsPath(str(folder)))
 
         if is_recursive:
             terms.append(quoted(location.rstrip("\\") + "\\"))

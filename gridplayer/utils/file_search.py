@@ -190,7 +190,7 @@ def _asked(words, folder, is_recursive, rules, everything) -> list[Path]:
     if total > len(found):
         _log.info(f"Everything found {total}, {len(found)} of them taken")
 
-    within = None if folder is None else PureWindowsPath(folder)
+    within = None if folder is None else PureWindowsPath(str(folder))
 
     kept = []
 
