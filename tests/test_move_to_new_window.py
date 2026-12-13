@@ -629,6 +629,21 @@ class TestMovingOut:
         assert not any(b.close.called for b in blocks)
         path.unlink()
 
+    def test_a_list_opened_in_one_with_its_cell(self, manager, started):
+        from gridplayer.models.media_list import ListItem, MediaList
+        from gridplayer.models.video import Video
+
+        media_list = MediaList(name="dandy", items=(ListItem(uri=HERE),))
+        video = Video(uri=HERE, list_id=media_list.id, list_index=0)
+
+        assert manager.cmd_open_list_in_new_window(video, media_list, "dandy")
+
+        path, moved = _handed_over(started)
+        assert moved.title == "dandy"
+        assert [m.media_list.id for m in moved.cells] == [media_list.id]
+        assert moved.cells[0].cell.video.list_id == media_list.id
+        path.unlink()
+
     def test_none_to_open_no_window(self, manager, started):
         assert manager.cmd_open_in_new_window([]) is False
         assert started == []

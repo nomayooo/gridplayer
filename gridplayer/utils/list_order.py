@@ -49,6 +49,19 @@ def published_of(item: ListItem) -> int | None:
     return None if item.details is None else item.details.published
 
 
+def modified_of(item: ListItem) -> int | None:
+    """When a file was last changed, in nanoseconds since the epoch; None
+    for a link, or a file that is not there."""
+
+    if not isinstance(item.uri, Path):
+        return None
+
+    try:
+        return item.uri.stat().st_mtime_ns
+    except (OSError, ValueError):
+        return None
+
+
 def sorted_items(items, sort: ListSort, base: Path | None = None) -> list[ListItem]:
     """The items in that order; the ones it cannot tell apart as they were."""
 
@@ -69,6 +82,9 @@ def sorted_items(items, sort: ListSort, base: Path | None = None) -> list[ListIt
     elif sort == ListSort.PUBLISHED:
         # newest first
         items.sort(key=lambda item: _sort_down(published_of(item)))
+    elif sort == ListSort.MODIFIED:
+        # newest first, what is not a file there last
+        items.sort(key=lambda item: _sort_down(modified_of(item)))
     elif sort == ListSort.SHUFFLE:
         random.shuffle(items)
 

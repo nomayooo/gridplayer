@@ -545,6 +545,8 @@ def _source_txt(media_list: MediaList) -> str:
         ListSourceKind.FOLDER: translate("Dialog - Playlist lists", "Folder"),
         ListSourceKind.FILE: translate("Dialog - Playlist lists", "File"),
         ListSourceKind.URL: translate("Dialog - Playlist lists", "Link"),
+        #: Source column: a list of the files with some words in their names
+        ListSourceKind.SEARCH: translate("Dialog - Playlist lists", "Search"),
     }[source.kind]
 
     # read again from it each time the playlist opens

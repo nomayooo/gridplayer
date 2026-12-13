@@ -20,6 +20,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     field_validator,
 )
 
@@ -350,14 +351,33 @@ class ListSource(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     kind: ListSourceKind
+    # a folder, a list file or a link; for a search, the words searched for
     location: str | Path
-    # a folder's subfolders were read as well
+    # a folder's subfolders were read as well; a search's folders'
     is_recursive: bool = False
+
+    # a search's: the folders searched in, or none for the whole computer,
+    # searched by Everything
+    folders: tuple[Path, ...] = ()
 
     @field_validator("location", mode="after")
     @classmethod
-    def _pathas_path(cls, location: Any) -> Any:
+    def _pathas_path(cls, location: Any, info: ValidationInfo) -> Any:
+        if info.data.get("kind") == ListSourceKind.SEARCH:
+            return str(location)
+
         return as_path(location)
+
+    @field_validator("folders", mode="after")
+    @classmethod
+    def _folders_as_paths(cls, folders: Any) -> Any:
+        return tuple(Path(folder) for folder in folders)
+
+    @property
+    def is_everywhere(self) -> bool:
+        """A search of the whole computer."""
+
+        return self.kind == ListSourceKind.SEARCH and not self.folders
 
 
 def is_linked_by_default(source: ListSource | None) -> bool:

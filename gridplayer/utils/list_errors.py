@@ -121,6 +121,11 @@ _LOCAL_KINDS_BY_TYPE = (
     (ReadErrorKind.NO_ACCESS, {"PermissionError"}),
 )
 
+# what is read from this computer's own files
+_LOCAL_SOURCES = frozenset(
+    (ListSourceKind.FILE, ListSourceKind.FOLDER, ListSourceKind.SEARCH)
+)
+
 _HTTP_ERROR_TYPES = frozenset(("HTTPStatusError", "HTTPError"))
 _SITE_ERROR_TYPES = frozenset(("DownloadError", "ExtractorError"))
 
@@ -191,7 +196,7 @@ def read_error_of(error: BaseException, source: ListSource | None) -> ReadError:
 
     names = set().union(*(_type_names(each) for each in chain))
 
-    if source_kind in (ListSourceKind.FILE, ListSourceKind.FOLDER):
+    if source_kind in _LOCAL_SOURCES:
         for kind, kind_names in _LOCAL_KINDS_BY_TYPE:
             if names & kind_names:
                 return found(kind)

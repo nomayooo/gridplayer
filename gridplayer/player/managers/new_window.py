@@ -51,6 +51,7 @@ class NewWindowManager(ManagerBase):
             "selected_cells": self._selected_blocks,
             "move_to_new_window": self.cmd_move_to_new_window,
             "open_in_new_window": self.cmd_open_in_new_window,
+            "open_list_in_new_window": self.cmd_open_list_in_new_window,
             "open_files_in_new_window": self.cmd_open_files_in_new_window,
             "open_new_window": self.cmd_open_new_window,
             "open_moved_cells": self.open_moved_cells,
@@ -252,6 +253,22 @@ class NewWindowManager(ManagerBase):
             cells=[
                 MovedCell(cell=VideoBlockMime(id=str(uuid4()), video=video))
                 for video in videos
+            ],
+            title=title,
+        )
+
+        return self._start_new_window(moved)
+
+    def cmd_open_list_in_new_window(self, video, media_list, title=None) -> bool:
+        """A cell playing a list opened in a new window of its own, the list
+        taken along; this one left as it is."""
+
+        moved = MovedCells(
+            cells=[
+                MovedCell(
+                    cell=VideoBlockMime(id=str(uuid4()), video=video),
+                    media_list=media_list,
+                )
             ],
             title=title,
         )

@@ -1483,6 +1483,9 @@ def _list_icon(group: ListInput) -> str:
     if kind == ListSourceKind.FILE:
         return "add-files"
 
+    if kind == ListSourceKind.SEARCH:
+        return "zoom"
+
     return "add-folder"
 
 
