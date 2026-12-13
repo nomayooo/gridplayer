@@ -101,7 +101,7 @@ def test_a_folder_gone_through_finds_the_named_media(tmp_path):
 
 
 def test_subfolders_are_searched_when_asked(tmp_path):
-    _touch(tmp_path, "a dandy.mp4", "sub/b dandy.mp4", ".hidden/c dandy.mp4")
+    _touch(tmp_path, "a dandy.mp4", "sub/b dandy.mp4", ".Trash-1000/c dandy.mp4")
 
     source = search_source("dandy", [tmp_path], is_recursive=True)
     items = read_search(source, RULES, everything=_NoEverything)
