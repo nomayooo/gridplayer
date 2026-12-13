@@ -402,11 +402,10 @@ class TestJumping:
         assert block.time == 30000
         assert synced == [30000]
 
-    def test_one_that_goes_nowhere_gives_the_others_nothing_to_follow(self, block):
-        # within a loop none of them is in
+    def test_one_that_goes_nowhere_gives_the_others_nothing_to_follow(self, make_block):
+        # past the end of what plays, marked on another cut of a stream
+        block = make_block(bookmarks=(Bookmark(time_ms=LENGTH + 5000),))
         block.seek(45000)
-        block.loop.set_start_time(40000)
-        block.loop.set_end_time(50000)
 
         synced = []
         block.sync_time.connect(synced.append)
@@ -450,29 +449,51 @@ class TestTheLoop:
 
         assert reachable == [False, True, False]
 
-    def test_next_and_previous_pass_them_over_going_round_within_it(self, looped):
+    def test_next_and_previous_go_on_past_it_to_the_whole_video_s(self, looped):
+        """Narrowed down to the loop, a loop with one bookmark in it, or
+        none, would leave them nowhere to go on to."""
+
         looped.bookmarker.next()
         assert looped.time == 30000
 
-        # round to the only one within it, not out to those beyond
         looped.bookmarker.next()
-        assert looped.time == 30000
+        assert looped.time == 50000
 
+        # round to the first, before the loop
+        looped.bookmarker.next()
+        assert looped.time == 10000
+
+        # and back round to the last
         looped.bookmarker.previous()
-        assert looped.time == 30000
+        assert looped.time == 50000
         assert not any(n.startswith("No ") for n in looped.notices)
 
-    def test_none_within_it_says_so(self, make_block):
+    def test_none_within_it_goes_to_one_outside_it(self, make_block):
         block = make_block(bookmarks=(Bookmark(time_ms=10000),))
         block.seek(25000)
         block.loop.set_start_time(20000)
         block.loop.set_end_time(40000)
 
         block.bookmarker.next()
-        block.bookmarker.previous()
+        assert block.time == 10000
 
-        assert block.time == 25000
-        assert block.notices == ["No next bookmark", "No previous bookmark"]
+        block.bookmarker.previous()
+        assert block.time == 10000
+        assert not any(n.startswith("No ") for n in block.notices)
+
+    def test_another_loop_s_is_gone_to_and_that_loop_plays(self, make_block):
+        block = make_block(bookmarks=(Bookmark(time_ms=10000), Bookmark(time_ms=50000)))
+        for start, end in ((5000, 15000), (45000, 55000)):
+            block.seek(start)
+            block.loop.set_start_time(start)
+            block.seek(end)
+            block.loop.set_end_time(end)
+        block.manual_seek("seek", 12000)
+
+        block.manual_seek("bookmarker.next")
+
+        assert block.time == 50000
+        assert block.video_params.loop_index == 1
 
     def test_a_jump_to_one_out_of_reach_goes_nowhere(self, looped):
         assert looped.bookmarker.seek(0) is False
