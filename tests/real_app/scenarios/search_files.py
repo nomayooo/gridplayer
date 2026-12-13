@@ -52,3 +52,30 @@ def scenario(d):
     )
     d.check("kept sorted by date", media_list.sort == ListSort.MODIFIED)
     d.shot("playing")
+
+    # saved in a playlist, opened again: searched again, a file found since
+    # among the others in its place
+    playlists = d.player._managers_inst["playlist"]
+    path = d.out / "search.gpls"
+    playlists._write_playlist(playlists._make_playlist(), path)
+    d.ctx.commands.force_close_playlist()
+    d.wait_until(lambda: not d.cells, "closed")
+
+    shutil.copy(d.media.clips[1], folder / "newer dandy.mp4")
+    os.utime(folder / "newer dandy.mp4", (2_500_000, 2_500_000))
+
+    d.ctx.commands.load_playlist_file(path)
+    again = d.wait_for_cell("Dandy new.mp4")
+
+    def names():
+        media_list = again.media_list
+        return [] if media_list is None else [i.uri.name for i in media_list.items]
+
+    d.wait_until(lambda: "newer dandy.mp4" in names(), "searched again")
+    d.check(
+        "the words kept, the new file in its place",
+        again.media_list.source.location == "dandy"
+        and names()
+        == ["Dandy new.mp4", "newer dandy.mp4", "middle-DANDY.mp4", "old dandy.mp4"],
+        (again.media_list.source.location, names()),
+    )

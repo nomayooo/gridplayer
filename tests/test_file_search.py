@@ -314,3 +314,22 @@ def test_sorted_by_date_modified_newest_first(tmp_path):
         MediaList(items=tuple(items[:3]), sort=ListSort.MODIFIED, is_reversed=True)
     )
     assert [item.uri for item in oldest_first.items] == [old, middle, new]
+
+
+@pytest.mark.parametrize("folders", [["videos"], []], ids=["folders", "everywhere"])
+@pytest.mark.parametrize("is_relative", [False, True], ids=["absolute", "relative"])
+def test_a_search_list_kept_in_a_playlist_file(tmp_path, folders, is_relative):
+    from gridplayer.models.playlist import Playlist
+
+    source = search_source("dandy bike", [tmp_path / f for f in folders], False)
+    media_list = MediaList.read_from("dandy bike", (), source).model_copy(
+        update={"sort": ListSort.MODIFIED, "is_reversed": True}
+    )
+
+    text = Playlist(lists=[media_list]).dumps(tmp_path if is_relative else None)
+    (again,) = Playlist.parse(text, tmp_path).lists
+
+    assert again.source == source
+    assert again.source.location == "dandy bike"
+    assert (again.sort, again.is_reversed) == (ListSort.MODIFIED, True)
+    assert again.is_linked
