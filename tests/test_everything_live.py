@@ -20,6 +20,27 @@ pytestmark = pytest.mark.skipif(
 # how long Everything may take to see a file just made
 SEEN_WITHIN_S = 120
 
+# how long a fresh one may take to index the runner's drives the first time
+INDEXED_WITHIN_S = 600
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _indexed():
+    """Everything just installed finds nothing until it has read every
+    drive's names once: waited for, as it says it is still loading."""
+
+    deadline = time.monotonic() + INDEXED_WITHIN_S
+
+    while True:
+        try:
+            everything_search.search('file: "gridplayer-nothing-by-this-name"', 1)
+        except everything_search.EverythingError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(5)
+        else:
+            return
+
 
 def _until_found(source, count):
     deadline = time.monotonic() + SEEN_WITHIN_S
