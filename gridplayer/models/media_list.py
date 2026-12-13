@@ -429,6 +429,10 @@ class MediaList(BaseModel):
     items: tuple[ListItem, ...] = ()
     source: ListSource | None = None
 
+    # the favourite of its search it was opened from (Search Files), kept
+    # at the video it has got to as its cells close; None for none
+    favourite_id: UUID4 | None = None
+
     # what was taken off the list by hand of what its source has, for
     # reading the source again not to put it back
     removed: tuple[str | Path, ...] = ()

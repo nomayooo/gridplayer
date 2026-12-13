@@ -75,6 +75,7 @@ from gridplayer.utils.network_errors import log_failure
 from gridplayer.utils.next_file import MAX_MISSING_FILES, ScanRules
 from gridplayer.utils.off_thread import interface_first
 from gridplayer.utils.qt import count_txt, translate
+from gridplayer.utils.search_lists import opened_search_list, search_choice_of
 from gridplayer.utils.url_resolve.static import PLUGIN_URLS
 from gridplayer.utils.web_lists import (
     is_web_list_url,
@@ -523,16 +524,33 @@ class AddVideosManager(ManagerBase):
         finished, where that was begun, paused there if asked; one whose
         file is gone is said to be, the rest added."""
 
-        videos, missing = [], []
+        videos, missing, searches = [], [], []
 
         for favourite in favourites:
+            if favourite.search is not None and not favourite.path.is_file():
+                # the video it had got to gone: the search run again, from
+                # the start
+                self._ctx.commands.run_search(
+                    search_choice_of(favourite.search, False), favourite.search.id
+                )
+                continue
+
             if not favourite.path.is_file():
                 missing.append(str(favourite.path))
                 continue
 
             video = favourite_as_video(favourite, is_paused)
-            if video is not None:
-                videos.append(video)
+            if video is None:
+                continue
+
+            if favourite.search is not None:
+                media_list = self._ctx.lists.add(opened_search_list(favourite))
+                video.list_id = media_list.id
+                video.list_index = 0
+                video.end_action = list_end_action()
+                searches.append(media_list.id)
+
+            videos.append(video)
 
         if missing:
             self.error.emit(
@@ -547,6 +565,10 @@ class AddVideosManager(ManagerBase):
         self._put_in_cells(videos, None)
 
         self._ctx.commands.add_recent_uris([video.uri for video in videos])
+
+        # searched again, the files found since put on, in their places
+        for list_id in searches:
+            self._ctx.commands.read_list_now(list_id)
 
     def _videos_or_their_playlists(self, uris):
         """A video opened from a playlist carries the playlist along in its

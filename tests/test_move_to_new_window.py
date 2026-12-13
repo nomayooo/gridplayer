@@ -644,6 +644,22 @@ class TestMovingOut:
         assert moved.cells[0].cell.video.list_id == media_list.id
         path.unlink()
 
+    def test_lists_taken_along_to_be_read_again(self, manager, started):
+        from gridplayer.models.media_list import ListItem, MediaList
+        from gridplayer.models.video import Video
+
+        media_list = MediaList(items=(ListItem(uri=HERE),))
+        on_list = Video(uri=HERE, list_id=media_list.id)
+        alone = Video(uri=HERE)
+
+        manager.cmd_open_in_new_window([on_list, alone], lists={on_list.id: media_list})
+
+        path, moved = _handed_over(started)
+        assert [m.is_list_to_read for m in moved.cells] == [True, False]
+        assert moved.cells[0].media_list.id == media_list.id
+        assert moved.cells[1].media_list is None
+        path.unlink()
+
     def test_none_to_open_no_window(self, manager, started):
         assert manager.cmd_open_in_new_window([]) is False
         assert started == []
@@ -730,6 +746,21 @@ class TestTakingIn:
         ((taken,),) = receiver.taken
         assert taken.list_id == LIST_HERE
         receiver._ctx.bookmarks.add.assert_called_once_with(HERE, taken.id, bookmarks)
+
+    def test_a_list_to_be_read_again_read_there(self, receiver, tmp_path):
+        cell = VideoBlockMime(id="x", video=Video(uri=HERE))
+        path = _moved_file(
+            tmp_path,
+            MovedCell(cell=cell, media_list=MediaList(), is_list_to_read=True),
+            MovedCell(
+                cell=VideoBlockMime(id="y", video=Video(uri=HERE)),
+                media_list=MediaList(),
+            ),
+        )
+
+        receiver.open_moved_cells(path)
+
+        receiver._ctx.commands.read_list_now.assert_called_once_with(LIST_HERE)
 
     def test_a_file_that_cannot_be_read_is_said(self, receiver, tmp_path):
         path = tmp_path / "moved.json"

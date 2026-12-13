@@ -9,15 +9,8 @@ from pydantic import ValidationError
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QApplication
 
-from gridplayer.dialogs.search_files import (
-    ORDER_NEWEST,
-    ORDER_OLDEST,
-    SearchChoice,
-    SearchFilesDialog,
-)
-from gridplayer.models.media_list import MediaList
+from gridplayer.dialogs.search_files import SearchChoice, SearchFilesDialog
 from gridplayer.models.video import Video
-from gridplayer.params.static import ListSort
 from gridplayer.player.managers.add_videos import list_end_action
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.settings import Settings
@@ -28,9 +21,9 @@ from gridplayer.utils.file_search import (
     search_source,
 )
 from gridplayer.utils.folder_navigator import scan_rules
-from gridplayer.utils.list_order import in_order
 from gridplayer.utils.off_thread import OffThread
 from gridplayer.utils.qt import translate
+from gridplayer.utils.search_lists import search_list
 
 
 def last_search() -> SearchChoice:
@@ -59,27 +52,6 @@ def keep_search(choice: SearchChoice) -> None:
     settings.set("search/new_window", choice.is_new_window)
 
 
-def search_list(choice: SearchChoice, items) -> MediaList:
-    """The list of what was found, in the order asked for: by name, or by
-    when each was last changed; kept in that order as it is read again."""
-
-    source = search_source(choice.words, choice.folders, choice.is_recursive)
-
-    media_list = MediaList.read_from(choice.words, items, source)
-
-    if choice.order in (ORDER_NEWEST, ORDER_OLDEST):
-        media_list = media_list.model_copy(
-            update={
-                "sort": ListSort.MODIFIED,
-                "is_reversed": choice.order == ORDER_OLDEST,
-            }
-        )
-    else:
-        media_list = media_list.model_copy(update={"sort": ListSort.NAME})
-
-    return in_order(media_list)
-
-
 class FileSearchManager(ManagerBase):
     error = pyqtSignal(str)
 
@@ -89,14 +61,17 @@ class FileSearchManager(ManagerBase):
         self._off_thread = OffThread(self)
         self._off_thread.done.connect(self._found)
 
-        # what is being searched for, None while nothing is
+        # what is being searched for, None while nothing is; and the
+        # favourite of the search it is opened from, if it is
         self._searching: SearchChoice | None = None
+        self._favourite_id = None
 
     @property
     def commands(self):
         return {
             "search_files": self.cmd_search_files,
             "is_searching_files": lambda: self._searching is not None,
+            "run_search": self.search,
         }
 
     def cmd_search_files(self):
@@ -114,8 +89,15 @@ class FileSearchManager(ManagerBase):
 
         self.search(choice)
 
-    def search(self, choice: SearchChoice):
+    def search(self, choice: SearchChoice, favourite_id=None):
+        """Searched off the interface thread, and played as it asks; for a
+        favourite of the search, kept as it plays along."""
+
+        if self._searching is not None:
+            return
+
         self._searching = choice
+        self._favourite_id = favourite_id
         QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
 
         source = search_source(choice.words, choice.folders, choice.is_recursive)
@@ -142,7 +124,7 @@ class FileSearchManager(ManagerBase):
             )
             return
 
-        media_list = search_list(choice, items)
+        media_list = search_list(choice, items, self._favourite_id)
 
         try:
             video = Video(

@@ -23,11 +23,11 @@ from gridplayer.player.managers.file_search import (
     FileSearchManager,
     keep_search,
     last_search,
-    search_list,
 )
 from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
 from gridplayer.utils.file_search import EverythingNeededError
+from gridplayer.utils.search_lists import search_list
 
 
 @pytest.fixture(autouse=True)

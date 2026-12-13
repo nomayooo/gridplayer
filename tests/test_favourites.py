@@ -586,10 +586,12 @@ def _block(
     loop_index=0,
     is_outside_loops=False,
     earlier_loop_starts=(),
+    media_list=None,
 ):
     return SimpleNamespace(
         is_local_file=isinstance(uri, Path),
         title=title,
+        media_list=media_list,
         video_params=SimpleNamespace(
             uri=uri,
             loops=list(loops),

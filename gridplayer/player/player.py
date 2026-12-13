@@ -355,6 +355,8 @@ class Player(QWidget, ManagersManager):
             ],
             "favourites": [
                 ("error", "dialogs.error"),
+                ("video_blocks.videos_removed", "keep_search_places"),
+                ("window_state.closing", "keep_search_places"),
             ],
             "session": [
                 ("window_state.closing", "cleanup"),

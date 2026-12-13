@@ -13,6 +13,7 @@ from datetime import datetime
 from math import inf
 from pathlib import Path
 from typing import Annotated, Literal, TypeVar
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, RootModel
 
@@ -25,6 +26,20 @@ LoopSpan = tuple[int, int | None]
 
 # where a folder is: the index of each folder down to it, () for the top
 FolderPath = tuple[int, ...]
+
+
+class FavouriteSearch(BaseModel):
+    """A search a favourite plays along (Search Files): the words a file's
+    name has to have, the folders looked in, none for the whole computer,
+    and the order the files play in; its video the one it had got to."""
+
+    # kept by this, not by its video, which changes as it plays along
+    id: UUID = Field(default_factory=uuid4)
+    words: str
+    folders: list[Path] = Field(default_factory=list)
+    is_recursive: bool = True
+    # "name", "newest" or "oldest" (dialogs.search_files)
+    order: str = "name"
 
 
 class FavouriteVideo(BaseModel):
@@ -47,6 +62,9 @@ class FavouriteVideo(BaseModel):
     # when it was added, kept when it is saved again over itself; None for
     # one added before favourites kept it
     added: datetime | None = None
+    # the search it plays along, opened again and searched again, at the
+    # video it had got to; None for a video alone
+    search: FavouriteSearch | None = None
 
 
 class FavouriteFolder(BaseModel):
@@ -59,6 +77,14 @@ class FavouriteFolder(BaseModel):
 FavouriteItem = Annotated[FavouriteVideo | FavouriteFolder, Field(discriminator="kind")]
 
 FavouriteFolder.model_rebuild()
+
+
+def is_search(item) -> bool:
+    return isinstance(item, FavouriteVideo) and item.search is not None
+
+
+def is_video_alone(item) -> bool:
+    return isinstance(item, FavouriteVideo) and item.search is None
 
 
 def added_now() -> datetime:
@@ -106,10 +132,33 @@ class Favourites(RootModel[list[FavouriteItem]]):
 
         for folder, _ in self.folders():
             for item in self.items_at(folder):
-                if isinstance(item, FavouriteVideo) and item.path == path:
+                if is_video_alone(item) and item.path == path:
                     return folder, item
 
         return None
+
+    def find_search(self, search_id: UUID) -> tuple[FolderPath, FavouriteVideo] | None:
+        """The favourite of a search and the folder it is in, None for none."""
+
+        for folder, _ in self.folders():
+            for item in self.items_at(folder):
+                if is_search(item) and item.search.id == search_id:
+                    return folder, item
+
+        return None
+
+    def replace_search(self, video: FavouriteVideo) -> bool:
+        """A search's favourite put where it is, as it has got further; False
+        for none of it there any longer."""
+
+        for folder, _ in self.folders():
+            items = self.items_at(folder)
+            for index, item in enumerate(items):
+                if is_search(item) and item.search.id == video.search.id:
+                    items[index] = video
+                    return True
+
+        return False
 
     def names_of(self, path: Path) -> set[str]:
         """The names a file is a favourite under, in any folder."""
@@ -118,7 +167,7 @@ class Favourites(RootModel[list[FavouriteItem]]):
             item.name
             for folder, _ in self.folders()
             for item in self.items_at(folder)
-            if isinstance(item, FavouriteVideo) and item.path == path
+            if is_video_alone(item) and item.path == path
         }
 
     def put_video(self, folder: FolderPath, video: FavouriteVideo) -> None:
@@ -161,7 +210,10 @@ class Favourites(RootModel[list[FavouriteItem]]):
         )
 
         def is_same(item) -> bool:
-            return isinstance(item, FavouriteVideo) and (item.path, item.name) == (
+            if video.search is not None:
+                return is_search(item) and item.search.id == video.search.id
+
+            return is_video_alone(item) and (item.path, item.name) == (
                 video.path,
                 video.name,
             )

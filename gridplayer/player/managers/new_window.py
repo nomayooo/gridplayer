@@ -242,16 +242,28 @@ class NewWindowManager(ManagerBase):
         for block in blocks:
             block.close()
 
-    def cmd_open_in_new_window(self, videos: list, title: str | None = None) -> bool:
+    def cmd_open_in_new_window(
+        self, videos: list, title: str | None = None, lists: dict | None = None
+    ) -> bool:
         """Videos opened in a new window of their own, as cells moved there
-        are, this one left as it is; the window named, if given a name."""
+        are, this one left as it is; the window named, if given a name.
+
+        lists are those some of them play along, by the video's id: each
+        read again from its source there, as a playlist's are as it opens
+        (a search favourite's, with the video it had got to alone on it)."""
 
         if not videos:
             return False
 
+        lists = lists or {}
+
         moved = MovedCells(
             cells=[
-                MovedCell(cell=VideoBlockMime(id=str(uuid4()), video=video))
+                MovedCell(
+                    cell=VideoBlockMime(id=str(uuid4()), video=video),
+                    media_list=lists.get(video.id),
+                    is_list_to_read=video.id in lists,
+                )
                 for video in videos
             ],
             title=title,
@@ -356,6 +368,9 @@ class NewWindowManager(ManagerBase):
 
             if self._ctx.video_blocks.by_video_id(video.id) is not None:
                 self._ctx.bookmarks.add(video.uri, video.id, moved_cell.cell.bookmarks)
+
+                if moved_cell.is_list_to_read:
+                    self._ctx.commands.read_list_now(video.list_id)
             elif moved_cell.media_list is not None:
                 # a full grid turned it away, and its list with it
                 self._ctx.lists.drop_if_untaken(video.list_id)
