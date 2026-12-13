@@ -361,3 +361,45 @@ def test_a_search_favourite_nobody_could_open_before():
 
     assert favourite.search is None
     assert Path(favourite.path) == HERE
+
+
+class TestSavedWithOthers:
+    """Add All to Favourites and Save Session keep a search as Add to
+    Favourites does."""
+
+    def test_save_session_keeps_the_search(self, stored):
+        media_list = _search_media_list()
+        search_cell = _block(uri=NEW, position=4_000, media_list=media_list)
+        alone = _block(uri=HERE)
+        manager = _manager(blocks=[search_cell, alone])
+        manager._ctx.video_blocks.blocks_for_ids = lambda _ids: [search_cell, alone]
+
+        saved = manager.session_favourites()
+
+        assert [(f.name, f.search is not None) for f in saved] == [
+            ("dandy", True),
+            ("Shown title", False),
+        ]
+        (put,) = manager._ctx.lists.put.call_args.args
+        assert put.favourite_id == saved[0].search.id
+
+        # and opened from the session folder, a search again
+        manager.save_session_favourites("Session", [saved])
+        (session,) = stored["favourites"].root
+        (window,) = session.items
+        assert window.items[0].search == saved[0].search
+
+    def test_add_all_keeps_the_search(self, stored, monkeypatch):
+        monkeypatch.setattr(
+            manager_module.AddAllFavouritesDialog,
+            "ask",
+            Mock(side_effect=lambda **kw: (kw["favourites"], ())),
+        )
+        search_cell = _block(uri=NEW, media_list=_search_media_list())
+        manager = _manager(blocks=[search_cell])
+        manager._ctx.video_blocks.blocks_for_ids = lambda _ids: [search_cell]
+
+        manager.cmd_add_all_to_favourites()
+
+        (added,) = stored["favourites"].root
+        assert (added.name, added.search.words) == ("dandy", "dandy")

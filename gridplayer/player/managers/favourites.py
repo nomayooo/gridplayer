@@ -384,21 +384,31 @@ class FavouritesManager(ManagerBase):
         asked, folder, name = added
         favourites, folder = self._kept_in(favourites, asked, folder)
 
-        favourite = _favourite_of(block, name)
-
-        if search is not None:
-            favourite = favourite.model_copy(update={"search": search})
-
-            # the list kept by it from now on, as it plays along
-            if media_list.favourite_id != search.id:
-                self._ctx.lists.put(
-                    media_list.model_copy(update={"favourite_id": search.id})
-                )
-
-        favourites.put_video(folder, favourite)
+        favourites.put_video(folder, self._favourite_of_cell(block, name))
 
         self._save(favourites)
         self._name_window_if_all(favourites, folder, [block])
+
+    def _favourite_of_cell(self, block, name=None, added=None) -> FavouriteVideo:
+        """A cell as a favourite: the video it plays; or, playing a search,
+        the search, under its words unless named, at the video it has got
+        to, its list kept by it from then on, as it plays along."""
+
+        media_list = block.media_list
+
+        if not is_search_list(media_list):
+            return _favourite_of(block, name, added=added)
+
+        search = favourite_search_of(media_list)
+
+        if media_list.favourite_id != search.id:
+            self._ctx.lists.put(
+                media_list.model_copy(update={"favourite_id": search.id})
+            )
+
+        return _favourite_of(block, name or media_list.name, added=added).model_copy(
+            update={"search": search}
+        )
 
     # search favourites kept at the video they have got to
 
@@ -483,7 +493,8 @@ class FavouritesManager(ManagerBase):
         # sorted by it
         now = added_now()
         favourites.put_videos(
-            folder, _numbered([_favourite_of(block, added=now) for block in files])
+            folder,
+            _numbered([self._favourite_of_cell(block, added=now) for block in files]),
         )
 
         self._save(favourites)
@@ -621,7 +632,9 @@ class FavouritesManager(ManagerBase):
         now = added_now()
 
         return [
-            _favourite_of(block, added=now) for block in blocks if block.is_local_file
+            self._favourite_of_cell(block, added=now)
+            for block in blocks
+            if block.is_local_file
         ]
 
     def save_session_favourites(self, name: str, windows: list[list]) -> None:

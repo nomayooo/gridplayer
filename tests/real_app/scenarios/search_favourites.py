@@ -88,3 +88,37 @@ def scenario(d):
         names(),
     )
     d.shot("opened again")
+
+    # the session saved to favourites, the cell playing the search: the
+    # search kept in it too, and opened again from it
+    d.through_modal(lambda: d.act(again, "Save Session to Favourites"), "session")
+
+    session = Settings().get("favourites").root[-1]
+    (window,) = session.items
+    (saved,) = window.items
+    d.check(
+        "the session keeps the search",
+        saved.search is not None
+        and saved.search.words == "dandy"
+        and saved.path.name == "c dandy.mp4",
+        saved.model_dump(mode="json"),
+    )
+
+    d.act(again, "Close")
+    d.wait_until(lambda: not d.cells, "closed again")
+
+    favourites = d.player._managers_inst["favourites"]
+    favourites.cmd_open_favourites_folder((len(Settings().get("favourites").root) - 1,))
+    from_session = d.wait_for_cell("c dandy.mp4")
+
+    def session_names():
+        media_list = from_session.media_list
+        return [] if media_list is None else [i.uri.name for i in media_list.items]
+
+    d.wait_until(lambda: len(session_names()) == 4, "the session's search again")
+    d.check(
+        "opened from the session as a search",
+        session_names()
+        == ["a dandy.mp4", "b dandy.mp4", "bb dandy.mp4", "c dandy.mp4"],
+        session_names(),
+    )
