@@ -985,6 +985,7 @@ SECTIONS = MappingProxyType(
                 "Add",
                 "Add - Files",
                 "Add - Folder",
+                "Search Files",
                 "Add - URL(s)",
                 "Add - Clipboard",
                 "Add - Recent Videos",

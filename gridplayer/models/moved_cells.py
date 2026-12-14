@@ -12,6 +12,9 @@ from gridplayer.models.video import VideoBlockMime
 class MovedCell(BaseModel):
     cell: VideoBlockMime
     media_list: MediaList | None = None
+    # its list read again from its source there, as a playlist's is as it
+    # opens: one with only the video it had got to on it so far
+    is_list_to_read: bool = False
 
 
 class MovedCells(BaseModel):

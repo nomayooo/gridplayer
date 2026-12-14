@@ -328,8 +328,9 @@ def _is_folder_to_enter(entry: os.DirEntry, seen: set) -> bool:
     return True
 
 
-def _is_hidden(entry: os.DirEntry) -> bool:
-    name = entry.name
+def is_clutter_name(name: str) -> bool:
+    """A file or folder of the system's own, hidden or not: a trash, a NAS
+    box's thumbnails, macOS's copy of what it adds to a file."""
 
     # macOS leaves a "._" file beside each one it copies to a drive that
     # cannot keep what it adds to files, named like a video but not one,
@@ -339,7 +340,13 @@ def _is_hidden(entry: os.DirEntry) -> bool:
 
     folded = name.casefold()
 
-    if folded in _CLUTTER_DIRS or folded.startswith(_CLUTTER_DIR_PREFIXES):
+    return folded in _CLUTTER_DIRS or folded.startswith(_CLUTTER_DIR_PREFIXES)
+
+
+def _is_hidden(entry: os.DirEntry) -> bool:
+    name = entry.name
+
+    if is_clutter_name(name):
         return True
 
     # a leading dot hides a file everywhere but on Windows, which hides by

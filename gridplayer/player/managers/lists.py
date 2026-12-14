@@ -478,6 +478,7 @@ class ListsManager(ManagerBase):
             "let_go_of_list_window": self.let_go_of_list_window,
             "lists_page": self.lists_page,
             "open_list_in_new_cell": self.open_list_in_new_cell,
+            "read_list_now": self.read_list_now,
         }
 
     def set_lists(self, lists):
@@ -552,6 +553,22 @@ class ListsManager(ManagerBase):
 
             self._linked.run(f"kept:{reading.serial}", _merged_with_kept, media_list)
             return
+
+    def read_list_now(self, list_id: UUID):
+        """A linked list read again from its source at once, as the playlist
+        it is in would be on opening: one opened from a favourite of its
+        search, with the video it had got to alone on it so far."""
+
+        media_list = self._registry.get(list_id)
+
+        if media_list is None or not media_list.is_linked or media_list.source is None:
+            return
+
+        self._linked_to_read.append((list_id, True))
+        self._registry.expect_reading([list_id])
+
+        if self._linked_reading is None:
+            self._read_next_linked()
 
     def _read_due_linked(self):
         """The linked lists whose copies are as old as the playlist lets

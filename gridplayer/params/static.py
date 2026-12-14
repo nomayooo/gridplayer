@@ -485,6 +485,9 @@ class ListSourceKind(AutoName):
     FOLDER = auto()
     FILE = auto()
     URL = auto()
+    # the files whose names have the words in them: in folders, or on the
+    # whole computer, with Everything
+    SEARCH = auto()
 
 
 class ListUpdate(AutoName):
@@ -537,6 +540,8 @@ class ListSort(AutoName):
     # newest first
     PUBLISHED = auto()
     SHUFFLE = auto()
+    # a file's, newest first
+    MODIFIED = auto()
 
 
 class VideoInitialState(AutoName):

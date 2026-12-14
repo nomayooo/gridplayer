@@ -24,6 +24,7 @@ from gridplayer.params.static import (
     DropAction,
     ListEndAction,
     ListFailAction,
+    ListSourceKind,
     ListUpdate,
     ListView,
     NetworkRetryMode,
@@ -656,10 +657,15 @@ def _media_list_data(
     else:
         data.pop("removed", None)
 
-    if media_list.source is not None:
-        data["source"]["location"] = _dump_uri(
-            media_list.source.location, relative, base_dir
-        )
+    source = media_list.source
+
+    # a search's location is its words, its folders the paths
+    if source is not None and source.kind == ListSourceKind.SEARCH:
+        data["source"]["folders"] = [
+            _dump_uri(folder, relative, base_dir) for folder in source.folders
+        ]
+    elif source is not None:
+        data["source"]["location"] = _dump_uri(source.location, relative, base_dir)
 
     return data
 
@@ -722,17 +728,36 @@ def _parse_json_lists(lists_in: Any, base_dir: Path | None) -> list[MediaList]:
                     for uri in removed
                 ]
             source = list_args.get("source")
-            if isinstance(source, dict) and isinstance(source.get("location"), str):
-                list_args["source"] = {
-                    **source,
-                    "location": parse_uri(source["location"], base_dir),
-                }
+            if isinstance(source, dict):
+                list_args["source"] = _parsed_source(source, base_dir)
             lists.append(MediaList(**list_args))
         except (TypeError, ValidationError, ValueError) as e:
             logger.error(f"Failed to read the list '{list_args.get('name')}'")  # noqa: TRY400
             logger.debug(e)
 
     return lists
+
+
+def _parsed_source(source: dict, base_dir: Path | None) -> dict:
+    """A list's source as read: its location a path or link where it is one,
+    a search's words as they are and its folders the paths."""
+
+    if source.get("kind") == ListSourceKind.SEARCH.value:
+        folders = source.get("folders")
+        if isinstance(folders, list):
+            return {
+                **source,
+                "folders": [
+                    parse_uri(folder, base_dir) if isinstance(folder, str) else folder
+                    for folder in folders
+                ],
+            }
+        return source
+
+    if isinstance(source.get("location"), str):
+        return {**source, "location": parse_uri(source["location"], base_dir)}
+
+    return source
 
 
 def _resolved_item(item: Any, base_dir: Path | None) -> Any:

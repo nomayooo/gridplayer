@@ -3886,6 +3886,12 @@ ACTIONS = MappingProxyType(
             "icon": "add-folder",
             "func": "add_folder",
         },
+        "Search Files": {
+            "title": translate("Actions", "Search Files..."),
+            "icon": "zoom",
+            # a list of the files with some words in their names
+            "func": "search_files",
+        },
         "Add - URL(s)": {
             "title": translate("Actions", "Add URL(s)"),
             "key": "Ctrl+U",

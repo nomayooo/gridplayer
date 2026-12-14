@@ -89,7 +89,11 @@ def error_tag(error: ReadError) -> tuple[str, str]:
     if kind in list_codes:
         return where_list_txt(), list_codes[kind]
 
-    if error.source_kind in (ListSourceKind.FILE, ListSourceKind.FOLDER):
+    if error.source_kind in (
+        ListSourceKind.FILE,
+        ListSourceKind.FOLDER,
+        ListSourceKind.SEARCH,
+    ):
         return where_file_txt(), translate("Video Error", "Error")
 
     return where_link_txt(), translate("Video Error", "Error")

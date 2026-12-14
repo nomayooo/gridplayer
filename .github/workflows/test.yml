@@ -89,6 +89,37 @@ jobs:
         run: uv run --locked pytest
 
   # the real app driven through its menus, see tests/real_app
+  # Search Files asks Everything (voidtools) on Windows: asked for real here,
+  # installed and started for it
+  everything:
+    runs-on: windows-latest
+    env:
+      UV_PYTHON: "3.14"
+      GP_EVERYTHING_TEST: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install the latest version of uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Install and start Everything
+        shell: pwsh
+        run: |
+          choco install everything -y --no-progress
+          $exe = Get-ChildItem "$env:ProgramFiles\Everything", "${env:ProgramFiles(x86)}\Everything" `
+            -Filter Everything.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Everything.exe not found" }
+          Start-Process $exe.FullName -ArgumentList "-startup"
+
+      - name: Ask it
+        shell: bash
+        run: uv run --locked pytest tests/test_everything_live.py -v -rs
+
   real-app:
     strategy:
       fail-fast: false

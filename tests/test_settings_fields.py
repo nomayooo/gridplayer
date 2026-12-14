@@ -62,6 +62,11 @@ INTERNAL_SETTINGS = {
     "export/all_size",
     "bookmarks/remembered",
     "player/last_playlist_dir",
+    "search/words",
+    "search/folders",
+    "search/recursive",
+    "search/order",
+    "search/new_window",
 }
 
 SHARED_PAGES = pytest.mark.parametrize(

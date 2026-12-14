@@ -15,6 +15,7 @@ from pathlib import Path
 
 from gridplayer.models.media_list import ListItem, ListSource
 from gridplayer.params.static import AddMode, ListSourceKind
+from gridplayer.utils.file_search import read_search
 from gridplayer.utils.list_cache import keep_read
 from gridplayer.utils.list_files import (
     NoListThereError,
@@ -213,6 +214,9 @@ def read_source(
             Path(source.location), progress, max_bytes=max_list_bytes
         ).items
 
+    if source.kind == ListSourceKind.SEARCH:
+        return read_search(source, rules, progress)
+
     url = str(source.location)
 
     if fetch is not None and is_list_url(url):
@@ -404,7 +408,8 @@ def recent_uris(groups: Iterable[Group]) -> list[Path | str]:
 
     for group in groups:
         if isinstance(group, ListInput):
-            if group.source is not None:
+            # a search is no file or link to open again
+            if group.source is not None and group.source.kind != ListSourceKind.SEARCH:
                 uris.append(group.source.location)
         else:
             uris.append(group.uri)

@@ -15,6 +15,7 @@ from gridplayer.player.managers.delete_files import DeleteFilesManager
 from gridplayer.player.managers.dialogs import DialogsManager
 from gridplayer.player.managers.drag_n_drop import DragNDropManager
 from gridplayer.player.managers.favourites import FavouritesManager
+from gridplayer.player.managers.file_search import FileSearchManager
 from gridplayer.player.managers.free_tiles import FreeTilesManager
 from gridplayer.player.managers.grid import GridManager
 from gridplayer.player.managers.grid_edit import GridEditManager
@@ -96,6 +97,7 @@ class Player(QWidget, ManagersManager):
             "favourites": FavouritesManager,
             "session": SessionManager,
             "new_window": NewWindowManager,
+            "file_search": FileSearchManager,
             "delete_files": DeleteFilesManager,
             "loop_export": LoopExportManager,
             "dialogs": DialogsManager,
@@ -345,11 +347,16 @@ class Player(QWidget, ManagersManager):
             "delete_files": [
                 ("error", "dialogs.error"),
             ],
+            "file_search": [
+                ("error", "dialogs.error"),
+            ],
             "loop_export": [
                 ("error", "dialogs.error"),
             ],
             "favourites": [
                 ("error", "dialogs.error"),
+                ("video_blocks.videos_removed", "keep_search_places"),
+                ("window_state.closing", "keep_search_places"),
             ],
             "session": [
                 ("window_state.closing", "cleanup"),

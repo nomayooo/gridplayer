@@ -293,6 +293,33 @@ def _is_there(path: Path) -> bool:
         return False
 
 
+# what a list read from there has no folder to show
+_NOT_IN_A_FOLDER = frozenset((ListSourceKind.URL, ListSourceKind.SEARCH))
+
+
+def _has_subfolders_choice(source) -> bool:
+    """Whether a list is read from folders, with their subfolders or not:
+    a folder's, or a search's in folders."""
+
+    return source.kind == ListSourceKind.FOLDER or (
+        source.kind == ListSourceKind.SEARCH and bool(source.folders)
+    )
+
+
+def _source_location_txt(source) -> str:
+    """Where a list was read from, under its source's title: a search's
+    words, and the folders it looks in."""
+
+    if source.kind != ListSourceKind.SEARCH or not source.folders:
+        return str(source.location)
+
+    #: under "Source: Search in folders" in the List window: WORDS is what was searched
+    #: for, as "dandy"; FOLDERS the folders, one or more, as "D:\Videos, E:\TV"
+    return translate("Dialog - List", "{WORDS} in {FOLDERS}").format(
+        WORDS=source.location, FOLDERS=", ".join(map(str, source.folders))
+    )
+
+
 def _source_kind(source) -> tuple[str, str]:
     """What a list was read from, as an icon's name and a title."""
 
@@ -303,6 +330,16 @@ def _source_kind(source) -> tuple[str, str]:
     if source.kind == ListSourceKind.FILE:
         #: where the list comes from, shown at the top of the List window
         return "add-files", translate("Dialog - List", "Source: Playlist file")
+
+    if source.kind == ListSourceKind.SEARCH:
+        if source.is_everywhere:
+            #: where the list comes from, shown at the top of the List window: the
+            #: files with the words searched for in their names, on the whole computer
+            return "zoom", translate("Dialog - List", "Source: Search, whole computer")
+
+        #: where the list comes from, shown at the top of the List window: the
+        #: files with the words searched for in their names, in some folders
+        return "zoom", translate("Dialog - List", "Source: Search in folders")
 
     if source.is_recursive:
         #: where the list comes from, shown at the top of the List window
@@ -2408,7 +2445,7 @@ class MediaListDialog(QDialog):
             title = translate("Dialog - List", "Adding to the list")
         else:
             icon, title = _source_kind(source)
-            self._source_label.setText(str(source.location))
+            self._source_label.setText(_source_location_txt(source))
 
         self._source_icon.setPixmap(
             QIcon.fromTheme(icon).pixmap(SOURCE_ICON_PX, SOURCE_ICON_PX)
@@ -2967,6 +3004,14 @@ class MediaListDialog(QDialog):
             #: sort order of the list, by the group each item is in
             entries.append(("group", translate("Dialog - List", "By Group")))
 
+        if media_list.sort == ListSort.MODIFIED or any(
+            isinstance(item.uri, Path) for item in items
+        ):
+            entries.append(
+                #: sort order of the list, the files changed last first
+                ("modified", translate("Dialog - List", "By Date Modified"))
+            )
+
         # a blank icon for the rows with none: sized as though no row had
         # one, their names would run off the menu's edge
         blank = QIcon.fromTheme("empty")
@@ -3314,7 +3359,7 @@ class MediaListDialog(QDialog):
 
         source = self._media_list.source
 
-        if source is None or source.kind != ListSourceKind.FOLDER:
+        if source is None or not _has_subfolders_choice(source):
             return
 
         self._read_source_again(
@@ -3900,7 +3945,7 @@ class MediaListDialog(QDialog):
     def _show_source_in_folder(self):
         source = self._media_list.source
 
-        if source is not None and source.kind != ListSourceKind.URL:
+        if source is not None and source.kind not in _NOT_IN_A_FOLDER:
             self._revealer.show(Path(source.location))
 
     def _copy_all(self):
@@ -4035,14 +4080,14 @@ class MediaListDialog(QDialog):
             QIcon.fromTheme("copy"), _copy_source_txt(source), self._copy_source
         )
 
-        if source.kind != ListSourceKind.URL:
+        if source.kind not in _NOT_IN_A_FOLDER:
             menu.addAction(
                 QIcon.fromTheme("show-in-folder"),
                 translate("Dialog - List", "Show in Folder"),
                 self._show_source_in_folder,
             )
 
-        if source.kind == ListSourceKind.FOLDER:
+        if _has_subfolders_choice(source):
             subfolders = menu.addAction(
                 checked_icon(QIcon.fromTheme("folder-tree"), is_choice=False),
                 translate("Dialog - List", "Include Subfolders"),
@@ -4175,6 +4220,10 @@ def _read_when(result, read_at: int | None):
 def _copy_source_txt(source: ListSource) -> str:
     if source.kind == ListSourceKind.URL:
         return translate("Dialog - List", "Copy Link")
+
+    if source.kind == ListSourceKind.SEARCH:
+        #: menu item: copies the words a search list was made by
+        return translate("Dialog - List", "Copy Search")
 
     #: menu item: copies the file's path
     return translate("Dialog - List", "Copy Path")
@@ -4443,9 +4492,12 @@ def list_error_rows(error: ShownError, media_list) -> DetailRows:
             label = translate("Error Details", "Link")
         elif source.kind == ListSourceKind.FOLDER:
             label = translate("Error Details", "Folder")
+        elif source.kind == ListSourceKind.SEARCH:
+            #: a row of the details of a list not read: the words searched for
+            label = translate("Error Details", "Search")
         else:
             label = translate("Error Details", "File")
 
-        rows.append((label, str(source.location)))
+        rows.append((label, _source_location_txt(source)))
 
     return (*rows, *code_rows(error))

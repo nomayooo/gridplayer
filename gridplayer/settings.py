@@ -434,6 +434,13 @@ _default_settings = {
     # how big that one is
     "export/all_mode": AllMode.EACH,
     "export/all_size": OutputSize.LARGEST,
+    # Search Files, as it was last asked: the words, the folders (one to a
+    # line; none for the whole computer), and how the list is put in order
+    "search/words": "",
+    "search/folders": "",
+    "search/recursive": True,
+    "search/order": "name",
+    "search/new_window": True,
     # the folder a playlist was last opened from, for Open Playlist to open
     # in again; empty for none yet
     "player/last_playlist_dir": "",

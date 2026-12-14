@@ -92,6 +92,22 @@ def _loop_start_txt(loop_start: int) -> str:
     )
 
 
+def search_favourite_txt(search) -> str:
+    """What a search favourite searches for, said where it is shown."""
+
+    if not search.folders:
+        #: WORDS is what file names are searched for, as "dandy"
+        return translate(
+            "Favourites", "Search for {WORDS} on the whole computer"
+        ).format(WORDS=search.words)
+
+    #: WORDS is what file names are searched for, as "dandy"; FOLDERS the
+    #: folders searched, separated by commas
+    return translate("Favourites", "Search for {WORDS} in {FOLDERS}").format(
+        WORDS=search.words, FOLDERS=", ".join(map(str, search.folders))
+    )
+
+
 def _added_txt(added) -> str:
     if added is None:
         return ""
@@ -1271,8 +1287,12 @@ class ManageFavouritesDialog(QDialog):
                 _added_txt(video.added),
             ]
         )
-        tree_item.setIcon(0, QIcon.fromTheme("add-files"))
+        tree_item.setIcon(
+            0, QIcon.fromTheme("add-files" if video.search is None else "zoom")
+        )
         tree_item.setToolTip(3, str(video.path))
+        if video.search is not None:
+            tree_item.setToolTip(0, search_favourite_txt(video.search))
         tree_item.setData(0, ITEM_FAVOURITE, video)
         # nothing is dropped into a video, only next to it
         tree_item.setFlags(

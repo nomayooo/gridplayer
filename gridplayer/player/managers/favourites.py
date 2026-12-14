@@ -33,12 +33,18 @@ from gridplayer.models.favourites import (
 from gridplayer.models.playlist import Playlist
 from gridplayer.models.video import Video
 from gridplayer.params.static import FavouritesSort
-from gridplayer.player.managers.add_videos import favourite_as_video
+from gridplayer.player.managers.add_videos import favourite_as_video, list_end_action
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.player.managers.recent_list import elide_str
 from gridplayer.settings import Settings
 from gridplayer.utils.next_file import natural_key
 from gridplayer.utils.qt import translate
+from gridplayer.utils.search_lists import (
+    favourite_search_of,
+    is_search_list,
+    opened_search_list,
+    search_choice_of,
+)
 
 # a name in the menu longer than this is cut short
 MENU_NAME_MAX_LENGTH = 60
@@ -199,7 +205,7 @@ class FavouritesManager(ManagerBase):
                 menu.append(
                     {
                         "title": title,
-                        "icon": "add-files",
+                        "icon": "add-files" if item.search is None else "zoom",
                         "func": ("open_favourite", item),
                     }
                 )
@@ -267,20 +273,39 @@ class FavouritesManager(ManagerBase):
         missing = []
 
         for favourites in apart:
-            videos = []
+            videos, lists = [], {}
 
             for favourite in favourites:
+                if favourite.search is not None and not favourite.path.is_file():
+                    # the video it had got to gone: the search run again,
+                    # from the start, in a window of its own
+                    self._ctx.commands.run_search(
+                        search_choice_of(favourite.search, True), favourite.search.id
+                    )
+                    continue
+
                 if not favourite.path.is_file():
                     missing.append(str(favourite.path))
                     continue
 
                 video = favourite_as_video(favourite, is_paused)
-                if video is not None:
-                    videos.append(video)
+                if video is None:
+                    continue
+
+                if favourite.search is not None:
+                    media_list = opened_search_list(favourite)
+                    video.list_id = media_list.id
+                    video.list_index = 0
+                    video.end_action = list_end_action()
+                    lists[video.id] = media_list
+
+                videos.append(video)
 
             if videos:
+                # a search favourite's list taken along, to be searched again
+                more = {"lists": lists} if lists else {}
                 self._ctx.commands.open_in_new_window(
-                    videos, title=getattr(favourites, "name", None)
+                    videos, title=getattr(favourites, "name", None), **more
                 )
 
         if missing:
@@ -322,10 +347,19 @@ class FavouritesManager(ManagerBase):
 
         params = block.video_params
         favourites = self.favourites
+        media_list = block.media_list
+
+        # a cell playing a search: the search made a favourite, kept at the
+        # video it has got to
+        search = favourite_search_of(media_list) if is_search_list(media_list) else None
 
         # a favourite already: offered as it is, to be replaced
-        kept = favourites.find_video(params.uri)
-        folder, name = (self._last_folder(favourites), _name_of(block))
+        if search is not None:
+            kept = favourites.find_search(search.id)
+            folder, name = self._last_folder(favourites), media_list.name
+        else:
+            kept = favourites.find_video(params.uri)
+            folder, name = self._last_folder(favourites), _name_of(block)
         if kept is not None:
             folder, name = kept[0], kept[1].name
 
@@ -337,7 +371,11 @@ class FavouritesManager(ManagerBase):
             loop_start=params.loop_start,
             position=params.current_position,
             folder=folder,
-            kept_names=frozenset(favourites.names_of(params.uri)),
+            kept_names=(
+                frozenset()
+                if search is not None
+                else frozenset(favourites.names_of(params.uri))
+            ),
         )
 
         if added is None:
@@ -346,10 +384,77 @@ class FavouritesManager(ManagerBase):
         asked, folder, name = added
         favourites, folder = self._kept_in(favourites, asked, folder)
 
-        favourites.put_video(folder, _favourite_of(block, name))
+        favourites.put_video(folder, self._favourite_of_cell(block, name))
 
         self._save(favourites)
         self._name_window_if_all(favourites, folder, [block])
+
+    def _favourite_of_cell(self, block, name=None, added=None) -> FavouriteVideo:
+        """A cell as a favourite: the video it plays; or, playing a search,
+        the search, under its words unless named, at the video it has got
+        to, its list kept by it from then on, as it plays along."""
+
+        media_list = block.media_list
+
+        if not is_search_list(media_list):
+            return _favourite_of(block, name, added=added)
+
+        search = favourite_search_of(media_list)
+
+        if media_list.favourite_id != search.id:
+            self._ctx.lists.put(
+                media_list.model_copy(update={"favourite_id": search.id})
+            )
+
+        return _favourite_of(block, name or media_list.name, added=added).model_copy(
+            update={"search": search}
+        )
+
+    # search favourites kept at the video they have got to
+
+    def keep_search_places(self, blocks=None) -> None:
+        """The favourites of the searches cells play along kept at the video
+        each has got to, where in it, its loops: as the cells close, or the
+        window does (all of them). One taken out of the favourites
+        meanwhile stays out."""
+
+        if blocks is None:
+            blocks = list(self._ctx.video_blocks)
+
+        playing = []
+
+        for block in blocks:
+            media_list = block.media_list
+            if (
+                block.video_params is None
+                or media_list is None
+                or media_list.favourite_id is None
+                or not block.is_local_file
+            ):
+                continue
+            playing.append((block, media_list.favourite_id))
+
+        if not playing:
+            return
+
+        favourites = self.favourites
+        is_changed = False
+
+        for block, favourite_id in playing:
+            kept = favourites.find_search(favourite_id)
+            if kept is None:
+                continue
+
+            _, old = kept
+            new = _favourite_of(block, old.name, added=old.added).model_copy(
+                update={"search": old.search}
+            )
+
+            if new != old:
+                is_changed = favourites.replace_search(new) or is_changed
+
+        if is_changed:
+            self._save(favourites)
 
     def cmd_add_all_to_favourites(self) -> None:
         """Every video open that is a file, in the grid's order, made a
@@ -388,7 +493,8 @@ class FavouritesManager(ManagerBase):
         # sorted by it
         now = added_now()
         favourites.put_videos(
-            folder, _numbered([_favourite_of(block, added=now) for block in files])
+            folder,
+            _numbered([self._favourite_of_cell(block, added=now) for block in files]),
         )
 
         self._save(favourites)
@@ -526,7 +632,9 @@ class FavouritesManager(ManagerBase):
         now = added_now()
 
         return [
-            _favourite_of(block, added=now) for block in blocks if block.is_local_file
+            self._favourite_of_cell(block, added=now)
+            for block in blocks
+            if block.is_local_file
         ]
 
     def save_session_favourites(self, name: str, windows: list[list]) -> None:
