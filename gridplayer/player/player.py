@@ -49,6 +49,10 @@ from gridplayer.player.managers.video_parameters import VideoParametersManager
 from gridplayer.player.managers.window_state import WindowStateManager
 from gridplayer.player.managers.zoom_select import ZoomSelectManager
 from gridplayer.utils.qt import CAPTION_AS_BACKGROUND
+from gridplayer.utils.win32_mouse_activate import (
+    MA_NOACTIVATE,
+    is_left_press_activating,
+)
 
 
 class Player(QWidget, ManagersManager):
@@ -170,7 +174,6 @@ class Player(QWidget, ManagersManager):
             "drag_n_drop": [
                 ("playlist_dropped", "playlist.load_playlist_file"),
                 ("set_drag_ui", "video_blocks.cmd_set_drag_ui"),
-                ("set_drag_ui", "window_state.activate_window"),
                 ("set_drag_ui", "active_block.update_active_under_mouse"),
             ],
             "single_mode": [
@@ -410,6 +413,18 @@ class Player(QWidget, ManagersManager):
         ]
 
         self.init()
+
+    def nativeEvent(self, event_type, message):
+        # a press on a video, the window behind another: kept behind, for
+        # the video to be dragged to the one in front (see DragNDropManager)
+        if (
+            env.IS_WINDOWS
+            and is_left_press_activating(event_type, message)
+            and self._context.commands.keep_behind_on_press()
+        ):
+            return True, MA_NOACTIVATE
+
+        return super().nativeEvent(event_type, message)
 
     def process_arguments(self, argv):
         self.arguments_received.emit(argv)

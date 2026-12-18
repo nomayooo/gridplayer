@@ -835,3 +835,135 @@ def test_no_video_drag_in_single_mode():
     )
 
     assert not manager._is_drag_started(move)
+
+
+# --- a drag out to another window leaves the player where it is ---
+
+
+def _counting_activations(manager):
+    calls = []
+    manager._ctx.commands.activate_window = lambda: calls.append(1)
+    return calls
+
+
+def _left_release():
+    return QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        QPointF(10, 20),
+        QPointF(510, 520),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+
+
+def _native_drag_platform(mocker):
+    mocker.patch("gridplayer.player.managers.drag_n_drop.env.IS_LINUX", False)
+    mocker.patch(
+        "gridplayer.player.managers.drag_n_drop.is_modal_open", return_value=False
+    )
+
+
+def test_dragging_a_video_out_does_not_bring_its_window_to_the_front(mocker):
+    """The window it is dragged to may be a smaller one over it."""
+
+    manager, _parent = _make_manager()
+    manager._ctx.active_block = object()
+    activations = _counting_activations(manager)
+    _native_drag_platform(mocker)
+    mocker.patch.object(manager, "_is_drag_started", return_value=True)
+    drag = mocker.Mock()
+    mocker.patch.object(manager, "_make_qdrag", return_value=drag)
+    mocker.patch.object(manager, "_set_source")
+
+    def drag_ui(is_on):
+        manager._ctx.is_drag_ui = is_on
+
+    manager.set_drag_ui.connect(drag_ui)
+
+    manager.mouseMoveEvent(_mouse_move())
+
+    drag.exec.assert_called_once()
+    assert activations == []
+    assert manager._is_dragging_out is False
+
+
+def test_a_drag_come_from_elsewhere_brings_the_player_to_the_front():
+    manager, _parent = _make_manager()
+    activations = _counting_activations(manager)
+
+    manager._ensure_drag_ui()
+
+    assert activations == [1]
+
+
+def test_a_press_on_a_video_behind_another_window_keeps_it_behind(mocker):
+    manager, parent = _make_manager()
+    activations = _counting_activations(manager)
+    _native_drag_platform(mocker)
+    mocker.patch.object(parent, "isActiveWindow", return_value=False)
+
+    try:
+        assert manager.keep_behind_on_press() is True
+        manager.mousePressEvent(_left_press())
+        assert activations == []
+
+        # let go of without a drag: a click, to the front
+        QApplication.sendEvent(parent, _left_release())
+        assert activations == [1]
+        assert not manager._activate_on_release.is_armed
+    finally:
+        manager._activate_on_release.disarm()
+
+
+def test_a_video_dragged_out_leaves_its_window_behind_after(mocker):
+    manager, parent = _make_manager()
+    manager._ctx.active_block = object()
+    activations = _counting_activations(manager)
+    _native_drag_platform(mocker)
+    mocker.patch.object(parent, "isActiveWindow", return_value=False)
+    mocker.patch.object(manager, "_is_drag_started", return_value=True)
+    mocker.patch.object(manager, "_make_qdrag", return_value=mocker.Mock())
+    mocker.patch.object(manager, "_set_source")
+
+    try:
+        assert manager.keep_behind_on_press() is True
+        manager.mousePressEvent(_left_press())
+        manager.mouseMoveEvent(_mouse_move())
+        QApplication.sendEvent(parent, _left_release())
+    finally:
+        manager._activate_on_release.disarm()
+
+    assert activations == []
+
+
+@pytest.mark.parametrize(
+    ("is_active", "block", "is_linux", "expected"),
+    [
+        (True, object(), False, False),
+        (False, None, False, False),
+        (False, SimpleNamespace(is_empty_cell=True), False, False),
+        # in-window fake drag: nothing goes out to another window
+        (False, object(), True, False),
+        (False, object(), False, True),
+    ],
+)
+def test_kept_behind_only_for_a_video_that_could_be_dragged_out(
+    mocker, is_active, block, is_linux, expected
+):
+    manager, parent = _make_manager()
+    mocker.patch("gridplayer.player.managers.drag_n_drop.env.IS_LINUX", is_linux)
+    mocker.patch(
+        "gridplayer.player.managers.drag_n_drop.Settings"
+    ).return_value.get.return_value = False
+    mocker.patch(
+        "gridplayer.player.managers.drag_n_drop.is_modal_open", return_value=False
+    )
+    mocker.patch.object(parent, "isActiveWindow", return_value=is_active)
+    manager._ctx.commands.get_video_block_under_mouse = lambda: block
+
+    try:
+        assert manager.keep_behind_on_press() is expected
+        assert manager._activate_on_release.is_armed is expected
+    finally:
+        manager._activate_on_release.disarm()

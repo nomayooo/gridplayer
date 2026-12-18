@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor, QDrag
 from PyQt6.QtWidgets import QApplication
 
@@ -55,6 +55,16 @@ class DragNDropManager(ManagerBase):
         self._drop_is_add_to_list = False
         self._source_block = None
 
+        # a video of this player being dragged, by the system (QDrag)
+        self._is_dragging_out = False
+
+        # a press on a video while the window was behind others, the window
+        # left there for a drag to another window to go to it: brought to
+        # the front only once the button is let go of, if nothing was dragged
+        self._activate_on_release = _ActivateOnRelease(
+            lambda: self._ctx.commands.activate_window(), self
+        )
+
         # Overlay Tool windows (and overlay ↔ player) emit DragLeave before
         # the next target's DragEnter. End drag UI on the next tick so a
         # cancel / leave-window still resets chrome and glyphs.
@@ -67,6 +77,7 @@ class DragNDropManager(ManagerBase):
         return {
             "handle_fake_drag_click": self.handle_fake_drag_click,
             "forget_drag_press": self.forget_press,
+            "keep_behind_on_press": self.keep_behind_on_press,
         }
 
     def forget_press(self):
@@ -75,6 +86,28 @@ class DragNDropManager(ManagerBase):
         once that is over."""
 
         self._drag_start_position = None
+
+    def keep_behind_on_press(self) -> bool:
+        """A left press about to come at the pointer, the window not active:
+        whether it is to stay where it is, behind what it is behind, as the
+        press may start a video's drag to another window there (Windows,
+        see Player.nativeEvent). It comes to the front as the button is let
+        go of, unless a video was dragged."""
+
+        if not self._may_drag_out() or self.parent().isActiveWindow():
+            return False
+
+        block = self._ctx.commands.get_video_block_under_mouse()
+        if block is None or getattr(block, "is_empty_cell", False):
+            return False
+
+        self._activate_on_release.arm()
+        return True
+
+    def _may_drag_out(self) -> bool:
+        if is_modal_open() or self._ctx.is_single_mode:
+            return False
+        return not _is_fake_drag_platform()
 
     @property
     def event_map(self):
@@ -120,7 +153,9 @@ class DragNDropManager(ManagerBase):
 
         # Overlay Tool windows eat X11 focus. Activate the player so Shift
         # is delivered if the click started while another app was focused.
-        self._ctx.commands.activate_window()
+        # Not where it is kept behind for a drag out (keep_behind_on_press)
+        if not self._activate_on_release.is_armed:
+            self._ctx.commands.activate_window()
 
         if event.button() != Qt.MouseButton.LeftButton:
             return
@@ -151,17 +186,23 @@ class DragNDropManager(ManagerBase):
 
         # Native QDrag on xcb/XWayland freezes modifiers (pointer grab) and
         # GNOME does not forward keys to an unfocused X11 window.
-        if env.IS_LINUX and not Settings().get("internal/force_native_drag_events"):
+        if _is_fake_drag_platform():
             self._start_fake_drag()
             return True
 
         source = self._ctx.active_block
         drag = self._make_qdrag(source)
         if drag is not None:
-            self._ensure_drag_ui()
-            self._set_source(source)
-            with dragging():
-                drag.exec()
+            # dragged out, the window stays behind the one it goes to
+            self._activate_on_release.disarm()
+            self._is_dragging_out = True
+            try:
+                self._ensure_drag_ui()
+                self._set_source(source)
+                with dragging():
+                    drag.exec()
+            finally:
+                self._is_dragging_out = False
             self._end_drag_ui()
 
     def mouseReleaseEvent(self, event):
@@ -355,6 +396,7 @@ class DragNDropManager(ManagerBase):
 
     def _finish_drop(self, drop_files, drop_video, drop_list, dst, zone, is_replace):
         self._end_drag_ui()
+        self._ctx.commands.activate_window()
 
         if drop_files:
             self._drop_files(drop_files, is_replace, dst=dst, zone=zone)
@@ -440,8 +482,16 @@ class DragNDropManager(ManagerBase):
     # --- hover / source glyphs ---
 
     def _ensure_drag_ui(self):
-        if not self._ctx.is_drag_ui:
-            self.set_drag_ui.emit(True)
+        if self._ctx.is_drag_ui:
+            return
+
+        self.set_drag_ui.emit(True)
+
+        # a drag come from elsewhere brings the player to the front; one of
+        # its own videos does not: it would hide the window that video is
+        # being dragged to
+        if not (self._is_dragging_out or self._is_fake_drag_active):
+            self._ctx.commands.activate_window()
 
     def _keep_player_active(self):
         # Overlay Tool windows are the XDND target in HW mode. KWin treats
@@ -604,6 +654,42 @@ class DragNDropManager(ManagerBase):
             and self._drop_block is not self._source_block
         ):
             self._drop_block.set_drop_indicator(DropIndicator.NONE)
+
+
+def _is_fake_drag_platform() -> bool:
+    return env.IS_LINUX and not Settings().get("internal/force_native_drag_events")
+
+
+class _ActivateOnRelease(QObject):
+    """The window activated once the left button is let go of: seen by
+    the application before anything else, whoever takes the release."""
+
+    def __init__(self, activate, parent):
+        super().__init__(parent)
+        self._activate = activate
+        self.is_armed = False
+
+    def arm(self) -> None:
+        if self.is_armed:
+            return
+        self.is_armed = True
+        # installed last, it is asked first
+        QApplication.instance().installEventFilter(self)
+
+    def disarm(self) -> None:
+        if not self.is_armed:
+            return
+        self.is_armed = False
+        QApplication.instance().removeEventFilter(self)
+
+    def eventFilter(self, event_object, event) -> bool:
+        if (
+            event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            self.disarm()
+            self._activate()
+        return False
 
 
 def drag_start_distance() -> int:
