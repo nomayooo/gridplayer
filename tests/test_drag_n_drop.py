@@ -835,3 +835,54 @@ def test_no_video_drag_in_single_mode():
     )
 
     assert not manager._is_drag_started(move)
+
+
+class TestAPlayerADragGoesOver:
+    """A drag on its way to another window, over a player under it: the
+    player stays where it is, or it comes up over the window the drag was
+    going to and takes the drop. Only a drop brings it forward."""
+
+    @pytest.fixture
+    def manager(self, mocker):
+        _patch_drop_settings(mocker)
+        manager, self.player = _make_manager()
+        self.activated = []
+        manager._ctx.commands.activate_window = lambda: self.activated.append(True)
+        manager.set_drag_ui.connect(
+            lambda is_drag_ui: setattr(manager._ctx, "is_drag_ui", is_drag_ui)
+        )
+        return manager
+
+    def test_going_over_brings_it_no_further_forward(self, manager, mocker):
+        mocker.patch.object(manager, "_is_pointer_over_player", return_value=False)
+
+        assert manager.dragEnterEvent(_file_drag_event(), self.player) is True
+        assert manager._ctx.is_drag_ui is True
+
+        manager.dragLeaveEvent(QEvent(QEvent.Type.DragLeave))
+        deadline = time.monotonic() + 2
+        while manager._ctx.is_drag_ui and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.01)
+
+        assert manager._ctx.is_drag_ui is False
+        assert self.activated == []
+
+    def test_a_drop_brings_it_forward(self, manager, mocker):
+        drop_files = mocker.patch.object(manager, "_drop_files")
+
+        manager._finish_drop(["/v/a.mkv"], None, None, None, None, False)
+
+        drop_files.assert_called_once()
+        assert self.activated == [True]
+
+
+def test_the_player_is_not_brought_forward_by_a_drag_going_over(mocker):
+    from gridplayer.player.player import Player
+
+    mocker.patch.object(Player, "init")
+    player = Player()
+
+    assert ("set_drag_ui", "window_state.activate_window") not in (
+        player.connections["drag_n_drop"]
+    )
