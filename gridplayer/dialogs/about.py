@@ -1,3 +1,4 @@
+import html
 import sys
 from typing import NamedTuple
 
@@ -19,6 +20,9 @@ from gridplayer.version import (
     __app_bugtracker_url__,
     __app_license_url__,
     __app_url__,
+    __build_branch__,
+    __build_pr__,
+    __build_repo__,
     __display_name__,
     __version__,
 )
@@ -67,6 +71,16 @@ class AboutDialog(QDialog):
         self.version = QLabel(self)
         self.version.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
+        # a dev build's branch and pull request, hidden in a release
+        self.build_from = QLabel(self)
+        self.build_from.setTextFormat(Qt.TextFormat.RichText)
+        self.build_from.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.build_from.setWordWrap(True)
+        self.build_from.setOpenExternalLinks(True)
+        self.build_from.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextBrowserInteraction
+        )
+
         self.info = QLabel(self)
         self.info.setTextFormat(Qt.TextFormat.RichText)
         self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -93,6 +107,8 @@ class AboutDialog(QDialog):
         self.version.setText(
             self.tr("version {APP_VERSION}").replace("{APP_VERSION}", __version__)
         )
+
+        self._show_build_from(__build_repo__, __build_branch__, __build_pr__)
 
         about_info = [
             self.tr(
@@ -281,9 +297,33 @@ class AboutDialog(QDialog):
         layout.addLayout(logo_row)
         layout.addWidget(self.name)
         layout.addWidget(self.version)
+        layout.addWidget(self.build_from)
         layout.addWidget(self.info)
         layout.addWidget(self.attributions_title)
         layout.addWidget(self.attributions_box)
+
+    def _show_build_from(self, repo: str, branch: str, pr: str):
+        if not branch:
+            self.build_from.hide()
+            return
+
+        branch_txt = html.escape(branch)
+
+        if pr:
+            pr_txt = html.escape(f"#{pr}")
+            if repo:
+                pr_url = html.escape(f"https://github.com/{repo}/pull/{pr}", quote=True)
+                pr_txt = f'<a href="{pr_url}">{pr_txt}</a>'
+
+            #: PR is a link such as "#90", BRANCH a git branch's name. Keep <br/>, a line break
+            text = self.tr("Built from pull request {PR}<br/>branch {BRANCH}")
+            text = text.replace("{PR}", pr_txt)
+        else:
+            #: BRANCH is a git branch's name, such as "master"
+            text = self.tr("Built from branch {BRANCH}")
+
+        self.build_from.setText(text.replace("{BRANCH}", branch_txt))
+        self.build_from.show()
 
     @staticmethod
     def _name_font():

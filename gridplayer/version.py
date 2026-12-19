@@ -8,3 +8,8 @@ __version_date__ = "2026-11-26"
 __app_url__ = "https://github.com/vzhd1701/gridplayer"
 __app_license_url__ = "https://github.com/vzhd1701/gridplayer/blob/master/LICENSE"
 __app_bugtracker_url__ = "https://github.com/vzhd1701/gridplayer/issues"
+# Stamped into a dev build by scripts/stamp_dev_version.py: where it was built
+# from, shown in About. Empty in a release
+__build_repo__ = ""
+__build_branch__ = ""
+__build_pr__ = ""
