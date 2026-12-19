@@ -356,6 +356,11 @@ class DragNDropManager(ManagerBase):
     def _finish_drop(self, drop_files, drop_video, drop_list, dst, zone, is_replace):
         self._end_drag_ui()
 
+        # forward once something is dropped on it, not while a drag only
+        # goes over it: on the way to another window, a player under it
+        # would come up and take the drop
+        self._ctx.commands.activate_window()
+
         if drop_files:
             self._drop_files(drop_files, is_replace, dst=dst, zone=zone)
             return
