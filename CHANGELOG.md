@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Help > About in a test build says which pull request and branch it was built from, the pull request linked ([#91](https://github.com/nomayooo/gridplayer/pull/91))
 - Search Files..., in the Add menu: a list of the videos whose names have some words in them, found in chosen folders (with or without their subfolders) or on the whole computer through Everything (voidtools), sorted by name or date modified, played in a new window or this one; searched again each time the playlist opens. Add to Favourites, Add All and Save Session on a search keep the search, at the video it has got to as it plays along: opened again from Favourites, it is searched again and carries on from there. The List window sorts by Date Modified too ([#89](https://github.com/nomayooo/gridplayer/pull/89))
 - Find Cover and Set Current Frame as Cover in a video's Video menu: its cover looked for again whatever its path, or a frame taken as its cover where none is found and frames are on; or the frame shown now kept as its own cover ([#86](https://github.com/nomayooo/gridplayer/pull/86))
 - Open in New Window, beside Open in Manage Favourites and Open Playlist Folder: those selected opened as Open opens them, but what Open would put in this window goes into a new GridPlayer window instead, paused, a folder naming it, this window left as it is even when empty; Sort by moved up beside View to make room ([#82](https://github.com/nomayooo/gridplayer/pull/82))

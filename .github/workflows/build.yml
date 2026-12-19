@@ -11,6 +11,10 @@ on:
         description: 'Build the 64-bit Windows portable zip alone, to try a branch out'
         type: boolean
         default: false
+      pr:
+        description: 'Number of the pull request of the branch built, shown in About of a dev build'
+        type: string
+        default: ''
     outputs:
       version:
         description: 'Version the app was built with'
@@ -23,6 +27,10 @@ env:
   BUILD_PYTHON_VERSION: "3.14"
   # Dev snapshots only live until the pre-release picks them up, 0 keeps the repository default
   RETENTION_DAYS: ${{ inputs.dev && 7 || 0 }}
+  # where a dev build comes from, shown in About, see scripts/stamp_dev_version.py
+  GP_BUILD_REPO: ${{ github.repository }}
+  GP_BUILD_BRANCH: ${{ github.ref_name }}
+  GP_BUILD_PR: ${{ inputs.pr }}
 
 jobs:
   build_python:
