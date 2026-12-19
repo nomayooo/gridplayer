@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Dragging something to a window over a GridPlayer, such as a second GridPlayer over a full-screen one, no longer brings the player underneath to the front as the drag crosses it; it comes forward only when something is dropped on it ([#90](https://github.com/nomayooo/gridplayer/pull/90))
 - Next and Previous Bookmark go on to the bookmarks beyond the loop playing, into another loop or out of them, instead of only going round those within it ([#88](https://github.com/nomayooo/gridplayer/pull/88))
 - Open the right-click menu at once, however many favourites there are, instead of after a delay that grew with them ([#74](https://github.com/nomayooo/gridplayer/pull/74))
 - Fix visual glitches in hardware mode when resizing, entering or leaving single mode, pausing live streams and closing a playlist ([50c3d11](https://github.com/vzhd1701/gridplayer/commit/50c3d11b67b739a8da2591ab9165f3a23c45303c)), ([fc03f77](https://github.com/vzhd1701/gridplayer/commit/fc03f777a27e0f5d3dd479fe38c8fcfae39f4753)), ([2434ac1](https://github.com/vzhd1701/gridplayer/commit/2434ac19040b4f0af26ac01faf5bf75ec9a251a7)), ([8f5c249](https://github.com/vzhd1701/gridplayer/commit/8f5c249b6c93055aeb9cc9f5c39b7e9c044bf7f6)), ([71d055c](https://github.com/vzhd1701/gridplayer/commit/71d055c224518103274ee2bdb707e829d05a26f1)), ([c86c8d9](https://github.com/vzhd1701/gridplayer/commit/c86c8d90a373faf851c1a8b02dd37a12c8c4c913))
