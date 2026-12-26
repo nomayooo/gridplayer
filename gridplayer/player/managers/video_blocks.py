@@ -134,6 +134,8 @@ class VideoBlocksManager(ManagerBase):
     videos_removed = pyqtSignal(list)
     # a video's picture_shape is known now, or changed
     picture_shape_changed = pyqtSignal()
+    # another video put in a cell's place, or its own given to it again
+    video_set = pyqtSignal()
     playings_videos_count_changed = pyqtSignal(int)
 
     reload_all_closed = pyqtSignal()
@@ -975,6 +977,7 @@ class VideoBlocksManager(ManagerBase):
             (vb.about_to_close, self.close_single),
             (vb.is_paused_change, self.playing_count_change),
             (vb.picture_shape_change, self.picture_shape_changed),
+            (vb.video_set, self.video_set),
             (vb.sync_percent, partial(self.seek_sync_percent, vb)),
             (vb.sync_time, partial(self.seek_sync_timecode, vb)),
             (vb.sync_percent_single, self.all_seek_percent),

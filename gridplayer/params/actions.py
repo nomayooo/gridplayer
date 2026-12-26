@@ -1947,6 +1947,15 @@ ACTIONS = MappingProxyType(
             "show_if": "is_any_cells_selected",
             "func": "clear_cell_selection",
         },
+        "Find Duplicates": {
+            "title": (
+                translate("Actions", "Find Duplicates"),
+                translate("Actions", "Unmark Duplicates"),
+            ),
+            "icon": "duplicate",
+            "toggle": "is_duplicates_on",
+            "func": "toggle_duplicates",
+        },
         "Duplicate": {
             "title": translate("Actions", "Duplicate"),
             "key": "Alt+D",

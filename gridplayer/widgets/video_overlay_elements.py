@@ -117,6 +117,18 @@ def loop_color(index: int) -> str:
 # the ring round a cell picked out with others, to be moved to a new window
 SELECTION_COLOR = "#2f80ed"
 
+# the borders of duplicates, a colour for each set of the same video: easily
+# told from one another, and from the ring of a cell picked out
+DUPLICATE_COLORS = (
+    "#ff8c1a",
+    "#e83fb8",
+    "#2ecc71",
+    "#ffd60a",
+    "#f0413a",
+    "#1fd6d6",
+    "#9b5de5",
+)
+
 # A chapter is marked the way mpv marks it: a wedge cut into the top and the
 # bottom edge of the bar, which leaves the middle of it to the loop markers.
 CHAPTER_NOTCH_DEPTH = 3
@@ -2516,6 +2528,25 @@ class OverlaySelectionMark(OverlayBorder):
     def fill_color(self) -> QColor:
         # all of it, not let through as the boxes are: seen over any picture
         return self.color
+
+
+class OverlayDuplicateMark(OverlaySelectionMark):
+    """A cell playing a video another one plays too, in this window or
+    another: a border in the colour of all those that do. Wider than the
+    ring of a cell picked out, to be seen inside it."""
+
+    border_width = 7
+
+    index = 0
+
+    @property
+    def color(self):
+        return QColor(DUPLICATE_COLORS[self.index % len(DUPLICATE_COLORS)])
+
+    @color.setter
+    def color(self, color):
+        # as OverlaySelectionMark: not the video's
+        self.update()
 
 
 class OverlayZoomSelection(OverlayWidget):

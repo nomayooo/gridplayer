@@ -1,5 +1,6 @@
 """The windows of GridPlayer open at once, each asked by another for the
-videos it plays, to save the session they make together.
+videos it plays, to save the session they make together; and for what else
+one is to say or be told (see SessionServer.answer).
 
 Each window serves its own on a connection of its own (a named pipe on
 Windows, a socket file elsewhere), as the single instance listener takes
@@ -52,7 +53,8 @@ def _address(window_id: str) -> tuple[str, str]:
 class _Asked:
     """One question waiting for its answer from the GUI thread."""
 
-    def __init__(self):
+    def __init__(self, request: str):
+        self.request = request
         self.videos: list = []
         self.answered = threading.Event()
 
@@ -66,7 +68,7 @@ class SessionServer(QObject):
     def __init__(self, provider, registry_dir: Path, parent=None):
         super().__init__(parent)
 
-        self._provider = provider
+        self._providers = {REQUEST: provider}
         self._registry_dir = registry_dir
 
         self.id = f"{os.getpid()}-{uuid4().hex[:8]}"
@@ -81,6 +83,12 @@ class SessionServer(QObject):
 
         # queued to the thread this lives on, the GUI one
         self._asked.connect(self._answer)
+
+    def answer(self, request: str, provider) -> None:
+        """Have provider() answer another request too, as the one for the
+        videos is. One only told something answers with an empty list."""
+
+        self._providers[request] = provider
 
     def start(self) -> bool:
         try:
@@ -155,10 +163,10 @@ class SessionServer(QObject):
                     if request == _STOP:
                         break
 
-                    if request != REQUEST:
+                    if request not in self._providers:
                         continue
 
-                    asked = _Asked()
+                    asked = _Asked(request)
                     self._asked.emit(asked)
                     asked.answered.wait(_MAKE_TIMEOUT_S)
 
@@ -172,21 +180,48 @@ class SessionServer(QObject):
     def _answer(self, asked: _Asked):
         # in a Qt slot: nothing let out of it
         try:
-            asked.videos = self._provider()
+            asked.videos = self._providers[asked.request]()
         except Exception:
-            _log.exception("Session videos not made")
+            _log.exception(f"Not answered: {asked.request}")
             asked.videos = []
 
         asked.answered.set()
 
 
 def ask_other_windows(
-    registry_dir: Path, own_id: str, timeout_ms: int = ANSWER_TIMEOUT_MS
+    registry_dir: Path,
+    own_id: str,
+    timeout_ms: int = ANSWER_TIMEOUT_MS,
+    request: str = REQUEST,
 ) -> list[list]:
-    """The videos of each other window open, in the order they were opened;
-    one that does not answer in time left out."""
+    """The videos of each other window open, in the order they were opened,
+    or its answer to another request; one that does not answer in time left
+    out."""
 
     deadline = time.monotonic() + timeout_ms / 1000
+    answers = []
+
+    for client in _send_to_other_windows(registry_dir, own_id, request):
+        with client:
+            answer = _wait_for_answer(client, deadline)
+
+        if answer is not None:
+            answers.append(answer)
+
+    return answers
+
+
+def tell_other_windows(registry_dir: Path, own_id: str, request: str) -> None:
+    """Each other window open told something, no answer waited for."""
+
+    for client in _send_to_other_windows(registry_dir, own_id, request):
+        client.close()
+
+
+def _send_to_other_windows(registry_dir: Path, own_id: str, request: str) -> list:
+    """The connection to each other window open, in the order they were
+    opened, the request sent."""
+
     windows = []
 
     for file in sorted(registry_dir.glob("*.json")):
@@ -209,10 +244,10 @@ def ask_other_windows(
 
     asking = []
 
-    for started, file, address, family, key in sorted(windows):
+    for _, file, address, family, key in sorted(windows):
         try:
             client = connection.Client(address, family, authkey=key)
-            client.send(REQUEST)
+            client.send(request)
         except (FileNotFoundError, ConnectionRefusedError):
             # a window gone, its file left behind
             file.unlink(missing_ok=True)
@@ -221,18 +256,9 @@ def ask_other_windows(
             _log.warning(f"Session window not asked: {file.stem}: {e}")
             continue
 
-        asking.append((started, client))
+        asking.append(client)
 
-    answers = []
-
-    for _, client in asking:
-        with client:
-            answer = _wait_for_answer(client, deadline)
-
-        if answer is not None:
-            answers.append(answer)
-
-    return answers
+    return asking
 
 
 def _wait_for_answer(client, deadline: float):

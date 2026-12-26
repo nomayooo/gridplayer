@@ -258,6 +258,8 @@ class VideoBlock(QWidget):
     is_audio_present_change = pyqtSignal(bool)
     # picture_shape is known now, or changed
     picture_shape_change = pyqtSignal()
+    # given a video to play: another, or its own again
+    video_set = pyqtSignal()
 
     # How wide the picture is for its height on screen, the last its video
     # said (see VideoFrameVLC.picture_shape): kept through a reload, and
@@ -910,9 +912,9 @@ class VideoBlock(QWidget):
 
     def put_overlay_away(self):
         """The overlay hidden, or, for a cell with marks, kept up with them
-        alone (see video_block_marks.py): the Video Parameters window's, or
-        the mark of a selected cell, for what is picked to stay marked while
-        the mouse is elsewhere."""
+        alone (see video_block_marks.py): the Video Parameters window's, a
+        duplicate's border, or the mark of a selected cell, for what is
+        picked to stay marked while the mouse is elsewhere."""
 
         is_kept = (
             (self.marks.is_kept or self._is_selected)
@@ -2119,6 +2121,7 @@ class VideoBlock(QWidget):
 
         self.video_params = video_params
         self._played_uri = None
+        self.video_set.emit()
 
         # its picture's mark, for one changed
         self.marks.sync()

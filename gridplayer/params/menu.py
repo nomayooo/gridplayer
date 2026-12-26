@@ -828,6 +828,7 @@ SECTIONS = MappingProxyType(
                 "---",
                 "Copy Paths and URLs [ALL]",
             ),
+            "Find Duplicates",
             (
                 "Snapshots",
                 (
