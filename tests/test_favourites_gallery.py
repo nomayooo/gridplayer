@@ -1163,3 +1163,62 @@ class TestTheGrid:
 
         assert many.cover_width_box.isVisible()
         assert many.cover_height_box.isVisible()
+
+
+class TestDrawnAsSeen:
+    """A great many covers: only those in view, or nearly, read."""
+
+    @pytest.fixture
+    def lots(self, values, rule, films, previewer):  # noqa: F811
+        _keep(rule, "zoe")
+        made = ManageFavouritesDialog(
+            Favourites([_video(f"Film {i:03}", path=films["zoe"]) for i in range(200)])
+        )
+        made.resize(1500, 700)
+        made.show()
+        self._drawn_out(made.gallery)
+        yield made
+        made.reject()
+
+    @staticmethod
+    def _drawn_out(gallery):
+        _settle()
+        while gallery._draw_timer.isActive():
+            QCoreApplication.processEvents()
+
+    def test_those_in_view_only(self, lots):
+        grid = lots.gallery.grids[0]
+
+        assert _tile_colour(grid.item(0)) == QColor("blue").name()
+        assert grid.item(199).icon().isNull()
+        assert len(lots.gallery._drawn_with) < 60
+
+    def test_those_scrolled_to(self, lots):
+        bar = lots.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(lots.gallery)
+
+        grid = lots.gallery.grids[0]
+        assert _tile_colour(grid.item(199)) == QColor("blue").name()
+        assert grid.item(100).icon().isNull()
+
+    def test_the_rest_left_as_covers_come(self, lots):
+        drawn = len(lots.gallery._drawn_with)
+
+        lots.covers.progressed.emit()
+
+        assert len(lots.gallery._drawn_with) == drawn
+
+    def test_a_spinner_turns_on_one_scrolled_to(self, lots, monkeypatch):
+        last = lots.tree.topLevelItem(199)
+        monkeypatch.setattr(
+            lots.covers, "is_looking_for", lambda tree_item: tree_item is last
+        )
+        lots.covers.progressed.emit()
+        assert not lots.gallery.is_spinning
+
+        bar = lots.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(lots.gallery)
+
+        assert lots.gallery.is_spinning

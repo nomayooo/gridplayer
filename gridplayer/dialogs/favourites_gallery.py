@@ -8,11 +8,13 @@ again as it changes, and what is picked here picked there, for the dialog's
 buttons to work on (dialogs.favourites)."""
 
 import math
+import time
 from typing import NamedTuple
 
 from PyQt6.QtCore import (
     QCoreApplication,
     QEvent,
+    QPoint,
     QRect,
     QRectF,
     QSize,
@@ -70,6 +72,12 @@ TILE_TEXT = QColor("#e6e6e6")
 # hard to tell from the covers, in the light theme and the dark
 PICKED_FRAME = QColor("#2f8cff")
 PICKED_FRAME_WIDTH = 4
+
+# how long tiles are drawn for at a time, in seconds, the rest left for once
+# the events waiting are seen to: before the gallery is shown again, for it
+# not to be seen without its covers; and as it is scrolled
+DRAW_FIRST_S = 0.1
+DRAW_AT_A_TIME_S = 0.012
 
 # the tree item of a tile, by its place in the gallery's list of them
 TILE_INDEX = Qt.ItemDataRole.UserRole
@@ -428,6 +436,13 @@ class FavouritesGallery(QWidget):
         self._drawn_with: dict[int, tuple[str | None, bool]] = {}
         # tiles drawn, by cover kept and name, not to draw them again
         self._pictures: dict[tuple, QPixmap] = {}
+        # the tiles not drawn yet, by their tree item: drawn once scrolled
+        # to or nearly, reading every cover there is taking seconds
+        self._waiting: set[int] = set()
+        self._draw_timer = QTimer(self)
+        self._draw_timer.setSingleShot(True)
+        self._draw_timer.setInterval(0)
+        self._draw_timer.timeout.connect(self._draw_seen)
 
         self._is_showing = False
 
@@ -459,6 +474,10 @@ class FavouritesGallery(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setWidget(self._content)
+        # scrolled, or as tall as it is to be only now: others to be seen
+        scroll_bar = self.scroll.verticalScrollBar()
+        scroll_bar.valueChanged.connect(lambda _: self._draw_timer.start())
+        scroll_bar.rangeChanged.connect(lambda *_: self._draw_timer.start())
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -525,12 +544,61 @@ class FavouritesGallery(QWidget):
             grid.lay_out(tile, self.across)
 
         if is_resized:
-            for video_item in self._videos():
-                _grid, tile_item = self._tiles[id(video_item)]
-                self._draw(tile_item, video_item)
-            for folder_item in self._shown_folders():
-                _grid, tile_item = self._folder_tiles[id(folder_item)]
-                self._draw_folder(tile_item, folder_item)
+            self._waiting = {id(tree_item) for tree_item in self._items}
+
+        self._draw_seen(DRAW_FIRST_S)
+
+    # drawn as they are seen
+
+    def _draw_seen(self, seconds: float = DRAW_AT_A_TIME_S) -> None:
+        """The tiles in view not drawn yet drawn, then those a view above
+        and below it, to be there once scrolled to: for so long, then the
+        rest of them once the events waiting are seen to."""
+
+        if not self._waiting:
+            return
+
+        # where the grids are now, not before the last change
+        self._layout.activate()
+
+        top = self.scroll.verticalScrollBar().value()
+        height = self.scroll.viewport().height()
+        until = time.monotonic() + seconds
+
+        for first, last in (
+            (top, top + height),
+            (top - height, top + 2 * height),
+        ):
+            for tile in self._tiles_between(first, last):
+                tree_item = self._item_of(tile)
+
+                if id(tree_item) not in self._waiting:
+                    continue
+
+                if time.monotonic() >= until:
+                    self._draw_timer.start()
+                    return
+
+                if id(tree_item) in self._folder_tiles:
+                    self._draw_folder(tile, tree_item)
+                else:
+                    self._draw(tile, tree_item)
+
+    def _tiles_between(self, top: int, bottom: int):
+        """The tiles between two heights of the gallery's content."""
+
+        for grid in self._rows:
+            grid_top = grid.mapTo(self._content, QPoint(0, 0)).y()
+
+            if grid_top > bottom or grid_top + grid.height() < top:
+                continue
+
+            row_height = grid.gridSize().height()
+            first = max(0, (top - grid_top) // row_height) * self.across
+            last = ((bottom - grid_top) // row_height + 1) * self.across
+
+            for index in range(first, min(last, grid.count())):
+                yield grid.item(index)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -563,6 +631,7 @@ class FavouritesGallery(QWidget):
         self._drawn_with = {}
         self._folder_tiles = {}
         self._folder_drawn_with = {}
+        self._waiting = set()
         self.back_button = None
         self._hovered_item = None
         self._moving_item = None
@@ -603,6 +672,8 @@ class FavouritesGallery(QWidget):
             value = along.get(self._row_key(row))
             if value is not None:
                 row.verticalScrollBar().setValue(value)
+
+        self._draw_seen(DRAW_FIRST_S)
 
     def _row_key(self, row: CoverGrid):
         return row.property("folder_key")
@@ -884,8 +955,7 @@ class FavouritesGallery(QWidget):
 
         self._items.append(video_item)
         self._tiles[id(video_item)] = (row, tile)
-
-        self._draw(tile, video_item)
+        self._waiting.add(id(video_item))
 
         row.addItem(tile)
 
@@ -895,8 +965,7 @@ class FavouritesGallery(QWidget):
 
         self._items.append(folder_item)
         self._folder_tiles[id(folder_item)] = (row, tile)
-
-        self._draw_folder(tile, folder_item)
+        self._waiting.add(id(folder_item))
 
         row.addItem(tile)
 
@@ -955,6 +1024,7 @@ class FavouritesGallery(QWidget):
 
         self._set_picture(tile, picture)
         self._folder_drawn_with[id(folder_item)] = peeks
+        self._waiting.discard(id(folder_item))
 
     def _clicked(self, tile: QListWidgetItem) -> None:
         tree_item = self._item_of(tile)
@@ -994,6 +1064,11 @@ class FavouritesGallery(QWidget):
 
         self._set_picture(tile, picture)
         self._drawn_with[id(video_item)] = (kept, is_looking)
+        self._waiting.discard(id(video_item))
+
+        if is_looking:
+            # come into view: its spinner to turn too
+            self._keep_spinning(True)
 
     @staticmethod
     def _set_picture(tile: QListWidgetItem, picture: QPixmap) -> None:
@@ -1004,7 +1079,8 @@ class FavouritesGallery(QWidget):
 
     def update_covers(self, found: set[str] | None = None) -> None:
         """The tiles whose cover has come, or gone, drawn again; those
-        found anew (found) read again, the one kept before replaced."""
+        found anew (found) read again, the one kept before replaced. Those
+        not drawn yet left until they are seen."""
 
         if found:
             self._pictures = {
@@ -1017,6 +1093,9 @@ class FavouritesGallery(QWidget):
         is_any_looking = False
 
         for folder_item in self._shown_folders():
+            if id(folder_item) in self._waiting:
+                continue
+
             peeks = self._peeks_of(folder_item)
             if peeks != self._folder_drawn_with.get(id(folder_item)) or (
                 found and found.intersection(peeks)
@@ -1024,6 +1103,9 @@ class FavouritesGallery(QWidget):
                 self._draw_folder(self._folder_tiles[id(folder_item)][1], folder_item)
 
         for video_item in self._videos():
+            if id(video_item) in self._waiting:
+                continue
+
             _row, tile = self._tiles[id(video_item)]
             kept = self._covers.shown_key(video_item)
             is_looking = self._covers.is_looking_for(video_item)
