@@ -365,6 +365,8 @@ are still open, branch from the most recent of those branches, not from
 `master`, so that its Windows build has everything not yet merged. With none
 open, branch from `master`.
 
+* Name the branch after the feature, in a few words: `claude/find-duplicates`,
+  not a generated name such as `claude/cool-hamilton-3i7yam`.
 * The pull request still targets `master`; its description says which pull
   request it builds on. Until that one is merged it shows both changes.
 * Once the one below is merged, merge `master` into the branch, so that the
