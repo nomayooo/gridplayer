@@ -35,7 +35,8 @@ def serve(conn):
     ("stop",): stopped; None: the process ends.
 
     Answers ("frame", token, width, height, frame bytes) as it plays, and
-    ("failed", token) for a file that shows nothing.
+    ("failed", token) for a file that shows nothing, ("missing", token) for
+    one that is not there.
     """
 
     from gridplayer.vlc_player.libvlc import vlc
@@ -89,6 +90,23 @@ def _loop(conn, player):
                 playing = None
             else:
                 _, token, path, places, seconds, *size = asked
+
+                # a drive asleep is waited for here, not in the player's
+                # window, and before the time the file has to show
+                is_there = _is_there(path)
+
+                if conn.poll():
+                    # another asked for meanwhile, or none any more
+                    player.stop()
+                    playing = None
+                    continue
+
+                if not is_there:
+                    player.stop()
+                    playing = None
+                    conn.send(("missing", token))
+                    continue
+
                 player.play(path, *size)
                 playing = _Playing(token, places, seconds)
             continue
@@ -109,6 +127,14 @@ def _loop(conn, player):
 
         if playing.is_due():
             player.go_to(playing.next_place())
+
+
+def _is_there(path: str) -> bool:
+    try:
+        return Path(path).is_file()
+    except OSError:
+        # before 3.14, raised for a share that can't be reached
+        return False
 
 
 class _Playing:

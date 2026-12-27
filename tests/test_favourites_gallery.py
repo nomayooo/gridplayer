@@ -2,6 +2,7 @@
 in it, the one the mouse rests on shown moving in its tile; picked in the
 tree too, for the buttons; and the list a click away."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -679,12 +680,74 @@ class TestHovered:
         assert previewer.stopped >= 1
         assert previewer.played == [films["zoe"], films["sea"]]
 
-    def test_a_file_gone_not_played(self, dialog, previewer, films):  # noqa: F811
-        films["zoe"].unlink()
+    def test_its_file_not_asked_after_here(
+        self,
+        dialog,
+        previewer,  # noqa: F811
+        monkeypatch,
+        films,
+    ):
+        # on a drive asleep it takes seconds, the scrolling held up meanwhile
+        asked = []
+        is_file = Path.is_file
+        monkeypatch.setattr(
+            Path, "is_file", lambda path: asked.append(path) or is_file(path)
+        )
 
         _hover(dialog, 1)
+        dialog._preview_timer.timeout.emit()
 
-        assert not dialog._preview_timer.isActive()
+        assert films["zoe"] not in asked
+        assert previewer.played == [films["zoe"]]
+
+    def _loading(self, dialog):
+        _hover(dialog, 0)
+        dialog._preview_timer.timeout.emit()
+        return dialog.gallery.grids[0].item(0)
+
+    def test_a_spinner_once_it_takes_its_time(self, dialog, previewer):  # noqa: F811
+        tile = self._loading(dialog)
+
+        # most show at once: nothing flashed on those
+        assert not dialog.gallery.is_spinning
+        assert _tile_colour(tile) == QColor("blue").name()
+
+        dialog.gallery._loading_timer.stop()
+        dialog.gallery._loading_timer.timeout.emit()
+
+        assert dialog.gallery.is_spinning
+        before = tile.icon().pixmap(TILE_SIZE).toImage()
+        dialog.gallery._spin()
+        assert tile.icon().pixmap(TILE_SIZE).toImage() != before
+
+    def test_no_spinner_once_it_shows(self, dialog, previewer):  # noqa: F811
+        tile = self._loading(dialog)
+        dialog.gallery._loading_timer.stop()
+        dialog.gallery._loading_timer.timeout.emit()
+
+        previewer.frame.emit(_frame(TILE_SIZE.width(), TILE_SIZE.height()))
+        assert _tile_colour(tile) == QColor("red").name()
+        dialog.gallery._spin()
+        assert not dialog.gallery.is_spinning
+
+        _mouse_gone(dialog, 0)
+        assert _tile_colour(tile) == QColor("blue").name()
+        assert not dialog.gallery.is_spinning
+
+    @pytest.mark.parametrize("how", ["gone", "failed"])
+    def test_no_spinner_once_given_up(self, dialog, previewer, how):  # noqa: F811
+        tile = self._loading(dialog)
+        dialog.gallery._loading_timer.stop()
+        dialog.gallery._loading_timer.timeout.emit()
+
+        if how == "gone":
+            _mouse_gone(dialog, 0)
+        else:
+            previewer.failed.emit()
+
+        dialog.gallery._spin()
+        assert _tile_colour(tile) == QColor("blue").name()
+        assert not dialog.gallery.is_spinning
 
     def test_scrolling_stops_it(self, dialog, previewer):  # noqa: F811
         _hover(dialog, 1)

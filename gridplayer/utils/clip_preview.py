@@ -200,6 +200,12 @@ class ClipPreviewer(QObject):
         if token != self._token:
             return
 
+        if kind == "missing":
+            # not held against it: its drive may be plugged in again
+            self._path = None
+            self._give_up()
+            return
+
         if kind == "failed":
             self._give_up()
             return

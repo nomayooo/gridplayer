@@ -91,6 +91,10 @@ FOLDER_SEPARATOR = " \u203a "
 SPIN_INTERVAL_MS = 60
 SPIN_STEP = 30
 
+# how long a video to be shown moving may take before a spinner turns on its
+# tile: most show sooner, one on a drive asleep takes seconds
+LOADING_DELAY_MS = 300
+
 # between a cover's width and height, where they are set
 COVER_SIZE_BY = "\u00d7"
 
@@ -472,7 +476,15 @@ class FavouritesGallery(QWidget):
         self._hovered_item = None
         self._moving_item = None
 
-        # turning the spinners on those being looked for
+        # the one to be shown moving, its first frame not here yet, and
+        # whether it has taken long enough to say so
+        self._loading_item = None
+        self._loading_timer = QTimer(self)
+        self._loading_timer.setSingleShot(True)
+        self._loading_timer.setInterval(LOADING_DELAY_MS)
+        self._loading_timer.timeout.connect(self._say_loading)
+
+        # turning the spinners on those being looked for, and that one
         self._spin_angle = 0
         self._spin_timer = QTimer(self)
         self._spin_timer.setInterval(SPIN_INTERVAL_MS)
@@ -669,6 +681,8 @@ class FavouritesGallery(QWidget):
         self.back_button = None
         self._hovered_item = None
         self._moving_item = None
+        self._loading_item = None
+        self._loading_timer.stop()
 
         if self._folder is not None and not self._is_in_tree(self._folder):
             # gone, removed or moved away: back to the top
@@ -1091,7 +1105,7 @@ class FavouritesGallery(QWidget):
             picture = tile_picture(image, name, size)
             self._pictures[picture_key] = picture
 
-        is_looking = self._covers.is_looking_for(video_item)
+        is_looking = self._is_busy(video_item)
         if is_looking:
             picture = looking_picture(picture, self._spin_angle)
 
@@ -1144,7 +1158,7 @@ class FavouritesGallery(QWidget):
 
             _row, tile = self._tiles[id(video_item)]
             kept = self._covers.shown_key(video_item)
-            is_looking = self._covers.is_looking_for(video_item)
+            is_looking = self._is_busy(video_item)
             is_any_looking = is_any_looking or is_looking
 
             if video_item is self._moving_item:
@@ -1185,6 +1199,36 @@ class FavouritesGallery(QWidget):
 
     # shown moving
 
+    def _is_busy(self, video_item) -> bool:
+        """A spinner to turn on it: its cover being looked for, or the video
+        itself taking its time to show."""
+
+        return self._covers.is_looking_for(video_item) or (
+            video_item is self._loading_item and not self._loading_timer.isActive()
+        )
+
+    def show_loading(self, video_item) -> None:
+        """The video asked for: a spinner on its tile until its first frame
+        comes (show_frame) or it is given up (stop_frames), if that takes
+        more than a moment."""
+
+        self._loading_item = video_item
+        self._loading_timer.start()
+
+    def _say_loading(self) -> None:
+        found = self._tiles.get(id(self._loading_item))
+
+        if found is not None:
+            self._draw(found[1], self._loading_item)
+
+    def _stop_loading(self):
+        """No spinner for it any more: the one there was one for, if any."""
+
+        loading, self._loading_item = self._loading_item, None
+        self._loading_timer.stop()
+
+        return loading
+
     def show_frame(self, video_item, image: QImage) -> None:
         """A frame of the video shown in its tile, in place of its cover,
         fitted in as a cover is."""
@@ -1193,16 +1237,22 @@ class FavouritesGallery(QWidget):
         if found is None:
             return
 
+        self._stop_loading()
+
         _row, tile = found
         self._moving_item = video_item
+        # no spinner to turn on it while it moves
+        kept, _is_busy = self._drawn_with.get(id(video_item), (None, False))
+        self._drawn_with[id(video_item)] = (kept, False)
         self._set_picture(
             tile, tile_picture(image, video_item.text(0).strip(), QSize(self._tile))
         )
 
     def stop_frames(self) -> None:
-        """Its cover shown again in the tile that was moving."""
+        """Its cover shown again in the tile that was moving, or was to."""
 
-        video_item, self._moving_item = self._moving_item, None
+        loading = self._stop_loading()
+        video_item, self._moving_item = self._moving_item or loading, None
 
         found = None if video_item is None else self._tiles.get(id(video_item))
         if found is not None:
