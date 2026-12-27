@@ -1221,7 +1221,7 @@ class TestDrawnAsSeen:
         grid = lots.gallery.grids[0]
 
         assert _tile_colour(grid.item(0)) == QColor("blue").name()
-        assert grid.item(199).icon().isNull()
+        assert _tile_colour(grid.item(199)) == TILE_BACKGROUND.name()
         assert len(lots.gallery._drawn_with) < 60
 
     def test_those_scrolled_to(self, lots):
@@ -1231,7 +1231,69 @@ class TestDrawnAsSeen:
 
         grid = lots.gallery.grids[0]
         assert _tile_colour(grid.item(199)) == QColor("blue").name()
-        assert grid.item(100).icon().isNull()
+        assert _tile_colour(grid.item(100)) == TILE_BACKGROUND.name()
+
+    @staticmethod
+    def _painted(gallery, grid, index) -> str:
+        """The colour seen in the middle of a tile's place in the grid,
+        wherever the tile was laid out."""
+
+        cell = grid.gridSize()
+        across = gallery.across
+        spot = QPoint(
+            index % across * cell.width() + cell.width() // 2,
+            index // across * cell.height() + gallery.tile_size.height() // 4,
+        )
+        view = gallery.scroll.viewport()
+        image = view.grab().toImage()
+        at = grid.viewport().mapTo(view, spot)
+        assert image.rect().contains(at)
+        return image.pixelColor(at).name()
+
+    @pytest.mark.parametrize("is_resized", [False, True])
+    def test_seen_whole_once_scrolled_to(self, lots, is_resized):
+        if is_resized:
+            lots.gallery.set_cover_size(QSize(400, 268))
+            self._drawn_out(lots.gallery)
+
+        bar = lots.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(lots.gallery)
+
+        grid = lots.gallery.grids[0]
+        assert self._painted(lots.gallery, grid, 199) == QColor("blue").name()
+        # as big as the first ones drawn
+        assert (
+            grid.visualItemRect(grid.item(199)).size()
+            == grid.visualItemRect(grid.item(0)).size()
+        )
+
+    def test_a_folder_scrolled_to_seen_whole(self, values, rule, films, previewer):  # noqa: F811
+        _keep(rule, "zoe")
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name=f"Row {i}", items=[_video("Zoe", path=films["zoe"])]
+                    )
+                    for i in range(40)
+                ]
+            )
+        )
+        made.resize(1500, 700)
+        made.show()
+        self._drawn_out(made.gallery)
+
+        bar = made.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(made.gallery)
+
+        # a grid none of whose tiles were drawn when it was laid out
+        assert (
+            self._painted(made.gallery, made.gallery.grids[39], 0)
+            == QColor("blue").name()
+        )
+        made.reject()
 
     def test_the_rest_left_as_covers_come(self, lots):
         drawn = len(lots.gallery._drawn_with)

@@ -567,10 +567,22 @@ class FavouritesGallery(QWidget):
 
         if is_resized:
             self._waiting = {id(tree_item) for tree_item in self._items}
+            self._blank_tiles()
 
         self._draw_seen(DRAW_FIRST_S)
 
     # drawn as they are seen
+
+    def _blank_tiles(self) -> None:
+        """What the tiles have until they are drawn: a blank as big as their
+        pictures will be, a grid laying them out by the pictures they have
+        then, and cutting one that comes later down to that."""
+
+        blank = self._icon_of(tile_picture(None, "", QSize(self._tile)))
+
+        for grid in self._rows:
+            for index in range(grid.count()):
+                grid.item(index).setIcon(blank)
 
     def _draw_seen(self, seconds: float = DRAW_AT_A_TIME_S) -> None:
         """The tiles in view not drawn yet drawn, then those a view above
@@ -662,6 +674,8 @@ class FavouritesGallery(QWidget):
             # gone, removed or moved away: back to the top
             self._folder = None
 
+        self._tile = self._fitting_tile()
+
         if self._folder is None:
             self._add_top()
         else:
@@ -674,6 +688,8 @@ class FavouritesGallery(QWidget):
 
         self._layout.addStretch(1)
 
+        self._blank_tiles()
+
         # shown now, not once the events waiting are seen to, for the
         # scroll bar to reach as far as they do at once
         for index in range(self._layout.count()):
@@ -683,7 +699,6 @@ class FavouritesGallery(QWidget):
             ):
                 widget.show()
 
-        self._tile = self._fitting_tile()
         for grid in self._rows:
             grid.lay_out(self._tile, self.across)
 
@@ -1089,11 +1104,14 @@ class FavouritesGallery(QWidget):
             self._keep_spinning(True)
 
     @staticmethod
-    def _set_picture(tile: QListWidgetItem, picture: QPixmap) -> None:
+    def _icon_of(picture: QPixmap) -> QIcon:
         icon = QIcon(picture)
         # as bright picked, framed instead
         icon.addPixmap(picture, QIcon.Mode.Selected)
-        tile.setIcon(icon)
+        return icon
+
+    def _set_picture(self, tile: QListWidgetItem, picture: QPixmap) -> None:
+        tile.setIcon(self._icon_of(picture))
 
     def update_covers(self, found: set[str] | None = None) -> None:
         """The tiles whose cover has come, or gone, drawn again; those
