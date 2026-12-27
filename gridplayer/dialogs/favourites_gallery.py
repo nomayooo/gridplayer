@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from gridplayer.params.theme import set_secondary
 from gridplayer.utils.qt import count_txt, translate
 
 # how big a cover is shown unless set otherwise, the whole of it fitted
@@ -329,6 +330,27 @@ def picked_style() -> str:
         f"QListWidget::item {{ border: {PICKED_FRAME_WIDTH}px solid transparent; }}"
         f"QListWidget::item:selected {{ border: {frame};"
         " background: transparent; color: palette(text); }"
+    )
+
+
+def heading_style() -> str:
+    """The band with a folder's name on it: in the theme's own colours, for
+    the name to be read in the dark one as in the light, its edge the
+    yellow of the folders' tiles."""
+
+    return (
+        "QFrame#folderHeading {"
+        " background: palette(base);"
+        f" border-left: 4px solid {FOLDER_BACK.name()};"
+        # square at the coloured edge, which round corners leave ragged
+        " border-top-right-radius: 4px; border-bottom-right-radius: 4px; }"
+        "QFrame#folderHeading QToolButton {"
+        " background: transparent; color: palette(text);"
+        " border: none; border-radius: 4px; padding: 3px 8px; }"
+        "QFrame#folderHeading QToolButton:hover {"
+        " background: palette(alternate-base); }"
+        "QFrame#folderHeading QToolButton:checked {"
+        " background: palette(highlight); color: palette(highlighted-text); }"
     )
 
 
@@ -852,14 +874,10 @@ class FavouritesGallery(QWidget):
         # a band across, to be seen scrolling past
         band = QFrame(box)
         band.setObjectName("folderHeading")
-        band.setStyleSheet(
-            "QFrame#folderHeading {"
-            " background: palette(midlight);"
-            " border-left: 5px solid palette(highlight);"
-            " border-radius: 3px; }"
-        )
+        band.setStyleSheet(heading_style())
         header = QHBoxLayout(band)
-        header.setContentsMargins(6, 2, 8, 2)
+        header.setContentsMargins(8, 5, 12, 5)
+        header.setSpacing(8)
 
         if is_back:
             back = QToolButton(band)
@@ -907,7 +925,7 @@ class FavouritesGallery(QWidget):
         count_text = ", ".join(counts) or translate("Favourites", "Empty")
 
         count = QLabel(count_text, band)
-        count.setEnabled(False)
+        set_secondary(count)
         header.addWidget(count)
         header.addStretch(1)
 

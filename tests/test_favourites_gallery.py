@@ -5,7 +5,7 @@ tree too, for the buttons; and the list a click away."""
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, QSize, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QSize, Qt
 from PyQt6.QtGui import QColor, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QLabel
 
@@ -17,8 +17,9 @@ from gridplayer.dialogs.favourites_gallery import (
     TILE_SIZE,
 )
 from gridplayer.models.favourites import FavouriteFolder, Favourites
-from gridplayer.params.static import FavouritesSort, FavouritesView
-from gridplayer.utils import covers
+from gridplayer.params import theme
+from gridplayer.params.static import ColorScheme, FavouritesSort, FavouritesView
+from gridplayer.utils import covers, darkmode
 from gridplayer.utils.covers import CoverRule, cover_key
 from tests.test_covers import RULE, _png
 from tests.test_favourites import (
@@ -758,6 +759,36 @@ class TestHeadings:
         title = dialog.gallery.title_of(_tree_item(dialog, 1))
 
         assert title.parent().objectName() == "folderHeading"
+
+    @pytest.mark.parametrize("scheme", [ColorScheme.DARK, ColorScheme.LIGHT])
+    def test_the_name_read_in_either_theme(self, dialog, monkeypatch, request, scheme):
+        monkeypatch.setattr(darkmode, "app_color_scheme", lambda: scheme)
+        before = QApplication.palette()
+        request.addfinalizer(lambda: QApplication.setPalette(before))
+        QApplication.setPalette(theme.fusion_palette())
+        _settle()
+        title = dialog.gallery.title_of(_tree_item(dialog, 1))
+
+        picture = title.parent().grab().toImage()
+        # just inside the button, beside its text: what the name is on
+        spot = title.geometry().topLeft() + QPoint(3, title.height() // 2)
+        behind = picture.pixelColor(spot)
+        name = title.palette().color(title.foregroundRole())
+        assert name.name() == theme.current_colors()["text"]
+
+        print(
+            "DBG",
+            theme.is_dark_mode(),
+            name.name(),
+            behind.name(),
+            spot,
+            picture.size(),
+            title.geometry(),
+            title.palette().midlight().color().name(),
+            dialog.palette().midlight().color().name(),
+            dialogs.__file__,
+        )
+        assert abs(name.lightness() - behind.lightness()) > 120
 
 
 class TestChanged:
