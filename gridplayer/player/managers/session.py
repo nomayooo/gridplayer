@@ -9,6 +9,7 @@ each serving its own while it is open.
 """
 
 from datetime import datetime
+from functools import partial
 
 from PyQt6.QtWidgets import QMessageBox
 
@@ -17,7 +18,12 @@ from gridplayer.models.favourites import FavouriteVideo
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.utils.app_dir import get_app_data_dir
 from gridplayer.utils.qt import count_txt, translate
-from gridplayer.utils.session_server import SessionServer, ask_other_windows
+from gridplayer.utils.session_server import (
+    ANSWER_TIMEOUT_MS,
+    SessionServer,
+    ask_other_windows,
+    tell_other_windows,
+)
 
 # the name of the folder a session is saved in, when it was saved
 SESSION_NAME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -31,7 +37,12 @@ class SessionManager(ManagerBase):
 
     @property
     def commands(self):
-        return {"save_session": self.cmd_save_session}
+        return {
+            "save_session": self.cmd_save_session,
+            "answer_windows": self.answer_windows,
+            "windows_asker": self.windows_asker,
+            "windows_teller": self.windows_teller,
+        }
 
     @property
     def _registry_dir(self):
@@ -49,6 +60,28 @@ class SessionManager(ManagerBase):
         if self._server is not None:
             self._server.stop()
             self._server = None
+
+    def answer_windows(self, request: str, provider) -> None:
+        """Have provider() answer the other windows' request."""
+
+        if self._server is not None:
+            self._server.answer(request, provider)
+
+    @property
+    def _own_id(self) -> str:
+        return "" if self._server is None else self._server.id
+
+    def windows_asker(self):
+        """What asks the other windows a request, for a thread to call."""
+
+        return partial(
+            ask_other_windows, self._registry_dir, self._own_id, ANSWER_TIMEOUT_MS
+        )
+
+    def windows_teller(self):
+        """What tells the other windows a request, for a thread to call."""
+
+        return partial(tell_other_windows, self._registry_dir, self._own_id)
 
     def _own_videos_data(self) -> list:
         return [

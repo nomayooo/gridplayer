@@ -2,7 +2,8 @@
 its number, as on the window's map, and a ring when the window is for its
 video, corners alone while its box is pointed at; and a mark of its picture
 changed, shown with the controls, or beside the number while the window is
-open (see OverlayCellMarks).
+open (see OverlayCellMarks). And a border while it is one of the duplicates
+Find Duplicates marks (see OverlayDuplicateMark).
 
 Marks are on the overlay, as nothing painted in the player's window shows
 over a hardware video. While the window is open, a cell keeps its overlay up
@@ -20,6 +21,7 @@ class CellMarks(VideoBlockPart):
         self._number: int | None = None
         self._is_picked = False
         self._is_pointed = False
+        self._duplicate_color: int | None = None
 
     @property
     def number(self) -> int | None:
@@ -43,6 +45,21 @@ class CellMarks(VideoBlockPart):
         self.set_window_marks(None, False, False)
 
     @property
+    def duplicate_color(self) -> int | None:
+        return self._duplicate_color
+
+    def set_duplicate_color(self, color: int | None):
+        """Which of DUPLICATE_COLORS the cell is bordered in, with the others
+        playing the same video; None for no border."""
+
+        if color == self._duplicate_color:
+            return
+
+        self._duplicate_color = color
+        self._block.overlay.set_duplicate_color(color)
+        self._block.keep_overlay_marks()
+
+    @property
     def is_picture_changed(self) -> bool:
         params = self._block.video_params
         return params is not None and params.picture.is_changed
@@ -50,10 +67,15 @@ class CellMarks(VideoBlockPart):
     @property
     def is_kept(self) -> bool:
         """Whether there is anything to show with the controls out of sight:
-        only the window's marks. A picture changed alone is marked only with
-        the controls."""
+        only the window's marks and a duplicate's border. A picture changed
+        alone is marked only with the controls."""
 
-        return self._number is not None or self._is_picked or self._is_pointed
+        return (
+            self._number is not None
+            or self._is_picked
+            or self._is_pointed
+            or self._duplicate_color is not None
+        )
 
     def sync(self):
         """The marks on the overlay as they are now."""

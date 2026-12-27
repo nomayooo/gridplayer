@@ -14,6 +14,7 @@ from gridplayer.player.managers.closed_videos import ClosedVideosManager
 from gridplayer.player.managers.delete_files import DeleteFilesManager
 from gridplayer.player.managers.dialogs import DialogsManager
 from gridplayer.player.managers.drag_n_drop import DragNDropManager
+from gridplayer.player.managers.duplicates import DuplicatesManager
 from gridplayer.player.managers.favourites import FavouritesManager
 from gridplayer.player.managers.file_search import FileSearchManager
 from gridplayer.player.managers.free_tiles import FreeTilesManager
@@ -96,6 +97,8 @@ class Player(QWidget, ManagersManager):
             "recent_list": RecentListManager,
             "favourites": FavouritesManager,
             "session": SessionManager,
+            # after the session, whose server it answers the other windows on
+            "duplicates": DuplicatesManager,
             "new_window": NewWindowManager,
             "file_search": FileSearchManager,
             "delete_files": DeleteFilesManager,
@@ -358,6 +361,13 @@ class Player(QWidget, ManagersManager):
                 ("window_state.closing", "keep_search_places"),
             ],
             "session": [
+                ("window_state.closing", "cleanup"),
+            ],
+            # after the session's own: the others, told of the close, no
+            # longer find this window to ask
+            "duplicates": [
+                ("video_blocks.video_count_changed", "videos_changed"),
+                ("video_blocks.video_set", "videos_changed"),
                 ("window_state.closing", "cleanup"),
             ],
             "tray": [

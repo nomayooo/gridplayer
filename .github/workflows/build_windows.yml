@@ -12,8 +12,31 @@ permissions:
   contents: read
 
 jobs:
+  # the pull request of the branch, the latest if more than one, for About
+  find_pr:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.find.outputs.number }}
+    steps:
+      - name: Find the branch's pull request
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          NUMBER=$(gh api -X GET "repos/$REPO/pulls" -f state=all -f head="$OWNER:$BRANCH" \
+            -f sort=created -f direction=desc --jq '.[0].number // empty' || true)
+          echo "Pull request: ${NUMBER:-none}"
+          echo "number=$NUMBER" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: find_pr
     uses: ./.github/workflows/build.yml
     with:
       dev: true
       windows_x64_only: true
+      pr: ${{ needs.find_pr.outputs.number }}
