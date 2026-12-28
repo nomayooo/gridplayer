@@ -1,12 +1,13 @@
 import pytest
 
 from gridplayer.params.static import StripSide
-from gridplayer.utils.layout.boxes import Weights
+from gridplayer.utils.layout.boxes import Weights, box_rect
 from gridplayer.utils.layout.lines import Line, SnapKind
 from gridplayer.utils.layout.strip import (
     STRIP_MOST,
     STRIP_PER_LINE,
     StripLines,
+    column_layout,
     strip_layout,
     strip_share,
     strip_weights,
@@ -159,3 +160,82 @@ def test_an_area_with_no_size_yet_is_laid_out_all_the_same():
     for width, height in ((0, 0), (800, 0), (0, 600)):
         strip = strip_layout(3, width, height, WIDE)
         assert len(strip.boxes) == 3
+
+
+def _pixels(strip, width, height):
+    return [box_rect(box, width, height) for box in strip.boxes]
+
+
+def test_a_column_too_long_is_scrolled_beside_a_bar():
+    strip = column_layout(9, 1600, 800, WIDE, bar_width=12)
+    tiles = _pixels(strip, 1600, 800)
+
+    # four in sight at first, each as wide as the strip less the bar
+    assert {t[3] for t in tiles} == {200}
+    assert len({(t[0], t[2]) for t in tiles}) == 1
+    assert [t[1] for t in tiles] == [200 * n for n in range(9)]
+    assert strip.most_scrolled == 1000
+    left, top, width, height = box_rect(strip.bar, 1600, 800)
+    assert (left, top, width, height) == (1588, 0, 12, 800)
+    assert tiles[0][0] + tiles[0][2] == left
+
+
+def test_scrolled_no_video_of_the_column_changes_size():
+    sizes = set()
+    for scroll in (0, 0.13, 0.5, 1.77, 3.01, 99):
+        strip = column_layout(9, 1601, 777, WIDE, bar_width=12, scroll=scroll)
+        sizes |= {(t[2], t[3]) for t in _pixels(strip, 1601, 777)}
+
+    assert len(sizes) == 1
+    # no further than the last one at the bottom
+    last = _pixels(strip, 1601, 777)[-1]
+    assert last[1] + last[3] == 777
+
+
+def test_a_column_all_in_sight_has_no_bar():
+    strip = column_layout(2, 1600, 800, WIDE, bar_width=12, scroll=3)
+    tiles = _pixels(strip, 1600, 800)
+
+    assert [t[1] for t in tiles] == [200, 400]
+    assert strip.most_scrolled == 0
+    assert box_rect(strip.bar, 1600, 800)[2] == 0
+    assert tiles[0][0] + tiles[0][2] == 1600
+
+
+def test_a_column_fits_where_only_the_bar_would_make_it_too_long():
+    for share in [n / 1000 for n in range(50, 401)]:
+        strip = column_layout(4, 1600, 800, WIDE, share, bar_width=12)
+        has_bar = box_rect(strip.bar, 1600, 800)[2] > 0
+        assert has_bar == (strip.most_scrolled > 0)
+
+
+@pytest.mark.parametrize(
+    ("side", "is_left"),
+    [
+        (StripSide.AUTO, False),
+        (StripSide.RIGHT, False),
+        (StripSide.LEFT, True),
+        (StripSide.TOP, False),
+        (StripSide.BOTTOM, False),
+    ],
+)
+def test_a_column_is_beside_the_big_one_in_a_tall_window_too(side, is_left):
+    strip = column_layout(9, 800, 1600, WIDE, side=side, bar_width=12)
+
+    assert strip.is_before == is_left
+    assert (strip.main.left > 0) == is_left
+    assert (strip.main.top, strip.main.bottom) == (0, 1)
+
+
+def test_the_column_s_line_snaps_where_so_many_are_in_sight():
+    lines = StripLines(
+        9, 1600, 800, WIDE, main_shape=None, is_column=True, bar_width=12
+    )
+    line = lines.line_at(lines.position(Line(True, 0)), 10, 3)
+
+    for target in lines.snaps(line):
+        share = strip_share(lines.moved(line, target.position))
+        strip = column_layout(9, 1600, 800, WIDE, share, bar_width=12)
+        in_sight = 800 / strip.tile_height
+        # to the pixel
+        assert in_sight == pytest.approx(round(in_sight), rel=0.02)

@@ -356,6 +356,15 @@ class ActionsManager(ManagerBase):
         if seq.is_wheel and self._ctx.is_disable_mouse_wheel_events:
             return False
 
+        # with no key held, the wheel over a strip too long to be seen whole
+        # is the strip's
+        if (
+            seq.is_wheel
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and self._ctx.commands.scroll_strip(event)
+        ):
+            return True
+
         action_id = self._mouse_action(seq.sequence)
         if not action_id:
             return False

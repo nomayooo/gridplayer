@@ -1,7 +1,8 @@
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QPoint, QPointF, QSettings
+from PyQt6.QtGui import QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.grid_state import GridState
@@ -113,6 +114,11 @@ class _Cell(QWidget):
         # the fill limits it was given, shown big and not
         self.fill_limits = []
         self.view = SimpleNamespace(set_fill_limit=self.fill_limits.append)
+        # how much of its overlay is cut away
+        self.covered = QRegion()
+        self.overlay = SimpleNamespace(
+            set_covered=lambda region: setattr(self, "covered", region)
+        )
         self.video_params = SimpleNamespace(is_paused=False)
 
     def play_pause(self):
@@ -564,4 +570,63 @@ def test_undo_goes_past_a_step_that_changes_nothing_in_sight():
     grid.cmd_undo_grid()
     assert grid.grid_state().col_weights == []
     assert grid.grid_state().strip_share is None
+    window.close()
+
+
+def _wheel_at(widget, dy=-120):
+    at = widget.mapToGlobal(widget.rect().center())
+    return SimpleNamespace(
+        globalPosition=lambda: QPointF(at), angleDelta=lambda: QPoint(0, dy)
+    )
+
+
+def test_the_vertical_strip_scrolls_by_the_wheel_over_it():
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=StripMode.VERTICAL)
+    single_mode.single_mode_on()
+    QApplication.processEvents()
+
+    tops = [c.geometry().top() for c in cells[1:]]
+    height = cells[1].height()
+    assert tops == [height * n for n in range(5)]
+    assert grid._strip_bar.isVisible()
+
+    assert grid.scroll_strip(_wheel_at(cells[1]))
+    assert cells[1].geometry().top() == -round(height / 2)
+    # its overlay cut at the window's edge
+    above = QRegion(0, 0, cells[1].width(), round(height / 2))
+    assert cells[1].covered == above
+    assert cells[2].covered.isEmpty()
+    # not over the big one
+    assert not grid.scroll_strip(_wheel_at(cells[0]))
+
+    # out of Single Mode and back, at the top again
+    single_mode.single_mode_off()
+    assert not grid._strip_bar.isVisible()
+    assert all(c.covered.isEmpty() for c in cells)
+    single_mode.single_mode_on()
+    assert cells[1].geometry().top() == 0
+    window.close()
+
+
+def test_the_wheel_is_not_the_strip_s_where_all_of_it_is_in_sight():
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=StripMode.SWAP)
+    single_mode.single_mode_on()
+    assert not grid.scroll_strip(_wheel_at(cells[1]))
+
+    single_mode.choose_strip(StripMode.VERTICAL)
+    # narrow enough for five in sight
+    grid.set_grid_weights(strip_weights(0.15))
+    QApplication.processEvents()
+    assert not grid.scroll_strip(_wheel_at(cells[1]))
+    window.close()
+
+
+def test_the_vertical_strip_goes_on_the_left_or_right_alone():
+    window, _cells, _ctx, _grid, single_mode = _strip_grid(mode=StripMode.VERTICAL)
+
+    sides = {s for s in StripSide if single_mode.is_strip_side_available(s)}
+    assert sides == {StripSide.AUTO, StripSide.RIGHT, StripSide.LEFT}
+
+    PlaylistSettings().set("playlist/single_mode_strip", StripMode.SWAP)
+    assert all(single_mode.is_strip_side_available(s) for s in StripSide)
     window.close()

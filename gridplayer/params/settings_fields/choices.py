@@ -115,6 +115,7 @@ def strip_modes() -> dict:
         StripMode.OFF: translate("Playlist Settings", "Off"),
         StripMode.SWAP: translate("Playlist Settings", "Strip"),
         StripMode.FIXED: translate("Playlist Settings", "Fixed Strip"),
+        StripMode.VERTICAL: translate("Playlist Settings", "Vertical Strip"),
     }
 
 

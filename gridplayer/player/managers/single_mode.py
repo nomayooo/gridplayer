@@ -33,7 +33,8 @@ class SingleModeManager(ManagerBase):
     small in a strip beside it, still playing (see strip_layout). Show Big
     on one in the strip, a double click by default, shows it big instead: in
     the Strip, it trades places with the big one; in the Fixed Strip, every
-    video keeps its place, the big one's held (see HeldPlace). It plays from
+    video keeps its place, the big one's held (see HeldPlace); the Vertical
+    Strip is as the Strip, in one column to scroll. It plays from
     then on, paused before or not: the strip is there to pick from, and a
     click on one in it alone does nothing (see ActionsManager).
 
@@ -81,6 +82,7 @@ class SingleModeManager(ManagerBase):
             "is_single_mode_strip_set_to": lambda mode: self.strip_mode() == mode,
             "set_single_mode_strip": self.choose_strip,
             "is_single_mode_strip_side_set_to": lambda side: self.strip_side() == side,
+            "is_single_mode_strip_side_available": self.is_strip_side_available,
             "set_single_mode_strip_side": self.choose_strip_side,
             "is_single_mode_crop_set_to": lambda crop: self.crop() == crop,
             "set_single_mode_crop": self.choose_crop,
@@ -125,7 +127,9 @@ class SingleModeManager(ManagerBase):
             kept = [vb for vb in self._strip if vb in set(others)]
             strip = kept + [vb for vb in others if vb not in set(kept)]
 
-        return StripVideos(self._main, strip, self.strip_side())
+        return StripVideos(
+            self._main, strip, self.strip_side(), mode == StripMode.VERTICAL
+        )
 
     def is_active_in_strip(self) -> bool:
         """Whether the active video is one of the strip's, not the one shown
@@ -177,6 +181,15 @@ class SingleModeManager(ManagerBase):
 
     def strip_side(self) -> StripSide:
         return PlaylistSettings().get("playlist/single_mode_strip_side")
+
+    def is_strip_side_available(self, side: StripSide) -> bool:
+        """Whether the strip can go there: a vertical one goes along neither
+        the top nor the bottom."""
+
+        mode = self.strip_mode()
+        if mode == StripMode.VERTICAL:
+            return side not in {StripSide.TOP, StripSide.BOTTOM}
+        return mode != StripMode.OFF
 
     def choose_strip_side(self, side: StripSide):
         PlaylistSettings().set("playlist/single_mode_strip_side", side)

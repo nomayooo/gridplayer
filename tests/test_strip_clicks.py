@@ -31,6 +31,7 @@ def clicks():
         is_disable_mouse_click_events=False,
         commands=SimpleNamespace(
             handle_fake_drag_click=lambda _event: False,
+            scroll_strip=lambda _event: False,
             is_active_in_strip=lambda: state.is_in_strip,
         ),
     )

@@ -218,6 +218,7 @@ SECTIONS = MappingProxyType(
                 "Single Mode Strip Off",
                 "Single Mode Strip",
                 "Single Mode Fixed Strip",
+                "Single Mode Vertical Strip",
                 "---",
                 "Strip Side Auto",
                 "Strip Side Right",

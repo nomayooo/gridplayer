@@ -1555,6 +1555,11 @@ class OverlayBlockChild(OverlayBlock):
         return super().event(event)
 
 
+# the shape of an overlay with none of it to show, a pixel outside it: an
+# empty one is none at all
+NOWHERE = (-1, -1, 1, 1)
+
+
 class OverlayBlockFloating(OverlayBlock):
     # a window over every video: shown not where cells in front of its own
     # cover it (see set_covered)
@@ -1676,7 +1681,8 @@ class OverlayBlockFloating(OverlayBlock):
         if self._covered.isEmpty():
             self.clearMask()
         else:
-            self.setMask(QRegion(self.rect()).subtracted(self._covered))
+            shown = QRegion(self.rect()).subtracted(self._covered)
+            self.setMask(QRegion(*NOWHERE) if shown.isEmpty() else shown)
 
     def ensure_black_text(self):
         """Some window managers make text look gray when window is out of focus"""
@@ -1820,6 +1826,10 @@ class OverlayBlockFloating(OverlayBlock):
 
         if not mask.isEmpty():
             return mask
+
+        # all of it cut away, past the window's edge maybe: not even a hole
+        if QRegion(self.rect()).subtracted(self._covered).isEmpty():
+            return QRegion(*NOWHERE)
 
         # Empty mask is treated as unmasked on X11, so the opaque window
         # would cover the whole video. Keep a 1px hole while mapped.

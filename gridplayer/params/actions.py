@@ -60,6 +60,7 @@ _STRIP_MODE_ITEMS = (
     ("Single Mode Strip Off", StripMode.OFF, "empty"),
     ("Single Mode Strip", StripMode.SWAP, "single-mode-strip"),
     ("Single Mode Fixed Strip", StripMode.FIXED, "single-mode-fixed-strip"),
+    ("Single Mode Vertical Strip", StripMode.VERTICAL, "single-mode-vertical-strip"),
 )
 
 ACTIONS = MappingProxyType(
@@ -119,7 +120,7 @@ ACTIONS = MappingProxyType(
                 "check_if": ("is_single_mode_strip_side_set_to", side),
                 "is_choice": True,
                 "show_if": _IN_SINGLE_MODE,
-                "enable_if": NOT(("is_single_mode_strip_set_to", StripMode.OFF)),
+                "enable_if": ("is_single_mode_strip_side_available", side),
             }
             for side, title in choices.strip_sides().items()
         },

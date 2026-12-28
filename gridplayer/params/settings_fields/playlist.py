@@ -102,7 +102,9 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
             "Playlist Settings",
             "The other videos play in a strip beside the big one."
             " In Strip, the one you pick trades places with the big one."
-            " In Fixed Strip, every video keeps its place.",
+            " In Fixed Strip, every video keeps its place."
+            " Vertical Strip is as Strip, in one column that scrolls when it"
+            " is too long.",
         ),
     ),
     ComboField(
@@ -110,12 +112,14 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
         label=translate("Playlist Settings", "Strip side"),
         choices=choices.strip_sides,
         enabled_when=When(
-            "playlist/single_mode_strip", (StripMode.SWAP, StripMode.FIXED)
+            "playlist/single_mode_strip",
+            (StripMode.SWAP, StripMode.FIXED, StripMode.VERTICAL),
         ),
         tooltip=translate(
             "Playlist Settings",
             "Auto puts it on the right of a wide window"
-            " and along the bottom of a tall one.",
+            " and along the bottom of a tall one."
+            " Vertical Strip is always on the right, unless this is Left.",
         ),
     ),
     ComboField(

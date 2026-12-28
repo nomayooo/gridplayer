@@ -117,6 +117,7 @@ class TestFiringShortcuts:
             is_disable_mouse_wheel_events=False,
             commands=SimpleNamespace(
                 handle_fake_drag_click=lambda event: False,
+                scroll_strip=lambda event: False,
                 is_active_in_strip=lambda: False,
             ),
         )
