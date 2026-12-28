@@ -33,7 +33,9 @@ class SingleModeManager(ManagerBase):
     small in a strip beside it, still playing (see strip_layout). Show Big
     on one in the strip, a double click by default, shows it big instead: in
     the Strip, it trades places with the big one; in the Fixed Strip, every
-    video keeps its place, the big one's held (see HeldPlace).
+    video keeps its place, the big one's held (see HeldPlace). It plays from
+    then on, paused before or not: the strip is there to pick from, and a
+    click on one in it alone does nothing (see ActionsManager).
 
     The one shown big, in Fill, fills the window only where that cuts no
     more of it than the playlist allows, and is shown whole otherwise (see
@@ -137,8 +139,15 @@ class SingleModeManager(ManagerBase):
         )
 
     def show_big(self):
-        if self.is_active_in_strip():
-            self._show_big(self._ctx.active_block)
+        if not self.is_active_in_strip():
+            return
+
+        picked = self._ctx.active_block
+        self._show_big(picked)
+
+        # as if played by hand, the others with it where that is synced
+        if picked.video_params.is_paused:
+            picked.play_pause()
 
     def strip_mode(self) -> StripMode:
         return PlaylistSettings().get("playlist/single_mode_strip")

@@ -194,6 +194,9 @@ class ActionsManager(ManagerBase):
         self._bindings: dict[str, list[str]] = {}
         self._invoking = False
         self._wheel_notches = WheelNotches()
+        # the button of a double click that showed a strip video big: letting
+        # go of it is no click on that video
+        self._show_big_button: Qt.MouseButton | None = None
 
         self._ctx.actions = self._make_actions()
         self._ctx.actions_manager = self
@@ -339,6 +342,9 @@ class ActionsManager(ManagerBase):
         if self._ctx.commands.handle_fake_drag_click(event):
             return True
 
+        if self._is_show_big_release(event):
+            return True
+
         try:
             seq = MouseButtonSequence.from_event(event)
         except ValueError:
@@ -354,6 +360,18 @@ class ActionsManager(ManagerBase):
         if not action_id:
             return False
 
+        # the strip is there to pick from: a click there, the first of a
+        # double click too, neither plays nor pauses
+        if (
+            seq.is_click
+            and action_id == "Play / Pause"
+            and self._ctx.commands.is_active_in_strip()
+        ):
+            return True
+
+        if action_id == "Show Big" and event.type() == QEvent.Type.MouseButtonDblClick:
+            self._show_big_button = event.button()
+
         if seq.is_wheel:
             # Once for each whole notch, a turn short of one included: let
             # go, it would reach the player window and be counted again.
@@ -362,6 +380,18 @@ class ActionsManager(ManagerBase):
             return True
 
         return self.trigger(action_id)
+
+    def _is_show_big_release(self, event) -> bool:
+        if event.type() not in {
+            QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonDblClick,
+        }:
+            return False
+
+        button, self._show_big_button = self._show_big_button, None
+        return (
+            event.type() == QEvent.Type.MouseButtonRelease and event.button() == button
+        )
 
     def is_mouse_event_bound(self, event) -> bool:
         try:

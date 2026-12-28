@@ -113,6 +113,10 @@ class _Cell(QWidget):
         # the fill limits it was given, shown big and not
         self.fill_limits = []
         self.view = SimpleNamespace(set_fill_limit=self.fill_limits.append)
+        self.video_params = SimpleNamespace(is_paused=False)
+
+    def play_pause(self):
+        self.video_params.is_paused = not self.video_params.is_paused
 
     def resizeEvent(self, event):
         self.sizes.append((event.size().width(), event.size().height()))
@@ -247,6 +251,22 @@ def test_show_big_on_one_of_the_strip_shows_it_big():
     assert single_mode.single_mode_video() is cells[3]
     assert cells[3].geometry().left() == 0
     assert cells[0].geometry().left() > 0
+    window.close()
+
+
+@pytest.mark.parametrize("is_paused", [True, False])
+def test_shown_big_it_plays_paused_before_or_not(is_paused):
+    window, cells, ctx, _grid, single_mode = _strip_grid()
+    single_mode.single_mode_on()
+    cells[1].video_params.is_paused = True
+    cells[3].video_params.is_paused = is_paused
+
+    ctx.active_block = cells[3]
+    single_mode.show_big()
+
+    assert not cells[3].video_params.is_paused
+    # the others as they were
+    assert cells[1].video_params.is_paused
     window.close()
 
 
