@@ -1452,10 +1452,9 @@ class ManageFavouritesDialog(QDialog):
 
         self.stop_preview()
 
-        # not while one is dragged about, or for a file that is gone
+        # not while one is dragged about; whether its file is there is left
+        # to the previewer's process, a drive asleep taking seconds to say
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
-            return
-        if not Path(video.path).is_file():
             return
 
         self._preview_item = tree_item
@@ -1476,11 +1475,7 @@ class ManageFavouritesDialog(QDialog):
         if tree_item is None:
             return
 
-        video = tree_item.data(0, ITEM_FAVOURITE)
-
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
-            return
-        if not Path(video.path).is_file():
             return
 
         self._preview_item = tree_item
@@ -1506,6 +1501,8 @@ class ManageFavouritesDialog(QDialog):
                 path, size=max(tile.width(), tile.height())
             ):
                 self._preview_item = None
+            else:
+                self.gallery.show_loading(tree_item)
             return
 
         size = Settings().get("favourites/preview_size")

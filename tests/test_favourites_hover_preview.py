@@ -4,6 +4,7 @@ the mouse rests on it; gone as it leaves."""
 
 import random
 import time
+from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QEvent, QPoint, Qt
@@ -175,10 +176,18 @@ class TestNotShown:
 
         assert previewer.played == []
 
-    def test_for_a_file_gone(self, dialog, previewer):
+    def test_its_file_not_asked_after_here(self, dialog, previewer, monkeypatch):
+        # on a drive asleep it takes seconds, the window held up meanwhile
+        asked = []
+        is_file = Path.is_file
+        monkeypatch.setattr(
+            Path, "is_file", lambda path: asked.append(path) or is_file(path)
+        )
+
         _rest_on(dialog, 2)
 
-        assert previewer.played == []
+        (played,) = previewer.played
+        assert played not in asked
 
     def test_for_one_that_could_not_be_shown_before(self, dialog, previewer, films):
         previewer.unreadable.add(films[0])
@@ -377,6 +386,43 @@ class _Player:
 
 
 class TestTheProcessLoop:
+    @pytest.fixture(autouse=True)
+    def there(self, monkeypatch):
+        monkeypatch.setattr(reader, "_is_there", lambda path: True)
+
+    def test_one_not_there_said_to_be(self, monkeypatch):
+        monkeypatch.setattr(reader, "_is_there", lambda path: False)
+        conn = _Conn([("play", 3, "/gone.mp4", [0.5], 2.0)])
+        player = _Player()
+
+        with pytest.raises(EOFError):
+            reader._loop(conn, player)
+
+        assert conn.sent == [("missing", 3)]
+        assert player.played == []
+
+    def test_a_drive_waking_not_counted_as_showing_nothing(self, monkeypatch):
+        monkeypatch.setattr(reader, "OPEN_TIMEOUT_S", 0.1)
+        monkeypatch.setattr(reader, "_is_there", lambda path: time.sleep(0.2) or True)
+        conn = _Conn([("play", 7, "/a.mp4", [0.5], 2.0)])
+
+        reader._loop(conn, _Player())
+
+        assert {answer[0] for answer in conn.sent} == {"frame"}
+
+    def test_left_while_its_drive_woke_not_played(self, monkeypatch):
+        conn = _Conn([("play", 1, "/a.mp4", [0.5], 2.0)])
+        player = _Player()
+        monkeypatch.setattr(
+            reader, "_is_there", lambda path: conn.asked.append(("stop",)) or True
+        )
+
+        with pytest.raises(EOFError):
+            reader._loop(conn, player)
+
+        assert player.played == []
+        assert conn.sent == []
+
     def test_frames_sent_as_it_plays_from_its_first_place(self):
         conn = _Conn([("play", 7, "/a.mp4", [0.2, 0.6], 2.0)])
         player = _Player()
@@ -564,3 +610,22 @@ class TestTheCover:
 
         assert not dialog._preview.cover.isVisible()
         assert dialog._preview.size().width() == 320
+
+
+def test_one_missing_tried_again_the_next_time():
+    """Its drive may be plugged in again."""
+
+    from gridplayer.utils.clip_preview import ClipPreviewer
+
+    previewer = ClipPreviewer()
+    gone = []
+    previewer.failed.connect(lambda: gone.append(True))
+    path = Path("/drive/a.mp4")
+
+    for kind, is_readable in (("missing", True), ("failed", False)):
+        previewer._token, previewer._path = 1, path
+        previewer._on_answer((kind, 1))
+
+        assert previewer.is_readable(path) is is_readable
+
+    assert gone == [True, True]

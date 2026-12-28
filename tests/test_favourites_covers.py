@@ -7,10 +7,14 @@ from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
+from gridplayer.dialogs import favourites_covers
 from gridplayer.dialogs.favourites import COLUMN_COVER, ManageFavouritesDialog
+from gridplayer.dialogs.favourites_covers import ITEM_SHOWN_KEY
 from gridplayer.models.favourites import FavouriteFolder, Favourites
+from gridplayer.params.static import FavouritesView
 from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.covers import CoverFetcher, CoverRule, cover_key, look_for_cover
 from tests.test_covers import RULE, _Client, _png
@@ -120,6 +124,11 @@ def _cover(dialog, *path):
     return _tree_item(dialog, *path).text(COLUMN_COVER)
 
 
+def _is_cover_drawn(dialog, item) -> bool:
+    key = item.data(COLUMN_COVER, ITEM_SHOWN_KEY)
+    return key is not None and not dialog.covers.icons.icon(key).isNull()
+
+
 class TestTheColumn:
     def test_said_for_each_video(self, dialog):
         assert _cover(dialog, 0) == "Found"
@@ -131,9 +140,29 @@ class TestTheColumn:
     def test_the_cover_drawn_small_and_large(self, dialog):
         item = _tree_item(dialog, 0)
 
-        assert not item.icon(COLUMN_COVER).isNull()
+        assert _is_cover_drawn(dialog, item)
         assert "<img" in item.toolTip(COLUMN_COVER)
-        assert _tree_item(dialog, 1, 0).icon(COLUMN_COVER).isNull()
+        assert not _is_cover_drawn(dialog, _tree_item(dialog, 1, 0))
+
+    def test_read_only_once_the_list_is_shown(self, dialog, monkeypatch):
+        read = []
+        monkeypatch.setattr(
+            favourites_covers,
+            "_cover_icon",
+            lambda key: read.append(key) or QIcon(),
+        )
+
+        dialog.show_view(FavouritesView.COVERS)
+        dialog.show()
+        QApplication.processEvents()
+        assert read == []
+
+        dialog.show_view(FavouritesView.LIST)
+        dialog.tree.viewport().grab()
+        dialog.tree.viewport().grab()
+        # Emma, and Emma again: one cover, read once
+        assert read == [cover_key(RULE, "emma")]
+        dialog.reject()
 
     def test_hidden_with_covers_not_set_up(self, monkeypatch, fetcher):
         monkeypatch.setattr(covers, "rule_from_settings", lambda: CoverRule(""))
@@ -205,7 +234,7 @@ class TestFindingThoseSelected:
         fetcher.answer("sea", True)
 
         assert holiday.text(COLUMN_COVER) == "Found"
-        assert not holiday.icon(COLUMN_COVER).isNull()
+        assert _is_cover_drawn(dialog, holiday)
 
     def test_one_outside_the_pattern_said_none_found(self, dialog, fetcher):
         holiday = _tree_item(dialog, 1, 1)
@@ -270,7 +299,7 @@ class TestFindingThoseSelected:
         fetcher.answer("emma", False)
 
         assert _cover(dialog, 0) == "None found, kept the one before"
-        assert not _tree_item(dialog, 0).icon(COLUMN_COVER).isNull()
+        assert _is_cover_drawn(dialog, _tree_item(dialog, 0))
 
     def test_the_same_file_once(self, dialog, fetcher):
         _tree_item(dialog, 0).setSelected(True)

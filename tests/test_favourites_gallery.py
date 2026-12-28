@@ -2,10 +2,11 @@
 in it, the one the mouse rests on shown moving in its tile; picked in the
 tree too, for the buttons; and the list a click away."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, QSize, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QSize, Qt
 from PyQt6.QtGui import QColor, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QLabel
 
@@ -17,8 +18,9 @@ from gridplayer.dialogs.favourites_gallery import (
     TILE_SIZE,
 )
 from gridplayer.models.favourites import FavouriteFolder, Favourites
-from gridplayer.params.static import FavouritesSort, FavouritesView
-from gridplayer.utils import covers
+from gridplayer.params import theme
+from gridplayer.params.static import ColorScheme, FavouritesSort, FavouritesView
+from gridplayer.utils import covers, darkmode
 from gridplayer.utils.covers import CoverRule, cover_key
 from tests.test_covers import RULE, _png
 from tests.test_favourites import (
@@ -678,12 +680,74 @@ class TestHovered:
         assert previewer.stopped >= 1
         assert previewer.played == [films["zoe"], films["sea"]]
 
-    def test_a_file_gone_not_played(self, dialog, previewer, films):  # noqa: F811
-        films["zoe"].unlink()
+    def test_its_file_not_asked_after_here(
+        self,
+        dialog,
+        previewer,  # noqa: F811
+        monkeypatch,
+        films,
+    ):
+        # on a drive asleep it takes seconds, the scrolling held up meanwhile
+        asked = []
+        is_file = Path.is_file
+        monkeypatch.setattr(
+            Path, "is_file", lambda path: asked.append(path) or is_file(path)
+        )
 
         _hover(dialog, 1)
+        dialog._preview_timer.timeout.emit()
 
-        assert not dialog._preview_timer.isActive()
+        assert films["zoe"] not in asked
+        assert previewer.played == [films["zoe"]]
+
+    def _loading(self, dialog):
+        _hover(dialog, 0)
+        dialog._preview_timer.timeout.emit()
+        return dialog.gallery.grids[0].item(0)
+
+    def test_a_spinner_once_it_takes_its_time(self, dialog, previewer):  # noqa: F811
+        tile = self._loading(dialog)
+
+        # most show at once: nothing flashed on those
+        assert not dialog.gallery.is_spinning
+        assert _tile_colour(tile) == QColor("blue").name()
+
+        dialog.gallery._loading_timer.stop()
+        dialog.gallery._loading_timer.timeout.emit()
+
+        assert dialog.gallery.is_spinning
+        before = tile.icon().pixmap(TILE_SIZE).toImage()
+        dialog.gallery._spin()
+        assert tile.icon().pixmap(TILE_SIZE).toImage() != before
+
+    def test_no_spinner_once_it_shows(self, dialog, previewer):  # noqa: F811
+        tile = self._loading(dialog)
+        dialog.gallery._loading_timer.stop()
+        dialog.gallery._loading_timer.timeout.emit()
+
+        previewer.frame.emit(_frame(TILE_SIZE.width(), TILE_SIZE.height()))
+        assert _tile_colour(tile) == QColor("red").name()
+        dialog.gallery._spin()
+        assert not dialog.gallery.is_spinning
+
+        _mouse_gone(dialog, 0)
+        assert _tile_colour(tile) == QColor("blue").name()
+        assert not dialog.gallery.is_spinning
+
+    @pytest.mark.parametrize("how", ["gone", "failed"])
+    def test_no_spinner_once_given_up(self, dialog, previewer, how):  # noqa: F811
+        tile = self._loading(dialog)
+        dialog.gallery._loading_timer.stop()
+        dialog.gallery._loading_timer.timeout.emit()
+
+        if how == "gone":
+            _mouse_gone(dialog, 0)
+        else:
+            previewer.failed.emit()
+
+        dialog.gallery._spin()
+        assert _tile_colour(tile) == QColor("blue").name()
+        assert not dialog.gallery.is_spinning
 
     def test_scrolling_stops_it(self, dialog, previewer):  # noqa: F811
         _hover(dialog, 1)
@@ -758,6 +822,36 @@ class TestHeadings:
         title = dialog.gallery.title_of(_tree_item(dialog, 1))
 
         assert title.parent().objectName() == "folderHeading"
+
+    @pytest.mark.parametrize("scheme", [ColorScheme.DARK, ColorScheme.LIGHT])
+    def test_the_name_read_in_either_theme(self, dialog, monkeypatch, request, scheme):
+        monkeypatch.setattr(darkmode, "app_color_scheme", lambda: scheme)
+        before = QApplication.palette()
+        request.addfinalizer(lambda: QApplication.setPalette(before))
+        QApplication.setPalette(theme.fusion_palette())
+        _settle()
+        title = dialog.gallery.title_of(_tree_item(dialog, 1))
+
+        picture = title.parent().grab().toImage()
+        # just inside the button, beside its text: what the name is on
+        spot = title.geometry().topLeft() + QPoint(3, title.height() // 2)
+        behind = picture.pixelColor(spot)
+        name = title.palette().color(title.foregroundRole())
+        assert name.name() == theme.current_colors()["text"]
+
+        print(
+            "DBG",
+            theme.is_dark_mode(),
+            name.name(),
+            behind.name(),
+            spot,
+            picture.size(),
+            title.geometry(),
+            title.palette().midlight().color().name(),
+            dialog.palette().midlight().color().name(),
+            dialogs.__file__,
+        )
+        assert abs(name.lightness() - behind.lightness()) > 120
 
 
 class TestChanged:
@@ -1163,3 +1257,124 @@ class TestTheGrid:
 
         assert many.cover_width_box.isVisible()
         assert many.cover_height_box.isVisible()
+
+
+class TestDrawnAsSeen:
+    """A great many covers: only those in view, or nearly, read."""
+
+    @pytest.fixture
+    def lots(self, values, rule, films, previewer):  # noqa: F811
+        _keep(rule, "zoe")
+        made = ManageFavouritesDialog(
+            Favourites([_video(f"Film {i:03}", path=films["zoe"]) for i in range(200)])
+        )
+        made.resize(1500, 700)
+        made.show()
+        self._drawn_out(made.gallery)
+        yield made
+        made.reject()
+
+    @staticmethod
+    def _drawn_out(gallery):
+        _settle()
+        while gallery._draw_timer.isActive():
+            QCoreApplication.processEvents()
+
+    def test_those_in_view_only(self, lots):
+        grid = lots.gallery.grids[0]
+
+        assert _tile_colour(grid.item(0)) == QColor("blue").name()
+        assert _tile_colour(grid.item(199)) == TILE_BACKGROUND.name()
+        assert len(lots.gallery._drawn_with) < 60
+
+    def test_those_scrolled_to(self, lots):
+        bar = lots.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(lots.gallery)
+
+        grid = lots.gallery.grids[0]
+        assert _tile_colour(grid.item(199)) == QColor("blue").name()
+        assert _tile_colour(grid.item(100)) == TILE_BACKGROUND.name()
+
+    @staticmethod
+    def _painted(gallery, grid, index) -> str:
+        """The colour seen in the middle of a tile's place in the grid,
+        wherever the tile was laid out."""
+
+        cell = grid.gridSize()
+        across = gallery.across
+        spot = QPoint(
+            index % across * cell.width() + cell.width() // 2,
+            index // across * cell.height() + gallery.tile_size.height() // 4,
+        )
+        view = gallery.scroll.viewport()
+        image = view.grab().toImage()
+        at = grid.viewport().mapTo(view, spot)
+        assert image.rect().contains(at)
+        return image.pixelColor(at).name()
+
+    @pytest.mark.parametrize("is_resized", [False, True])
+    def test_seen_whole_once_scrolled_to(self, lots, is_resized):
+        if is_resized:
+            lots.gallery.set_cover_size(QSize(400, 268))
+            self._drawn_out(lots.gallery)
+
+        bar = lots.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(lots.gallery)
+
+        grid = lots.gallery.grids[0]
+        assert self._painted(lots.gallery, grid, 199) == QColor("blue").name()
+        # as big as the first ones drawn
+        assert (
+            grid.visualItemRect(grid.item(199)).size()
+            == grid.visualItemRect(grid.item(0)).size()
+        )
+
+    def test_a_folder_scrolled_to_seen_whole(self, values, rule, films, previewer):  # noqa: F811
+        _keep(rule, "zoe")
+        made = ManageFavouritesDialog(
+            Favourites(
+                [
+                    FavouriteFolder(
+                        name=f"Row {i}", items=[_video("Zoe", path=films["zoe"])]
+                    )
+                    for i in range(40)
+                ]
+            )
+        )
+        made.resize(1500, 700)
+        made.show()
+        self._drawn_out(made.gallery)
+
+        bar = made.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(made.gallery)
+
+        # a grid none of whose tiles were drawn when it was laid out
+        assert (
+            self._painted(made.gallery, made.gallery.grids[39], 0)
+            == QColor("blue").name()
+        )
+        made.reject()
+
+    def test_the_rest_left_as_covers_come(self, lots):
+        drawn = len(lots.gallery._drawn_with)
+
+        lots.covers.progressed.emit()
+
+        assert len(lots.gallery._drawn_with) == drawn
+
+    def test_a_spinner_turns_on_one_scrolled_to(self, lots, monkeypatch):
+        last = lots.tree.topLevelItem(199)
+        monkeypatch.setattr(
+            lots.covers, "is_looking_for", lambda tree_item: tree_item is last
+        )
+        lots.covers.progressed.emit()
+        assert not lots.gallery.is_spinning
+
+        bar = lots.gallery.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self._drawn_out(lots.gallery)
+
+        assert lots.gallery.is_spinning

@@ -8,6 +8,12 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon, QImage, QImageReader, QPixmap
+from PyQt6.QtWidgets import (
+    QApplication,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+)
 
 from gridplayer.utils import covers, frame_covers
 from gridplayer.utils.qt import count_txt, translate
@@ -15,6 +21,9 @@ from gridplayer.utils.qt import count_txt, translate
 # what a video's cover is kept under, None for one that has none (its file
 # does not match the pattern set)
 ITEM_COVER_KEY = Qt.ItemDataRole.UserRole + 3
+
+# what the picture in its cell is kept under, None for none
+ITEM_SHOWN_KEY = Qt.ItemDataRole.UserRole + 4
 
 # how large a cover is drawn in the tooltip of its cell, in pixels
 TOOLTIP_COVER_HEIGHT = 240
@@ -41,6 +50,48 @@ def _cover_icon(key: str) -> QIcon:
     return QIcon(QPixmap.fromImage(image))
 
 
+class CoverIcons(QStyledItemDelegate):
+    """The covers drawn small in their column, each read once its row is
+    seen: none is with the list not shown."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self._icons: dict[str, QIcon] = {}
+
+    def icon(self, key: str) -> QIcon:
+        if key not in self._icons:
+            self._icons[key] = _cover_icon(key)
+
+        return self._icons[key]
+
+    def forget(self, key: str) -> None:
+        """Read again: another picture may be kept under it."""
+
+        self._icons.pop(key, None)
+
+    def paint(self, painter, option, index):
+        key = index.data(ITEM_SHOWN_KEY)
+
+        if key is None:
+            super().paint(painter, option, index)
+            return
+
+        drawn = QStyleOptionViewItem(option)
+        self.initStyleOption(drawn, index)
+
+        icon = self.icon(key)
+        if not icon.isNull():
+            drawn.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
+            drawn.icon = icon
+            drawn.decorationSize = icon.actualSize(option.decorationSize)
+
+        style = drawn.widget.style() if drawn.widget else QApplication.style()
+        style.drawControl(
+            QStyle.ControlElement.CE_ItemViewItem, drawn, painter, drawn.widget
+        )
+
+
 class FavouriteCovers(QObject):
     """A tree of Manage Favourites' covers: which have one, said in a
     column of its own, and those to look for looked for, two at a time
@@ -59,6 +110,9 @@ class FavouriteCovers(QObject):
         self._tree = tree
         self._column = column
         self._favourite_role = favourite_role
+
+        self.icons = CoverIcons(self)
+        tree.setItemDelegateForColumn(column, self.icons)
 
         self.rule = covers.rule_from_settings()
         self.is_framing = frame_covers.is_on()
@@ -176,7 +230,7 @@ class FavouriteCovers(QObject):
 
         if not is_said:
             tree_item.setText(column, "")
-            tree_item.setIcon(column, QIcon())
+            tree_item.setData(column, ITEM_SHOWN_KEY, None)
             tree_item.setToolTip(column, "")
             return
 
@@ -200,7 +254,9 @@ class FavouriteCovers(QObject):
         shown = key if is_kept else frame if is_framed else None
 
         tree_item.setText(column, text)
-        tree_item.setIcon(column, _cover_icon(shown) if shown else QIcon())
+        if shown:
+            self.icons.forget(shown)
+        tree_item.setData(column, ITEM_SHOWN_KEY, shown)
 
         if shown:
             # a rich tooltip, the picture read off its file
