@@ -1,6 +1,6 @@
 """Single Mode with the Fixed Strip: every video keeps its place in the
-strip, the one shown big too, its place held and marked. A double click on
-one in the strip shows it big, the held place going with it; one on the
+strip, the one shown big too, its place held and marked. A click on one
+in the strip shows it big, the held place going with it; a double one on the
 held place leaves Single Mode, as one on the big video does. The Strip
 menu item switches to the strip whose videos trade places. The Strip
 Mode submenu is there in Single Mode only; its Off takes the strip away,
@@ -89,7 +89,7 @@ def scenario(d):
     )
     d.shot("1_fixed")
 
-    # a double click on the third: it is big, its place held
+    # the third clicked twice, as good as once: it is big, its place held
     third = _box(d.cells[2])
     _double_click(d, d.cells[2])
     d.check("the third big", _big(d) is d.cells[2])

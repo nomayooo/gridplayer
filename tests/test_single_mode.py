@@ -1,7 +1,8 @@
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QPoint, QPointF, QSettings
+from PyQt6.QtGui import QRegion
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.grid_state import GridState
@@ -113,6 +114,15 @@ class _Cell(QWidget):
         # the fill limits it was given, shown big and not
         self.fill_limits = []
         self.view = SimpleNamespace(set_fill_limit=self.fill_limits.append)
+        # how much of its overlay is cut away
+        self.covered = QRegion()
+        self.overlay = SimpleNamespace(
+            set_covered=lambda region: setattr(self, "covered", region)
+        )
+        self.video_params = SimpleNamespace(is_paused=False)
+
+    def set_pause_settled(self, paused):
+        self.video_params.is_paused = paused
 
     def resizeEvent(self, event):
         self.sizes.append((event.size().width(), event.size().height()))
@@ -250,6 +260,24 @@ def test_show_big_on_one_of_the_strip_shows_it_big():
     window.close()
 
 
+@pytest.mark.parametrize("is_paused", [True, False])
+def test_shown_big_it_plays_paused_before_or_not(is_paused):
+    window, cells, ctx, _grid, single_mode = _strip_grid()
+    single_mode.single_mode_on()
+    cells[1].video_params.is_paused = True
+    cells[3].video_params.is_paused = is_paused
+
+    ctx.active_block = cells[3]
+    single_mode.show_big()
+
+    assert not cells[3].video_params.is_paused
+    # the one big till then paused, the others as they were
+    assert cells[0].video_params.is_paused
+    assert cells[1].video_params.is_paused
+    assert not cells[2].video_params.is_paused
+    window.close()
+
+
 def test_only_the_big_one_is_cropped_as_far_as_the_playlist_allows():
     window, cells, ctx, _grid, single_mode = _strip_grid()
 
@@ -343,7 +371,7 @@ def test_show_big_shows_one_of_the_strip_big_and_nothing_else():
     window.close()
 
 
-def test_next_video_takes_the_big_place_and_the_strip_keeps_playing(mocker):
+def test_next_video_takes_the_big_place_and_the_rest_of_the_strip_plays_on(mocker):
     window, cells, _ctx, _grid, single_mode = _strip_grid()
     for cell in cells:
         cell.video_params = SimpleNamespace(is_paused=False)
@@ -355,7 +383,9 @@ def test_next_video_takes_the_big_place_and_the_strip_keeps_playing(mocker):
 
     assert single_mode.single_mode_video() is cells[1]
     assert cells[1].geometry().left() == 0
-    # pause background videos is on, but none is out of sight
+    # back in the strip, the one big before is paused; pause background
+    # videos is on too, but none is out of sight
+    assert [c.video_params.is_paused for c in cells] == [True] + [False] * 5
     for cell in cells:
         cell.set_pause.assert_not_called()
 
@@ -363,7 +393,8 @@ def test_next_video_takes_the_big_place_and_the_strip_keeps_playing(mocker):
     single_mode.choose_strip(StripMode.OFF)
     QApplication.processEvents()
     assert [c.isVisible() for c in cells] == [False, True, False, False, False, False]
-    cells[0].set_pause.assert_called_once_with(True)
+    cells[0].set_pause.assert_not_called()
+    cells[2].set_pause.assert_called_once_with(True)
     window.close()
 
 
@@ -544,4 +575,63 @@ def test_undo_goes_past_a_step_that_changes_nothing_in_sight():
     grid.cmd_undo_grid()
     assert grid.grid_state().col_weights == []
     assert grid.grid_state().strip_share is None
+    window.close()
+
+
+def _wheel_at(widget, dy=-120):
+    at = widget.mapToGlobal(widget.rect().center())
+    return SimpleNamespace(
+        globalPosition=lambda: QPointF(at), angleDelta=lambda: QPoint(0, dy)
+    )
+
+
+def test_the_vertical_strip_scrolls_by_the_wheel_over_it():
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=StripMode.VERTICAL)
+    single_mode.single_mode_on()
+    QApplication.processEvents()
+
+    tops = [c.geometry().top() for c in cells[1:]]
+    height = cells[1].height()
+    assert tops == [height * n for n in range(5)]
+    assert grid._strip_bar.isVisible()
+
+    assert grid.scroll_strip(_wheel_at(cells[1]))
+    assert cells[1].geometry().top() == -round(height / 2)
+    # its overlay cut at the window's edge
+    above = QRegion(0, 0, cells[1].width(), round(height / 2))
+    assert cells[1].covered == above
+    assert cells[2].covered.isEmpty()
+    # not over the big one
+    assert not grid.scroll_strip(_wheel_at(cells[0]))
+
+    # out of Single Mode and back, at the top again
+    single_mode.single_mode_off()
+    assert not grid._strip_bar.isVisible()
+    assert all(c.covered.isEmpty() for c in cells)
+    single_mode.single_mode_on()
+    assert cells[1].geometry().top() == 0
+    window.close()
+
+
+def test_the_wheel_is_not_the_strip_s_where_all_of_it_is_in_sight():
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=StripMode.SWAP)
+    single_mode.single_mode_on()
+    assert not grid.scroll_strip(_wheel_at(cells[1]))
+
+    single_mode.choose_strip(StripMode.VERTICAL)
+    # narrow enough for five in sight
+    grid.set_grid_weights(strip_weights(0.15))
+    QApplication.processEvents()
+    assert not grid.scroll_strip(_wheel_at(cells[1]))
+    window.close()
+
+
+def test_the_vertical_strip_goes_on_the_left_or_right_alone():
+    window, _cells, _ctx, _grid, single_mode = _strip_grid(mode=StripMode.VERTICAL)
+
+    sides = {s for s in StripSide if single_mode.is_strip_side_available(s)}
+    assert sides == {StripSide.AUTO, StripSide.RIGHT, StripSide.LEFT}
+
+    PlaylistSettings().set("playlist/single_mode_strip", StripMode.SWAP)
+    assert all(single_mode.is_strip_side_available(s) for s in StripSide)
     window.close()

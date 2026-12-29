@@ -258,7 +258,11 @@ class TestTheMenu:
         menu = _manager().menu_generator_favourites()
 
         assert [item["title"] for item in menu] == ["Top", "Music", "Empty"]
-        assert menu[0]["func"] == ("open_favourite", stored["favourites"].root[0])
+        assert menu[0]["func"] == (
+            "open_favourite",
+            stored["favourites"].root[0],
+            (),
+        )
         assert menu[1]["menu_generator"] == ("menu_generator_favourites_folder", (1,))
 
     def test_a_folder_with_videos_ends_with_open_all(self, stored):
@@ -363,9 +367,11 @@ class TestOpening:
         manager = _manager()
         favourite = stored["favourites"].root[0]
 
-        manager.cmd_open_favourite(favourite)
+        manager.cmd_open_favourite(favourite, ())
 
-        manager._ctx.commands.add_favourite_videos.assert_called_once_with([favourite])
+        manager._ctx.commands.add_favourite_videos.assert_called_once_with(
+            [favourite], is_paused=False
+        )
 
     def test_open_all_opens_the_folders_own_videos(self, stored):
         manager = _manager()
@@ -587,6 +593,7 @@ def _block(
     is_outside_loops=False,
     earlier_loop_starts=(),
     media_list=None,
+    favourite=None,
 ):
     return SimpleNamespace(
         is_local_file=isinstance(uri, Path),
@@ -600,6 +607,8 @@ def _block(
             current_position=position,
             loop_index=loop_index,
             is_outside_loops=is_outside_loops,
+            title=None,
+            favourite=favourite,
         ),
     )
 

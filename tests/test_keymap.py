@@ -546,23 +546,23 @@ def test_the_shortcuts_list_never_shows_a_placeholder(action_id):
 # ---------------------------------------------------------------------------
 
 
-def test_show_big_shares_the_double_click_with_single_mode():
+def test_show_big_shares_the_click_with_play_pause():
     defaults = default_keymap()
 
     assert shares_keys("Show Big")
-    assert not shares_keys("Single Mode ON / OFF")
-    assert defaults["Show Big"] == ["Double Click"]
+    assert not shares_keys("Play / Pause")
+    assert defaults["Show Big"] == ["Click"]
     assert find_duplicate_shortcuts(defaults) == {}
 
 
 def test_a_shared_key_is_kept_by_both():
     defaults = default_keymap()
-    bindings = {**defaults, "Show Big": ["Click"]}
+    bindings = {**defaults, "Show Big": ["Double Click"]}
 
     cleaned = dedupe_keymap(bindings, defaults)
 
-    assert cleaned["Show Big"] == ["Click"]
-    assert "Click" in cleaned["Play / Pause"]
+    assert cleaned["Show Big"] == ["Double Click"]
+    assert "Double Click" in cleaned["Single Mode ON / OFF"]
     assert find_duplicate_shortcuts(cleaned) == {}
 
 
@@ -575,4 +575,4 @@ def test_two_that_do_not_share_still_cannot_have_one_key():
     assert cleaned["Stop"] == ["Click"]
     assert "Click" not in cleaned["Play / Pause"]
     # and Show Big keeps its own
-    assert cleaned["Show Big"] == ["Double Click"]
+    assert cleaned["Show Big"] == ["Click"]

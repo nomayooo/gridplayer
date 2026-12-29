@@ -31,7 +31,7 @@ from gridplayer.models.favourites import (
     videos_in,
 )
 from gridplayer.models.playlist import Playlist
-from gridplayer.models.video import Video
+from gridplayer.models.video import OpenedFavourite, Video
 from gridplayer.params.static import FavouritesSort
 from gridplayer.player.managers.add_videos import favourite_as_video, list_end_action
 from gridplayer.player.managers.base import ManagerBase
@@ -56,9 +56,10 @@ class FavouritesManager(ManagerBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        # the names of the folder the last was saved into, for the next to
-        # be offered it: in this window, until it closes; another window, or
-        # the player started again, offers the top
+        # the names of the folder this window was opened from, or the last was
+        # saved into since, for the next to be offered it: in this window,
+        # until it closes; another window, or the player started again,
+        # offers the top
         self._last_folder_names: list[str] = []
 
     @property
@@ -74,6 +75,7 @@ class FavouritesManager(ManagerBase):
             "menu_generator_favourites": self.menu_generator_favourites,
             "menu_generator_favourites_folder": self.menu_generator_favourites_folder,
             "open_favourite": self.cmd_open_favourite,
+            "set_favourites_folder": self.set_favourites_folder,
             "open_favourites_folder": self.cmd_open_favourites_folder,
             "is_favourites_folder_full": self.is_favourites_folder_full,
             "is_any_favourites": self.is_any_favourites,
@@ -100,12 +102,18 @@ class FavouritesManager(ManagerBase):
         Settings().sync()
 
     def _last_folder(self, favourites: Favourites) -> FolderPath:
-        """Where the last was saved into in this window, if it is still
-        there; else the top."""
+        """The one this window was opened from, or the last was saved into in
+        it since, if it is still there; else the top."""
 
         found = favourites.folder_named(self._last_folder_names)
 
         return () if found is None else found
+
+    def set_favourites_folder(self, names: list[str]) -> None:
+        """The folder of these names down to it offered for the next saved,
+        as the one this window was opened from."""
+
+        self._last_folder_names = list(names)
 
     def _kept_in(
         self, offered: Favourites, asked: Favourites, folder: FolderPath
@@ -206,7 +214,7 @@ class FavouritesManager(ManagerBase):
                     {
                         "title": title,
                         "icon": "add-files" if item.search is None else "zoom",
-                        "func": ("open_favourite", item),
+                        "func": ("open_favourite", item, folder),
                     }
                 )
 
@@ -224,8 +232,10 @@ class FavouritesManager(ManagerBase):
 
     # opening
 
-    def cmd_open_favourite(self, favourite: FavouriteVideo) -> None:
-        self._ctx.commands.add_favourite_videos([favourite])
+    def cmd_open_favourite(self, favourite: FavouriteVideo, folder: FolderPath) -> None:
+        names = dict(self._kept.folders()).get(folder)
+
+        self.open_favourites(FolderVideos([favourite], folder=names), [])
 
     def cmd_open_favourites_folder(self, folder: FolderPath) -> None:
         """A folder's own videos opened here, and those of each folder it
@@ -233,10 +243,11 @@ class FavouritesManager(ManagerBase):
 
         # in the order the menu shows them
         items = sorted_deep(self._items_at(folder), self._sort)
-        names = dict(self._kept.folders()).get(folder) or [None]
+        names = dict(self._kept.folders()).get(folder) or []
 
         self.open_favourites(
-            FolderVideos(videos_in(items), names[-1]), folders_within(items)
+            FolderVideos(videos_in(items), names[-1] if names else None, names),
+            folders_within(items, names),
         )
 
     def open_favourites(
@@ -256,7 +267,9 @@ class FavouritesManager(ManagerBase):
         (is_here_left: Open in New Window).
 
         A folder's own videos (FolderVideos) name the window they open in
-        after the folder: a new one, or this one, if it had none open."""
+        after the folder: a new one, or this one, if it had none open; and
+        the folder is the one offered there when they are saved again, by this
+        one too with some open already, if it has none to offer yet."""
 
         is_empty_here = not self._ctx.commands.is_videos()
 
@@ -269,6 +282,10 @@ class FavouritesManager(ManagerBase):
             name = getattr(here, "name", None)
             if is_empty_here and name:
                 self._ctx.commands.set_window_name(name)
+
+            folder = getattr(here, "folder", None)
+            if folder is not None and (is_empty_here or not self._last_folder_names):
+                self.set_favourites_folder(folder)
 
         missing = []
 
@@ -304,6 +321,9 @@ class FavouritesManager(ManagerBase):
             if videos:
                 # a search favourite's list taken along, to be searched again
                 more = {"lists": lists} if lists else {}
+                folder = getattr(favourites, "folder", None)
+                if folder is not None:
+                    more["favourites_folder"] = folder
                 self._ctx.commands.open_in_new_window(
                     videos, title=getattr(favourites, "name", None), **more
                 )
@@ -358,8 +378,9 @@ class FavouritesManager(ManagerBase):
             kept = favourites.find_search(search.id)
             folder, name = self._last_folder(favourites), media_list.name
         else:
-            kept = favourites.find_video(params.uri)
             folder, name = self._last_folder(favourites), _name_of(block)
+            # kept in several, the one this window was opened from
+            kept = favourites.find_video(params.uri, first_in=folder, name=name)
         if kept is not None:
             folder, name = kept[0], kept[1].name
 
@@ -384,9 +405,11 @@ class FavouritesManager(ManagerBase):
         asked, folder, name = added
         favourites, folder = self._kept_in(favourites, asked, folder)
 
-        favourites.put_video(folder, self._favourite_of_cell(block, name))
+        favourite = self._favourite_of_cell(block, name)
+        favourites.put_video(folder, favourite)
 
         self._save(favourites)
+        _saved_as([block], [favourite])
         self._name_window_if_all(favourites, folder, [block])
 
     def _favourite_of_cell(self, block, name=None, added=None) -> FavouriteVideo:
@@ -492,12 +515,11 @@ class FavouritesManager(ManagerBase):
         # added at once: the same time each, kept in the grid's order when
         # sorted by it
         now = added_now()
-        favourites.put_videos(
-            folder,
-            _numbered([self._favourite_of_cell(block, added=now) for block in files]),
-        )
+        made = _numbered([self._favourite_of_cell(block, added=now) for block in files])
+        favourites.put_videos(folder, made)
 
         self._save(favourites)
+        _saved_as(files, made)
         self._name_window_if_all(favourites, folder, files)
 
     def _name_window_if_all(self, favourites, folder, saved: list) -> None:
@@ -718,9 +740,13 @@ class FavouritesManager(ManagerBase):
             title=folder.name or str(folder),
             # opened from it paused, as from Manage Favourites
             on_open=lambda here, apart: self.open_favourites(
-                here, apart, is_paused=True
+                _not_favourites(here),
+                [_not_favourites(videos) for videos in apart],
+                is_paused=True,
             ),
-            on_open_apart=self._open_favourites_apart,
+            on_open_apart=lambda windows: self._open_favourites_apart(
+                [_not_favourites(videos) for videos in windows]
+            ),
         )
 
     def _playlists_in(self, folder: Path, problems: list[str]) -> list[FavouriteItem]:
@@ -787,6 +813,13 @@ class FavouritesManager(ManagerBase):
         return FavouriteFolder(name=path.stem, items=_numbered(videos), added=saved)
 
 
+def _not_favourites(videos: list) -> FolderVideos:
+    """Those of a playlist, as opened from its folder: named after it, but
+    from no folder of the favourites, which may have one of the same name."""
+
+    return FolderVideos(videos, getattr(videos, "name", None))
+
+
 def _modified(path: Path) -> datetime | None:
     """When a file or folder was last changed, by the viewer's clock."""
 
@@ -798,26 +831,53 @@ def _modified(path: Path) -> datetime | None:
 
 def _name_of(block) -> str:
     """The name a cell's video is a favourite under, unless given another:
-    the one the cell shows, else the file's."""
+    that of the favourite it was opened from, unless the viewer has renamed
+    it in the cell; else the one the cell shows, else the file's."""
 
-    return block.title or Path(block.video_params.uri).stem
+    params = block.video_params
+    opened = params.favourite
+
+    if opened is not None and opened.path == params.uri and not params.title:
+        return opened.name
+
+    return block.title or Path(params.uri).stem
+
+
+def _saved_as(blocks: list, made: list[FavouriteVideo]) -> None:
+    """Each cell's video the favourite it was saved as from now on, to be
+    saved over that one."""
+
+    for block, favourite in zip(blocks, made):
+        if favourite.search is None:
+            block.video_params.favourite = OpenedFavourite(
+                favourite.name, favourite.path
+            )
 
 
 def _numbered(made: list[FavouriteVideo]) -> list[FavouriteVideo]:
     """Copies of one file, at different places in it, each kept under a name
     of its own: "A", "A (2)", "A (3)", in the order given; the same names
-    again the next time, to be replaced as any are."""
+    again the next time, to be replaced as any are. One with a name no other
+    copy has, as those opened from the favourites have, keeps it."""
 
-    copies: dict = {}
+    given = {(video.path, video.name) for video in made}
+    taken = set()
     numbered = []
 
     for video in made:
-        copies[video.path] = copies.get(video.path, 0) + 1
-        count = copies[video.path]
+        name = video.name
+        number = 1
 
-        if count > 1:
-            video = video.model_copy(update={"name": f"{video.name} ({count})"})
+        while (video.path, name) in taken or (
+            number > 1 and (video.path, name) in given
+        ):
+            number += 1
+            name = f"{video.name} ({number})"
 
+        if number > 1:
+            video = video.model_copy(update={"name": name})
+
+        taken.add((video.path, name))
         numbered.append(video)
 
     return numbered

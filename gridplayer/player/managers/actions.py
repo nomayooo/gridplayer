@@ -1,4 +1,6 @@
-from PyQt6.QtCore import QEvent, Qt
+from typing import NamedTuple
+
+from PyQt6.QtCore import QEvent, QPointF, Qt
 from PyQt6.QtGui import QAction, QIcon, QKeySequence
 from PyQt6.QtWidgets import QApplication
 
@@ -182,6 +184,29 @@ class QDynamicAction(QAction):
             generated_menu.addAction(a.to_menu_action(generated_menu))
 
 
+class _Click(NamedTuple):
+    button: Qt.MouseButton
+    type: QEvent.Type
+    # when, in ms, and where on the screen
+    timestamp: int
+    position: QPointF
+
+    @classmethod
+    def of(cls, event) -> "_Click":
+        return cls(
+            event.button(), event.type(), event.timestamp(), event.globalPosition()
+        )
+
+    def is_followed_by(self, event) -> bool:
+        """Whether that click makes a double one of it."""
+
+        moved = (event.globalPosition() - self.position).manhattanLength()
+        return (
+            event.timestamp() - self.timestamp <= QApplication.doubleClickInterval()
+            and moved < QApplication.startDragDistance()
+        )
+
+
 class ActionsManager(ManagerBase):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -194,6 +219,9 @@ class ActionsManager(ManagerBase):
         self._bindings: dict[str, list[str]] = {}
         self._invoking = False
         self._wheel_notches = WheelNotches()
+        # the click that showed a strip video big: the rest of it is for no
+        # video (see _is_rest_of_show_big)
+        self._show_big_click: _Click | None = None
 
         self._ctx.actions = self._make_actions()
         self._ctx.actions_manager = self
@@ -339,6 +367,9 @@ class ActionsManager(ManagerBase):
         if self._ctx.commands.handle_fake_drag_click(event):
             return True
 
+        if self._is_rest_of_show_big(event):
+            return True
+
         try:
             seq = MouseButtonSequence.from_event(event)
         except ValueError:
@@ -350,9 +381,30 @@ class ActionsManager(ManagerBase):
         if seq.is_wheel and self._ctx.is_disable_mouse_wheel_events:
             return False
 
+        # with no key held, the wheel over a strip too long to be seen whole
+        # is the strip's
+        if (
+            seq.is_wheel
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and self._ctx.commands.scroll_strip(event)
+        ):
+            return True
+
         action_id = self._mouse_action(seq.sequence)
         if not action_id:
             return False
+
+        # the strip is there to pick from: a click there neither plays nor
+        # pauses, with another one given to Show Big either
+        if (
+            seq.is_click
+            and action_id == "Play / Pause"
+            and self._ctx.commands.is_active_in_strip()
+        ):
+            return True
+
+        if action_id == "Show Big" and seq.is_click:
+            self._show_big_click = _Click.of(event)
 
         if seq.is_wheel:
             # Once for each whole notch, a turn short of one included: let
@@ -362,6 +414,35 @@ class ActionsManager(ManagerBase):
             return True
 
         return self.trigger(action_id)
+
+    def _is_rest_of_show_big(self, event) -> bool:
+        """Whether it goes with the click that showed a strip video big, and
+        is for no video, as another is under the pointer by then: clicked
+        twice, the second click; after a double one, the button let go of."""
+
+        release, double = (
+            QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonDblClick,
+        )
+        if event.type() not in {release, double}:
+            return False
+
+        click, self._show_big_click = self._show_big_click, None
+        if click is None or event.button() != click.button:
+            return False
+
+        if click.type == double:
+            return event.type() == release
+
+        if event.type() == double:
+            # and its release after it
+            self._show_big_click = _Click.of(event)
+            return True
+
+        # on a window of its own, as an overlay over a hardware video is, the
+        # second click comes to another window than the first, and Qt takes
+        # it for one on its own
+        return click.is_followed_by(event)
 
     def is_mouse_event_bound(self, event) -> bool:
         try:

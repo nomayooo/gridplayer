@@ -35,7 +35,7 @@ def scenario(d):
     d.wait_until(lambda: not d.cells, "closed")
 
     # as the menu opens it
-    manager.cmd_open_favourite(kept)
+    manager.cmd_open_favourite(kept, ())
     b = d.wait_for_cell("a.mp4")
     d.wait_until(lambda: b.is_playable, "loaded from the menu")
     d.wait_until(lambda: not b.video_params.is_paused, "plays from the menu")

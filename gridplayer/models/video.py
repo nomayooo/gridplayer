@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 from uuid import UUID, uuid4
 
 from pydantic import UUID4, BaseModel, Field, field_validator, model_validator
@@ -181,6 +181,14 @@ def new_video_effects() -> AudioEffects:
     ).with_setting("eq_preset", settings.get("video_defaults/equalizer"))
 
 
+class OpenedFavourite(NamedTuple):
+    """The favourite a video was opened from or last saved as: its name, and
+    its file, for a cell gone on to another to be none of it."""
+
+    name: str
+    path: Path
+
+
 class Video(BaseModel):
     id: UUID4 = Field(default_factory=uuid4)
     uri: VideoURI
@@ -252,6 +260,9 @@ class Video(BaseModel):
     # is first played (see utils.covers). Handed to a new window with the
     # cell, never saved in a playlist; None once played
     is_cover_wanted: bool | None = None
+    # the favourite it was opened from, or last saved as, for it to be saved
+    # over that one. Handed on, and left out of playlists, as the above
+    favourite: OpenedFavourite | None = None
     scale: Annotated[float, Field(ge=MIN_SCALE, le=MAX_SCALE)] = session_field(
         "video_defaults/scale"
     )

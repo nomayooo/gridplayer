@@ -108,15 +108,17 @@ class TileSnap(AutoName):
 
 
 # Single Mode's strip: none; the others in it, the one picked trading places
-# with the big one; or every video in its own place, the big one's held
+# with the big one; every video in its own place, the big one's held; or, as
+# the first, the others in one column, scrolled where it is too long
 class StripMode(AutoName):
     OFF = auto()
     SWAP = auto()
     FIXED = auto()
+    VERTICAL = auto()
 
 
 # where the strip goes: on Auto, on the right of a wide window, along the
-# bottom of a tall one
+# bottom of a tall one; the vertical one on the right, unless on the left
 class StripSide(AutoName):
     AUTO = auto()
     RIGHT = auto()

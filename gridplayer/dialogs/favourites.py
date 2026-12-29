@@ -1351,6 +1351,8 @@ class ManageFavouritesDialog(QDialog):
         # named after the folder, the one picked alone, as each in a window
         # of its own is
         here, apart = FolderVideos(), []
+        # the folders those opened here are from
+        folders_here = set()
 
         def is_within_picked(tree_item):
             parent = tree_item.parent()
@@ -1382,14 +1384,18 @@ class ManageFavouritesDialog(QDialog):
                         items = self._read(tree_item, is_as_shown=True)
                         own = videos_in(items)
                         name = tree_item.text(0).strip()
+                        folder = self._names_to(tree_item)
                         if not is_each_apart:
                             here.extend(own)
                             here.name = name
+                            if own:
+                                folders_here.add(tuple(folder))
                         elif own:
-                            apart.append(FolderVideos(own, name))
-                        apart.extend(folders_within(items))
+                            apart.append(FolderVideos(own, name, folder))
+                        apart.extend(folders_within(items, folder))
                     else:
                         here.append(self._read_video(tree_item))
+                        folders_here.add(tuple(self._names_to(tree_item.parent())))
                         is_video_picked = True
 
                 if is_folder:
@@ -1403,7 +1409,19 @@ class ManageFavouritesDialog(QDialog):
         if is_video_picked:
             here.name = None
 
+        if len(folders_here) == 1:
+            here.folder = list(folders_here.pop())
+
         return here, apart
+
+    def _names_to(self, tree_item) -> list[str]:
+        """The names down to a folder, it too; none for the top."""
+
+        names = []
+        while tree_item is not None:
+            names.insert(0, tree_item.text(0).strip())
+            tree_item = tree_item.parent()
+        return names
 
     def _read_video(self, tree_item) -> FavouriteVideo:
         video = tree_item.data(0, ITEM_FAVOURITE)

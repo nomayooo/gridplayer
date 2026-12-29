@@ -1,6 +1,6 @@
 """Single Mode with the strip on: the video shown big, the others small in
 a strip on the right, still playing. Strip, in Single Mode, turns it on.
-Shown big, by the menu and by a double click on it, one of the strip takes
+Shown big, by the menu and by a click on it, one of the strip takes
 the big place; Next Video does too. The line between the big video and
 the strip is dragged as the grid's are, snapping where the big video just
 fits, and Undo takes it back. Leaving Single Mode puts the grid back.
@@ -126,12 +126,12 @@ def scenario(d):
     d.pump(0.3)
     d.check("next is the first", _big(d) is d.cells[0], _boxes(d))
 
-    # a double click on one in the strip
+    # one in the strip clicked, twice as good as once
     second = d.cells[1].geometry()
     _mouse(d, "move", d.cells[1].mapToGlobal(second.center() - second.topLeft()))
     _mouse(d, "double", d.cells[1].mapToGlobal(second.center() - second.topLeft()))
     d.pump(0.3)
-    d.check("a double click shows it big", _big(d) is d.cells[1], _boxes(d))
+    d.check("clicked, it is big", _big(d) is d.cells[1], _boxes(d))
     d.check("still single mode after it", d.ctx.is_single_mode)
     d.shot("2_swapped")
 

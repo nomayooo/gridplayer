@@ -60,6 +60,7 @@ _STRIP_MODE_ITEMS = (
     ("Single Mode Strip Off", StripMode.OFF, "empty"),
     ("Single Mode Strip", StripMode.SWAP, "single-mode-strip"),
     ("Single Mode Fixed Strip", StripMode.FIXED, "single-mode-fixed-strip"),
+    ("Single Mode Vertical Strip", StripMode.VERTICAL, "single-mode-vertical-strip"),
 )
 
 ACTIONS = MappingProxyType(
@@ -92,9 +93,9 @@ ACTIONS = MappingProxyType(
         },
         "Show Big": {
             "title": translate("Actions", "Show Big"),
-            "keys": ["Double Click"],
+            "keys": ["Click"],
             # on a video in the strip, its keys go to it rather than to any
-            # other with them, Single Mode ON / OFF's double click here
+            # other with them, Play / Pause's click here
             "shares_keys": True,
             "icon": "single-mode-on",
             "func": "show_big",
@@ -119,7 +120,7 @@ ACTIONS = MappingProxyType(
                 "check_if": ("is_single_mode_strip_side_set_to", side),
                 "is_choice": True,
                 "show_if": _IN_SINGLE_MODE,
-                "enable_if": NOT(("is_single_mode_strip_set_to", StripMode.OFF)),
+                "enable_if": ("is_single_mode_strip_side_available", side),
             }
             for side, title in choices.strip_sides().items()
         },

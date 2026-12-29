@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Vertical Strip in Single Mode, beside Strip and Fixed Strip: the other videos in one column beside the big one, with a scroll bar where it is too long for the window, scrolled with the mouse wheel too ([#96](https://github.com/nomayooo/gridplayer/pull/96))
 - Find Duplicates, in the right-click menu, puts a border round every video open more than once, in every GridPlayer window open, each set of duplicates in a colour of its own: the same file, an exact copy of it whatever its name, or the same link; kept up as videos open and close, until Unmark Duplicates ([#92](https://github.com/nomayooo/gridplayer/pull/92))
 - Help > About in a test build says which pull request and branch it was built from, the pull request linked ([#91](https://github.com/nomayooo/gridplayer/pull/91))
 - Search Files..., in the Add menu: a list of the videos whose names have some words in them, found in chosen folders (with or without their subfolders) or on the whole computer through Everything (voidtools), sorted by name or date modified, played in a new window or this one; searched again each time the playlist opens. Add to Favourites, Add All and Save Session on a search keep the search, at the video it has got to as it plays along: opened again from Favourites, it is searched again and carries on from there. The List window sorts by Date Modified too ([#89](https://github.com/nomayooo/gridplayer/pull/89))
@@ -45,6 +46,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- Add to Favourites and Add All to Favourites start at the favourites folder the window was opened from, and a favourite named otherwise than its file is replaced when saved again, instead of added a second time under the file's name ([#97](https://github.com/nomayooo/gridplayer/pull/97))
+- A click on a video in Single Mode's strip shows it big and playing, in place of a double click, and the one that was big is paused as it goes back into the strip ([#96](https://github.com/nomayooo/gridplayer/pull/96))
 - Loops marked on the seek bar by markers shaped as the bookmarks', hanging from its top in each loop's colour, in place of [ and ]; a whole loop's part of the bar tinted in its colour, the one playing more ([#87](https://github.com/nomayooo/gridplayer/pull/87))
 - Make the Parameters button beside a video's name as see-through as the name's box ([#85](https://github.com/nomayooo/gridplayer/pull/85))
 - Take in upstream GridPlayer's latest: Qt 6, MPV as the default driver, the Video Parameters window, Free Tiles and Mosaic, undo in Edit Grid, Recently Closed, picture controls and volume past 100%. Our Duplicate and Delete File stay. With one video shown, its name goes in front of the window's title. Grid Undo is Ctrl+Alt+Z and Redo Ctrl+Y outside the editors, and Bring to Front and Send to Back are Ctrl+Alt+Click and Ctrl+Alt+Shift+Click ([#83](https://github.com/nomayooo/gridplayer/pull/83))

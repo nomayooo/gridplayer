@@ -140,7 +140,7 @@ class TestFavourites:
         manager.cmd_open_favourites_folder((0,))
 
         ((_videos,), kwargs) = manager._ctx.commands.open_in_new_window.call_args
-        assert kwargs == {"title": "Live"}
+        assert kwargs == {"title": "Live", "favourites_folder": ["Music", "Live"]}
 
     def test_this_window_named_after_the_folder_if_empty(self, folders):
         manager = _manager(is_videos=False)

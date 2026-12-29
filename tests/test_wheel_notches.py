@@ -115,7 +115,11 @@ class TestFiringShortcuts:
         manager._ctx = SimpleNamespace(
             is_disable_mouse_click_events=False,
             is_disable_mouse_wheel_events=False,
-            commands=SimpleNamespace(handle_fake_drag_click=lambda event: False),
+            commands=SimpleNamespace(
+                handle_fake_drag_click=lambda event: False,
+                scroll_strip=lambda event: False,
+                is_active_in_strip=lambda: False,
+            ),
         )
         manager._mouse_index = {
             "Wheel-Down": "+1%",
@@ -127,6 +131,10 @@ class TestFiringShortcuts:
             manager, sequence
         )
         manager._wheel_notches = WheelNotches()
+        manager._show_big_click = None
+        manager._is_rest_of_show_big = lambda event: (
+            ActionsManager._is_rest_of_show_big(manager, event)
+        )
         manager.trigger.return_value = True
         return manager
 
