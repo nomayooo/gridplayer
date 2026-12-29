@@ -1,7 +1,7 @@
 """Single Mode's Vertical Strip: the other videos in one column beside the
 big one, each as wide as the strip, with a scroll bar where the column is
 too long for the window. The wheel over it scrolls it rather than seeks; a
-double click shows a video big, the column staying where it is scrolled to.
+click shows a video big, the column staying where it is scrolled to.
 """
 
 from PyQt6.QtCore import QPoint, QPointF, Qt
@@ -94,13 +94,13 @@ def scenario(d):
     d.check("no further than the end", _column(d)[-1].bottom() == HEIGHT - 1)
     d.shot("3_end")
 
-    # a double click on the last: big, the column staying there
+    # a click on the last: big, the column staying there
     last = d.cells[-1]
     at = d.player.mapToGlobal(last.geometry().center())
     QCursor.setPos(at)
     d.pump(0.2)
     window = d.player.windowHandle()
-    QTest.mouseDClick(
+    QTest.mouseClick(
         window,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,

@@ -131,9 +131,9 @@ class TestFiringShortcuts:
             manager, sequence
         )
         manager._wheel_notches = WheelNotches()
-        manager._show_big_button = None
-        manager._is_show_big_release = lambda event: (
-            ActionsManager._is_show_big_release(manager, event)
+        manager._show_big_click = None
+        manager._is_rest_of_show_big = lambda event: (
+            ActionsManager._is_rest_of_show_big(manager, event)
         )
         manager.trigger.return_value = True
         return manager

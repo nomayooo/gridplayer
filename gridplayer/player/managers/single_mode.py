@@ -31,12 +31,11 @@ def video_name(vb) -> str:
 class SingleModeManager(ManagerBase):
     """One video shown big, the others out of sight; or, with the strip on,
     small in a strip beside it, still playing (see strip_layout). Show Big
-    on one in the strip, a double click by default, shows it big instead: in
+    on one in the strip, a click by default, shows it big instead: in
     the Strip, it trades places with the big one; in the Fixed Strip, every
     video keeps its place, the big one's held (see HeldPlace); the Vertical
     Strip is as the Strip, in one column to scroll. It plays from
-    then on, paused before or not: the strip is there to pick from, and a
-    click on one in it alone does nothing (see ActionsManager).
+    then on, paused before or not, and the one big till then is paused.
 
     The one shown big, in Fill, fills the window only where that cuts no
     more of it than the playlist allows, and is shown whole otherwise (see
@@ -143,15 +142,8 @@ class SingleModeManager(ManagerBase):
         )
 
     def show_big(self):
-        if not self.is_active_in_strip():
-            return
-
-        picked = self._ctx.active_block
-        self._show_big(picked)
-
-        # as if played by hand, the others with it where that is synced
-        if picked.video_params.is_paused:
-            picked.play_pause()
+        if self.is_active_in_strip():
+            self._show_big(self._ctx.active_block)
 
     def strip_mode(self) -> StripMode:
         return PlaylistSettings().get("playlist/single_mode_strip")
@@ -326,8 +318,15 @@ class SingleModeManager(ManagerBase):
         if vb is None or vb is self._main:
             return
 
+        before = self._main
         self._set_main(vb)
         self.mode_changed.emit()
+
+        # these two alone, where playing and pausing is synced too; one
+        # picked right after another, still starting, is paused all the same
+        before.set_pause_settled(True)
+        vb.set_pause_settled(False)
+
         # another video under the pointer now, the one shown big till now;
         # with a button held, once it is let go of
         self._ctx.commands.update_active_under_mouse()

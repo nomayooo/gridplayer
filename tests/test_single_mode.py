@@ -121,8 +121,8 @@ class _Cell(QWidget):
         )
         self.video_params = SimpleNamespace(is_paused=False)
 
-    def play_pause(self):
-        self.video_params.is_paused = not self.video_params.is_paused
+    def set_pause_settled(self, paused):
+        self.video_params.is_paused = paused
 
     def resizeEvent(self, event):
         self.sizes.append((event.size().width(), event.size().height()))
@@ -271,8 +271,10 @@ def test_shown_big_it_plays_paused_before_or_not(is_paused):
     single_mode.show_big()
 
     assert not cells[3].video_params.is_paused
-    # the others as they were
+    # the one big till then paused, the others as they were
+    assert cells[0].video_params.is_paused
     assert cells[1].video_params.is_paused
+    assert not cells[2].video_params.is_paused
     window.close()
 
 
@@ -369,7 +371,7 @@ def test_show_big_shows_one_of_the_strip_big_and_nothing_else():
     window.close()
 
 
-def test_next_video_takes_the_big_place_and_the_strip_keeps_playing(mocker):
+def test_next_video_takes_the_big_place_and_the_rest_of_the_strip_plays_on(mocker):
     window, cells, _ctx, _grid, single_mode = _strip_grid()
     for cell in cells:
         cell.video_params = SimpleNamespace(is_paused=False)
@@ -381,7 +383,9 @@ def test_next_video_takes_the_big_place_and_the_strip_keeps_playing(mocker):
 
     assert single_mode.single_mode_video() is cells[1]
     assert cells[1].geometry().left() == 0
-    # pause background videos is on, but none is out of sight
+    # back in the strip, the one big before is paused; pause background
+    # videos is on too, but none is out of sight
+    assert [c.video_params.is_paused for c in cells] == [True] + [False] * 5
     for cell in cells:
         cell.set_pause.assert_not_called()
 
@@ -389,7 +393,8 @@ def test_next_video_takes_the_big_place_and_the_strip_keeps_playing(mocker):
     single_mode.choose_strip(StripMode.OFF)
     QApplication.processEvents()
     assert [c.isVisible() for c in cells] == [False, True, False, False, False, False]
-    cells[0].set_pause.assert_called_once_with(True)
+    cells[0].set_pause.assert_not_called()
+    cells[2].set_pause.assert_called_once_with(True)
     window.close()
 
 

@@ -303,6 +303,9 @@ class VideoBlock(QWidget):
         self.streams = Streams()
 
         self._is_state_change_in_progress = False
+        # to be paused, or played, once the change going on is over (see
+        # set_pause_settled)
+        self._settled_pause: bool | None = None
 
         # last time update seen, to tell a finished pass from a running one
         self._last_time = None
@@ -490,6 +493,7 @@ class VideoBlock(QWidget):
         self.video_driver.hide()
 
     def _destroy_video_driver(self):
+        self._settled_pause = None
         self._is_state_change_in_progress = False
         self._in_progress_timer.stop()
         self.time_ahead.forget_reports()
@@ -1773,6 +1777,10 @@ class VideoBlock(QWidget):
 
         self.cover.playback_changed()
 
+        wanted, self._settled_pause = self._settled_pause, None
+        if wanted is not None:
+            self.set_pause(wanted)
+
     def loop_end_action(self):
         # A loop start without an end is still a segment: start → EOF. One
         # of several made goes on to the next, round to the first again.
@@ -3006,6 +3014,16 @@ class VideoBlock(QWidget):
         # reports stop while it's paused, and come again from scratch
         self.time_ahead.forget_reports()
         self.video_driver.set_pause(paused)
+
+    def set_pause_settled(self, paused: bool):
+        """As set_pause, but not lost on a video only now starting or
+        pausing: done once that is over, the last asked for."""
+
+        if self._is_state_change_in_progress:
+            self._settled_pause = paused
+            return
+
+        self.set_pause(paused)
 
     def play_pause(self):
         """Play or pause as the viewer asked, the others following where

@@ -93,9 +93,9 @@ ACTIONS = MappingProxyType(
         },
         "Show Big": {
             "title": translate("Actions", "Show Big"),
-            "keys": ["Double Click"],
+            "keys": ["Click"],
             # on a video in the strip, its keys go to it rather than to any
-            # other with them, Single Mode ON / OFF's double click here
+            # other with them, Play / Pause's click here
             "shares_keys": True,
             "icon": "single-mode-on",
             "func": "show_big",
