@@ -243,10 +243,15 @@ class NewWindowManager(ManagerBase):
             block.close()
 
     def cmd_open_in_new_window(
-        self, videos: list, title: str | None = None, lists: dict | None = None
+        self,
+        videos: list,
+        title: str | None = None,
+        lists: dict | None = None,
+        favourites_folder: list[str] | None = None,
     ) -> bool:
         """Videos opened in a new window of their own, as cells moved there
-        are, this one left as it is; the window named, if given a name.
+        are, this one left as it is; the window named, if given a name, and
+        told the favourites folder they are from, if it is given.
 
         lists are those some of them play along, by the video's id: each
         read again from its source there, as a playlist's are as it opens
@@ -267,6 +272,7 @@ class NewWindowManager(ManagerBase):
                 for video in videos
             ],
             title=title,
+            favourites_folder=favourites_folder,
         )
 
         return self._start_new_window(moved)
@@ -380,6 +386,9 @@ class NewWindowManager(ManagerBase):
 
         if moved.title:
             self._ctx.commands.set_window_name(moved.title)
+
+        if moved.favourites_folder is not None:
+            self._ctx.commands.set_favourites_folder(moved.favourites_folder)
 
 
 def _write_moved_cells(moved: MovedCells) -> Path:

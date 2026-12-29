@@ -26,7 +26,7 @@ from gridplayer.models.media_list import (
     item_of_video,
     list_step_action,
 )
-from gridplayer.models.video import Video
+from gridplayer.models.video import OpenedFavourite, Video
 from gridplayer.models.video_uri import URL_ALLOWED_SCHEMES
 from gridplayer.params.extensions import (
     SUPPORTED_AUDIO_EXT,
@@ -1237,6 +1237,11 @@ def favourite_as_video(favourite, is_paused: bool = False) -> Video | None:
         ),
         loop_index=favourite.loop_index,
         is_outside_loops=favourite.is_outside_loops,
+        favourite=(
+            OpenedFavourite(favourite.name, favourite.path)
+            if favourite.search is None
+            else None
+        ),
     )
 
 

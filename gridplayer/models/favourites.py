@@ -127,15 +127,22 @@ class Favourites(RootModel[list[FavouriteItem]]):
 
         self.items_at(folder).append(item)
 
-    def find_video(self, path: Path) -> tuple[FolderPath, FavouriteVideo] | None:
-        """The favourite of a file and the folder it is in, None for none."""
+    def find_video(
+        self, path: Path, first_in: FolderPath = (), name: str | None = None
+    ) -> tuple[FolderPath, FavouriteVideo] | None:
+        """The favourite of a file and the folder it is in, None for none. Of
+        several, the one of the name, if one is; and the one in the folder
+        looked in first."""
 
-        for folder, _ in self.folders():
-            for item in self.items_at(folder):
-                if is_video_alone(item) and item.path == path:
-                    return folder, item
+        found = [
+            (folder, item)
+            for folder in (first_in, *(folder for folder, _ in self.folders()))
+            for item in self.items_at(folder)
+            if is_video_alone(item) and item.path == path
+        ]
+        named = [kept for kept in found if kept[1].name == name]
 
-        return None
+        return next(iter(named or found), None)
 
     def find_search(self, search_id: UUID) -> tuple[FolderPath, FavouriteVideo] | None:
         """The favourite of a search and the folder it is in, None for none."""
@@ -319,17 +326,25 @@ def videos_in(items: list[FavouriteItem]) -> list[FavouriteVideo]:
 
 class FolderVideos(list):
     """A folder's own videos, a list as any other, with the folder's name,
-    for the window they open in to go by."""
+    for the window they open in to go by; and the names down to the folder of
+    the favourites they are from, empty for the top, for it to be offered
+    when they are saved again. None for not known, or for none of it."""
 
-    def __init__(self, videos=(), name: str | None = None):
+    def __init__(
+        self, videos=(), name: str | None = None, folder: list[str] | None = None
+    ):
         super().__init__(videos)
         self.name = name
+        self.folder = folder
 
 
-def folders_within(items: list[FavouriteItem]) -> list[FolderVideos]:
+def folders_within(
+    items: list[FavouriteItem], names: list[str] | None = None
+) -> list[FolderVideos]:
     """The videos of each folder a folder holds, at any depth, in the order
     shown, each folder's own apart, named after it: those with none left
-    out."""
+    out. names are those down to the folder they are in, if it is one of the
+    favourites."""
 
     found = []
 
@@ -337,11 +352,13 @@ def folders_within(items: list[FavouriteItem]) -> list[FolderVideos]:
         if not isinstance(item, FavouriteFolder):
             continue
 
+        folder = None if names is None else [*names, item.name]
+
         own = videos_in(item.items)
         if own:
-            found.append(FolderVideos(own, item.name))
+            found.append(FolderVideos(own, item.name, folder))
 
-        found.extend(folders_within(item.items))
+        found.extend(folders_within(item.items, folder))
 
     return found
 
