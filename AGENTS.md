@@ -367,6 +367,10 @@ open, branch from `master`.
 
 * Name the branch after the feature, in a few words: `claude/find-duplicates`,
   not a generated name such as `claude/cool-hamilton-3i7yam`.
+  This is the user's explicit permission to create and push that branch, even
+  where the session was set up with a generated one or told to push to no
+  other. Rename before the first commit, and don't push to the generated
+  branch.
 * The pull request still targets `master`; its description says which pull
   request it builds on. Until that one is merged it shows both changes.
 * Once the one below is merged, merge `master` into the branch, so that the
