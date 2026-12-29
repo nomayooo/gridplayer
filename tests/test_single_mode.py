@@ -209,6 +209,7 @@ def _grid_and_single_mode(single, grid_state, *, is_pause_background):
         single_mode_video=single_mode.single_mode_video,
         update_active_under_mouse=lambda: None,
         strip_videos=single_mode.strip_videos,
+        forget_strip_share=grid.forget_strip_share,
         layout_order=lambda: grid._layout.order(),
     )
     grid.layout_changed.connect(grid.reload_video_grid)
@@ -634,4 +635,44 @@ def test_the_vertical_strip_goes_on_the_left_or_right_alone():
 
     PlaylistSettings().set("playlist/single_mode_strip", StripMode.SWAP)
     assert all(single_mode.is_strip_side_available(s) for s in StripSide)
+    window.close()
+
+
+@pytest.mark.parametrize("mode", [StripMode.SWAP, StripMode.FIXED, StripMode.VERTICAL])
+def test_the_strip_is_as_wide_as_set(mode):
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+
+    PlaylistSettings().set("playlist/single_mode_strip_width", 50)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+    assert cells[0].width() == pytest.approx(window.width() / 2, abs=1)
+
+    # moved by hand, kept through its other settings
+    grid.set_grid_weights(strip_weights(0.2))
+    PlaylistSettings().set("playlist/single_mode_strip_columns", 2)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+    assert cells[0].width() == pytest.approx(window.width() * 0.8, abs=1)
+
+    # until another width is set
+    PlaylistSettings().set("playlist/single_mode_strip_width", 30)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+    assert cells[0].width() == pytest.approx(window.width() * 0.7, abs=1)
+    assert grid.grid_state().strip_share is None
+    window.close()
+
+
+@pytest.mark.parametrize("mode", [StripMode.SWAP, StripMode.VERTICAL])
+def test_the_strip_is_in_the_columns_set(mode):
+    window, cells, _ctx, _grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+
+    PlaylistSettings().set("playlist/single_mode_strip_columns", 2)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+
+    lefts = [c.geometry().left() for c in cells[1:]]
+    assert sorted(lefts.count(left) for left in set(lefts)) == [2, 3]
     window.close()

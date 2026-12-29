@@ -268,6 +268,10 @@ _default_settings = {
     # in Single Mode, the other videos in a strip beside the one shown big
     "playlist/single_mode_strip": StripMode.OFF,
     "playlist/single_mode_strip_side": StripSide.AUTO,
+    # its width, in percent of the window, and its columns: 0 for as wide,
+    # and as many, as its videos take
+    "playlist/single_mode_strip_width": 0,
+    "playlist/single_mode_strip_columns": 0,
     # in Single Mode, the most of the video shown big, as a percentage, cut
     # to fill the window where it is in Fill; more, and it is shown whole
     "playlist/single_mode_crop": 20,

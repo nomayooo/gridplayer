@@ -4,12 +4,15 @@ window or the bottom of a tall one (see strip_layout).
 
 The strip's videos are in lines along it, each tile of the videos' shape,
 as many lines as it takes for them all to fit its length, the strip
-getting wider for more rather than the videos smaller. The line between
+getting wider for more rather than the videos smaller; or in as many as
+the viewer has set, as near the same number in each as can be (called its
+columns, though along the bottom they are rows). The line between
 the big video and the strip is moved by hand as the grid's are (see
 StripLines), and where it is is kept as the strip's share of the window.
 
-The Vertical Strip has them in one column instead, as wide as the strip,
-scrolled where it is too long for the window (see column_layout).
+The Vertical Strip has them in one column instead, or in as many as are
+set, together as wide as the strip, scrolled where they are too long for
+the window (see column_layout).
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import math
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from gridplayer.params.static import StripSide
+from gridplayer.params.static import STRIP_MOST, StripSide
 from gridplayer.utils.layout.boxes import Box, Weights
 from gridplayer.utils.layout.flow_layout import DEFAULT_SHAPE
 from gridplayer.utils.layout.lines import Line, SnapKind, Target, merged_targets
@@ -27,10 +30,11 @@ from gridplayer.utils.layout.lines import Line, SnapKind, Target, merged_targets
 # they are
 STRIP_PER_LINE = 4
 
-# the most and the least of the window the strip takes across it: the big
-# video keeps the most of it
-STRIP_MOST = 0.4
+# the least of the window the strip takes across it, and the most as it is
+# at first, the big video keeping the most of it (STRIP_MOST, set or moved
+# by hand)
 STRIP_LEAST = 0.05
+STRIP_MOST_AT_FIRST = 0.4
 
 
 class Strip(NamedTuple):
@@ -49,13 +53,16 @@ class Strip(NamedTuple):
 class StripVideos(NamedTuple):
     """In Single Mode with the strip, the video shown big, the videos in the
     strip in its order, and its side; and whether it is the Vertical Strip,
-    in one column. In the Fixed Strip, the big one is in the strip too, its
-    place held there."""
+    scrolled. In the Fixed Strip, the big one is in the strip too, its
+    place held there. And the columns it is in, 0 for as many as it takes,
+    and its share of the window until moved by hand, None for as it takes."""
 
     main: object
     strip: list
     side: StripSide
     is_column: bool = False
+    columns: int = 0
+    share: float | None = None
 
 
 class ColumnStrip(NamedTuple):
@@ -120,11 +127,13 @@ def strip_layout(
     shape: float,
     share: float | None = None,
     side: StripSide = StripSide.AUTO,
+    columns: int = 0,
 ) -> Strip:
     """The big video and a strip of count others, in an area of this size,
     the strip on this side; the strip's tiles of this shape. The strip
     takes the share of the window given, else as much as its videos take
-    at STRIP_PER_LINE to a line, from STRIP_LEAST to STRIP_MOST of it."""
+    at STRIP_PER_LINE to a line, from STRIP_LEAST to STRIP_MOST_AT_FIRST of
+    it; and is in so many lines, else as few as they fit in."""
 
     # an area with no size yet, laid out as one of a pixel
     width, height = max(width, 1), max(height, 1)
@@ -132,20 +141,33 @@ def strip_layout(
     along, across = (height, width) if is_side else (width, height)
     thickness_for_length = _thickness_for_length(shape, is_side)
 
-    share = _share(share, count, along, across, thickness_for_length)
+    share = _share(share, count, along, across, thickness_for_length, columns)
     thickness = share * across
 
-    lines = _line_count(count, thickness, along, thickness_for_length)
-    per_line = math.ceil(count / lines) if count else 0
+    if columns:
+        lines = min(columns, max(count, 1))
+        # one more in each of the first, where they don't come out even
+        fewest, more = divmod(count, lines)
+        in_lines = [fewest + (line < more) for line in range(lines)]
+    else:
+        lines = _line_count(count, thickness, along, thickness_for_length)
+        full = math.ceil(count / lines)
+        in_lines = [max(min(full, count - line * full), 0) for line in range(lines)]
+    per_line = in_lines[0]
     tile_across = thickness / lines
     tile_along = min(tile_across / thickness_for_length, along / max(per_line, 1))
 
     boxes = []
-    for index in range(count):
-        line, place = divmod(index, per_line)
-        in_line = min(per_line, count - line * per_line)
-        # each line in the middle of the strip's length
-        start = (along - in_line * tile_along) / 2 + place * tile_along
+    places = [
+        (line, place, in_line)
+        for line, in_line in enumerate(in_lines)
+        for place in range(in_line)
+    ]
+    for line, place, in_line in places:
+        # each line in the middle of the strip's length; those set in line
+        # with the first, as in a grid
+        length = (per_line if columns else in_line) * tile_along
+        start = (along - length) / 2 + place * tile_along
         low = across - thickness + line * tile_across
         boxes.append(
             _box(
@@ -171,11 +193,13 @@ def column_layout(
     side: StripSide = StripSide.AUTO,
     bar_width: int = 0,
     scroll: float = 0.0,
+    columns: int = 1,
 ) -> ColumnStrip:
-    """The big video and count others in one column beside it, on the right
-    unless the side is Left, each as wide as the strip and of this shape.
-    Too long for the area, the column is scrolled by so many videos, with a
-    scroll bar this wide along the area's edge.
+    """The big video and count others beside it, on the right unless the side
+    is Left, in so many columns, filled a row at a time: together as wide as
+    the strip, each video of this shape. Too long for the area, they are
+    scrolled by so many rows, with a scroll bar this wide along the area's
+    edge.
 
     All in whole pixels: scrolled, the videos move and none changes size,
     which would have each drawn anew at every step."""
@@ -183,20 +207,23 @@ def column_layout(
     width, height = max(width, 1), max(height, 1)
     is_before = side == StripSide.LEFT
 
-    share = column_share(share, count, width, height, shape, bar_width)
+    columns = min(max(columns, 1), max(count, 1))
+    rows = math.ceil(count / columns)
+
+    share = column_share(share, count, width, height, shape, bar_width, columns)
     strip_width = max(round(share * width), 1)
 
     bar = 0
-    tile_height = max(int(strip_width / shape), 1)
-    if count * tile_height > height:
-        tile_height = max(int((strip_width - bar_width) / shape), 1)
-        if count * tile_height > height:
+    tile_height = max(int(strip_width / columns / shape), 1)
+    if rows * tile_height > height:
+        tile_height = max(int((strip_width - bar_width) / columns / shape), 1)
+        if rows * tile_height > height:
             bar = min(bar_width, strip_width)
         else:
             # it is the bar alone there would be no room for
-            tile_height = height // count
+            tile_height = height // rows
 
-    length = count * tile_height
+    length = rows * tile_height
     most_scrolled = max(length - height, 0)
     scrolled = min(max(round(scroll * tile_height), 0), most_scrolled)
     # all in sight, in the middle of the strip's length
@@ -208,15 +235,25 @@ def column_layout(
         return Box(left / width, top / height, right / width, bottom / height)
 
     line = width - strip_width
-    boxes = [
-        box(
-            line,
-            width - bar,
-            start + index * tile_height,
-            start + (index + 1) * tile_height,
-        )
-        for index in range(count)
+    # where each column starts, and the last ends
+    edges = [
+        line + round((strip_width - bar) * column / columns)
+        for column in range(columns + 1)
     ]
+    boxes = []
+    for index in range(count):
+        row, column = divmod(index, columns)
+        if is_before:
+            # turned round with the strip, still filled from the left
+            column = columns - 1 - column
+        boxes.append(
+            box(
+                edges[column],
+                edges[column + 1],
+                start + row * tile_height,
+                start + (row + 1) * tile_height,
+            )
+        )
 
     return ColumnStrip(
         main=box(0, line, 0, height),
@@ -237,15 +274,16 @@ def column_share(
     height: int,
     shape: float,
     bar_width: int,
+    columns: int = 1,
 ) -> float:
     """The Vertical Strip's share of the window: the one given, else, as it
-    is at first, that with STRIP_PER_LINE videos in sight."""
+    is at first, that with STRIP_PER_LINE rows in sight."""
 
     if share is None:
-        strip_width = height / STRIP_PER_LINE * shape
-        if count > STRIP_PER_LINE:
+        strip_width = height / STRIP_PER_LINE * shape * columns
+        if count > STRIP_PER_LINE * columns:
             strip_width += bar_width
-        share = strip_width / width
+        share = min(strip_width / width, STRIP_MOST_AT_FIRST)
     return min(max(share, STRIP_LEAST), STRIP_MOST)
 
 
@@ -254,23 +292,33 @@ def _thickness_for_length(shape: float, is_side: bool) -> float:
     return shape if is_side else 1 / shape
 
 
-def _share(share, count, along, across, thickness_for_length) -> float:
+def _share(share, count, along, across, thickness_for_length, columns) -> float:
     # the share given, else as it is at first, from STRIP_LEAST to STRIP_MOST
     if share is None:
-        share = default_share(count, along, across, thickness_for_length)
+        share = default_share(count, along, across, thickness_for_length, columns)
     return min(max(share, STRIP_LEAST), STRIP_MOST)
 
 
 def default_share(
-    count: int, along: float, across: float, thickness_for_length: float
+    count: int,
+    along: float,
+    across: float,
+    thickness_for_length: float,
+    columns: int = 0,
 ) -> float:
     """The strip's share of the window, across, as it is at first: its
     videos STRIP_PER_LINE to a line along it, in as many lines as that
-    takes, at most STRIP_MOST of it."""
+    takes, at most STRIP_MOST_AT_FIRST of it; set to be in fewer lines, as
+    many to a line as there are."""
 
-    lines = max(math.ceil(count / STRIP_PER_LINE), 1)
-    thickness = lines * along / STRIP_PER_LINE * thickness_for_length
-    return min(max(thickness / across, STRIP_LEAST), STRIP_MOST)
+    per_line = STRIP_PER_LINE
+    if columns:
+        lines = min(columns, max(count, 1))
+        per_line = max(per_line, math.ceil(count / lines))
+    else:
+        lines = max(math.ceil(count / per_line), 1)
+    thickness = lines * along / per_line * thickness_for_length
+    return min(max(thickness / across, STRIP_LEAST), STRIP_MOST_AT_FIRST)
 
 
 def _line_count(count, thickness, along, thickness_for_length) -> int:
@@ -310,6 +358,8 @@ class StripLines:
         side: StripSide = StripSide.AUTO,
         is_column: bool = False,
         bar_width: int = 0,
+        columns: int = 0,
+        share_at_first: float | None = None,
     ):
         self.width = width
         self.height = height
@@ -321,14 +371,28 @@ class StripLines:
 
         self._is_column = is_column
         self._bar_width = bar_width
+        self._columns = columns
+        # the one set, None for as much as its videos take
+        self._share_at_first = share_at_first
+        if share is None:
+            share = share_at_first
 
         self._strip: Strip | ColumnStrip
         if is_column:
             self._strip = column_layout(
-                count, width, height, shape, share, side, bar_width
+                count,
+                width,
+                height,
+                shape,
+                share,
+                side,
+                bar_width,
+                columns=columns,
             )
         else:
-            self._strip = strip_layout(count, width, height, shape, share, side)
+            self._strip = strip_layout(
+                count, width, height, shape, share, side, columns
+            )
         is_side = self._strip.is_side
         self._line = Line(is_side, 0)
         self._along, self._across = (height, width) if is_side else (width, height)
@@ -359,6 +423,8 @@ class StripLines:
         return round(self._turned((1 - share) * self._across))
 
     def _share_for(self, share: float | None) -> float:
+        if share is None:
+            share = self._share_at_first
         if self._is_column:
             return column_share(
                 share,
@@ -367,10 +433,20 @@ class StripLines:
                 self.height,
                 self._shape,
                 self._bar_width,
+                self._column_count(),
             )
         return _share(
-            share, self._count, self._along, self._across, self._thickness_for_length
+            share,
+            self._count,
+            self._along,
+            self._across,
+            self._thickness_for_length,
+            self._columns,
         )
+
+    def _column_count(self) -> int:
+        # those set, or 1, but no more than there are videos
+        return min(max(self._columns, 1), max(self._count, 1))
 
     def _turned(self, position: float) -> float:
         # where the line is with the strip after the big one, for this side
@@ -403,11 +479,17 @@ class StripLines:
             )
             targets.append(Target(self._along * main_for_along, SnapKind.FITS, -1))
 
-        for lines in range(1, max(self._count, 1) + 1):
+        columns = self._column_count()
+        rows = math.ceil(self._count / columns)
+        lines_to_try = range(1, max(self._count, 1) + 1)
+        if not self._is_column and self._columns:
+            lines_to_try = [columns]
+
+        for lines in lines_to_try:
             if self._is_column:
-                # so many in sight, beside the bar where there are more
-                thickness = self._along * self._thickness_for_length / lines
-                if lines < self._count:
+                # so many rows in sight, beside the bar where there are more
+                thickness = self._along * self._thickness_for_length / lines * columns
+                if lines < rows:
                     thickness += self._bar_width
             else:
                 per_line = math.ceil(self._count / lines)
