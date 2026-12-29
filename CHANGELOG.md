@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- Add to Favourites and Add All to Favourites start at the favourites folder the window was opened from, and a favourite named otherwise than its file is replaced when saved again, instead of added a second time under the file's name ([#97](https://github.com/nomayooo/gridplayer/pull/97))
 - A click on a video in Single Mode's strip shows it big and playing, in place of a double click, and the one that was big is paused as it goes back into the strip ([#96](https://github.com/nomayooo/gridplayer/pull/96))
 - Loops marked on the seek bar by markers shaped as the bookmarks', hanging from its top in each loop's colour, in place of [ and ]; a whole loop's part of the bar tinted in its colour, the one playing more ([#87](https://github.com/nomayooo/gridplayer/pull/87))
 - Make the Parameters button beside a video's name as see-through as the name's box ([#85](https://github.com/nomayooo/gridplayer/pull/85))
