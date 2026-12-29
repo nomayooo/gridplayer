@@ -284,6 +284,7 @@ class GridManager(ManagerBase):
             "set_grid_mode": self.cmd_set_grid_mode,
             "strip_held_video_at": self.strip_held_video_at,
             "scroll_strip": self.scroll_strip,
+            "forget_strip_share": self.forget_strip_share,
             "is_grid_mode_set_to": lambda m: self._mode == m,
             "grid_drop_mode": self.grid_drop_mode,
             "ask_grid_size": self.cmd_ask_grid_size,
@@ -835,6 +836,12 @@ class GridManager(ManagerBase):
         else:
             self._weights = weights
         self._grid.invalidate()
+
+    def forget_strip_share(self) -> None:
+        """Single Mode's strip as wide as it is set to be, not as it was
+        moved by hand."""
+
+        self._strip_share = None
 
     def is_grid_lines_moved(self) -> bool:
         if self._ctx.is_single_mode:
@@ -2917,10 +2924,11 @@ class GridManager(ManagerBase):
             width,
             height,
             self._strip_shape(),
-            self._strip_share,
+            strip.share if self._strip_share is None else self._strip_share,
             strip.side,
             self._strip_bar.bar_width,
             self._strip_scroll,
+            strip.columns,
         )
         self._strip_bar.set_scroll(
             layout.scrolled, layout.most_scrolled, height, layout.tile_height
@@ -2995,8 +3003,9 @@ class GridManager(ManagerBase):
             width,
             height,
             self._strip_shape(),
-            self._strip_share,
+            strip.share if self._strip_share is None else self._strip_share,
             strip.side,
+            strip.columns,
         )
         tiles = dict(zip(strip.strip, layout.boxes))
         placed = [(strip.main, layout.main)]
@@ -3034,6 +3043,8 @@ class GridManager(ManagerBase):
             strip.side,
             strip.is_column,
             self._strip_bar.bar_width,
+            strip.columns,
+            strip.share,
         )
 
     def _place_flow(self, width, height):

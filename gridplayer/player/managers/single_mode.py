@@ -56,6 +56,9 @@ class SingleModeManager(ManagerBase):
         # the strip staying as it is
         self._main = None
         self._strip = []
+        # the width set as last seen, for one moved by hand to be let go of
+        # once another is set
+        self._strip_width = self.strip_width()
 
         self._pre_sm_states = {}
 
@@ -127,7 +130,12 @@ class SingleModeManager(ManagerBase):
             strip = kept + [vb for vb in others if vb not in set(kept)]
 
         return StripVideos(
-            self._main, strip, self.strip_side(), mode == StripMode.VERTICAL
+            self._main,
+            strip,
+            self.strip_side(),
+            mode == StripMode.VERTICAL,
+            PlaylistSettings().get("playlist/single_mode_strip_columns"),
+            self.strip_width() / 100 or None,
         )
 
     def is_active_in_strip(self) -> bool:
@@ -154,6 +162,22 @@ class SingleModeManager(ManagerBase):
     def choose_strip(self, mode: StripMode):
         PlaylistSettings().set("playlist/single_mode_strip", mode)
         self.set_strip(mode)
+
+    def strip_width(self) -> int:
+        """In percent of the window, 0 for as wide as its videos take."""
+
+        return PlaylistSettings().get("playlist/single_mode_strip_width")
+
+    def apply_strip(self, *_):
+        """The strip as its settings have it now: another width set, in place
+        of one it was moved to by hand."""
+
+        width = self.strip_width()
+        if width != self._strip_width:
+            self._strip_width = width
+            self._ctx.commands.forget_strip_share()
+
+        self.set_strip(self.strip_mode())
 
     def set_strip(self, mode: StripMode):
         """The others shown in the strip, playing, or out of sight."""

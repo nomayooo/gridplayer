@@ -117,6 +117,11 @@ class StripMode(AutoName):
     VERTICAL = auto()
 
 
+# the most of the window the strip may be set or dragged to take across it
+STRIP_MOST = 0.6
+MAX_STRIP_COLUMNS = 10
+
+
 # where the strip goes: on Auto, on the right of a wide window, along the
 # bottom of a tall one; the vertical one on the right, unless on the left
 class StripSide(AutoName):
