@@ -9,6 +9,8 @@ from gridplayer.utils.layout.strip import (
     STRIP_MOST_AT_FIRST,
     STRIP_PER_LINE,
     StripLines,
+    big_boxes,
+    big_columns,
     column_layout,
     strip_layout,
     strip_share,
@@ -369,3 +371,34 @@ def test_the_line_snaps_with_columns_set(is_column):
             strip = strip_layout(12, 2400, 800, WIDE, share, columns=3)
             # they just fill its length
             assert min(b.top for b in strip.boxes) == pytest.approx(0, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("side", "line_at"), [(StripSide.RIGHT, 1440), (StripSide.LEFT, 14 + 480)]
+)
+def test_the_line_is_beside_the_strip_with_its_handle(side, line_at):
+    lines = StripLines(3, 1934, 1080, WIDE, main_shape=4 / 3, side=side, handle=14)
+    line = Line(True, 0)
+
+    assert lines.position(line) == line_at
+    assert lines.position(line, lines.moved(line, 700)) == 700 or side == (
+        StripSide.RIGHT
+    )
+    assert line_at in [round(t.position) for t in lines.snaps(line)]
+
+
+def test_big_videos_go_where_they_show_largest():
+    # beside a strip, two wide ones over one another; in a wider area, or
+    # tall ones, beside each other
+    assert big_columns([WIDE, WIDE], 1440, 1080) == 1
+    assert big_columns([WIDE, WIDE], 2560, 1080) == 2
+    assert big_columns([1 / WIDE, 1 / WIDE], 1440, 1080) == 2
+    assert big_columns([WIDE], 1440, 1080) == 1
+    assert big_columns([WIDE] * 4, 1440, 1080) == 2
+
+    # the last row's as wide as there is room for
+    assert big_boxes(3, 2) == [
+        (0, 0, 0.5, 0.5),
+        (0.5, 0, 1, 0.5),
+        (0, 0.5, 1, 1),
+    ]

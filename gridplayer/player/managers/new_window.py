@@ -176,7 +176,7 @@ class NewWindowManager(ManagerBase):
         blocks = self._selected_blocks()
 
         if active is not None and active not in blocks:
-            active.close()
+            self._close(active)
             return
 
         if not blocks:
@@ -185,6 +185,11 @@ class NewWindowManager(ManagerBase):
         self.cmd_clear_cell_selection()
 
         for block in blocks:
+            self._close(block)
+
+    def _close(self, block):
+        # one shown big in Single Mode goes back in the strip
+        if not self._ctx.commands.put_back_in_strip(block):
             block.close()
 
     def forget_cells_gone(self):

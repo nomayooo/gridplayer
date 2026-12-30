@@ -27,7 +27,7 @@ from gridplayer.params.static import (
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
-from gridplayer.utils.drop_zone import DropZone
+from gridplayer.utils.drop_zone import DropIndicator, DropZone
 from gridplayer.utils.keymap import WHEEL_NOTCH
 from gridplayer.utils.layout import (
     EVEN,
@@ -60,14 +60,20 @@ from gridplayer.utils.layout.lines import (
 from gridplayer.utils.layout.strip import (
     StripLines,
     StripVideos,
+    big_boxes,
+    big_columns,
     column_layout,
     shape_of_strip,
     strip_layout,
     strip_share,
+    strip_side,
+    within,
+    without_handle,
 )
 from gridplayer.utils.qt import count_txt, topmost, translate
 from gridplayer.widgets.empty_cell import EmptyCell
 from gridplayer.widgets.held_place import HeldPlace
+from gridplayer.widgets.strip_handle import StripHandle
 from gridplayer.widgets.strip_scroll_bar import StripScrollBar
 
 # how many videos the Vertical Strip goes by for a notch of the wheel
@@ -168,6 +174,25 @@ def _as_boxes(rects: Mapping[str, Rect], width: float, height: float) -> dict[st
     return {i: rect.as_box(width, height) for i, rect in rects.items()}
 
 
+class BigDrop(NamedTuple):
+    """Where a video dragged in Single Mode goes: over which cell, if any,
+    shown how, and its place among the big ones, None for the strip."""
+
+    cell: object
+    indicator: DropIndicator
+    place: int | None
+
+
+def _is_over(widget, global_pos) -> bool:
+    return widget.isVisible() and widget.rect().contains(
+        widget.mapFromGlobal(global_pos)
+    )
+
+
+def _shapes(video_blocks) -> list[float]:
+    return [vb.picture_shape or DEFAULT_SHAPE for vb in video_blocks]
+
+
 class GridManager(ManagerBase):
     warning = pyqtSignal(str)
     layout_changed = pyqtSignal()
@@ -264,14 +289,28 @@ class GridManager(ManagerBase):
             parent=self.parent(),
         )
         # in the Fixed Strip, the place of the video shown big
-        self._held_place = HeldPlace(parent=self.parent())
-        self._held_place.hide()
+        self._held_places: list[HeldPlace] = []
 
         # in the Vertical Strip, by how many videos it is scrolled, and its bar
         self._strip_scroll = 0.0
         self._strip_bar = StripScrollBar(parent=self.parent())
         self._strip_bar.hide()
         self._strip_bar.scrolled.connect(self._scroll_strip_to)
+
+        self._strip_handle = StripHandle(parent=self.parent())
+        self._strip_handle.hide()
+        self._strip_handle.clicked.connect(
+            lambda: self._ctx.commands.toggle_strip_collapsed()
+        )
+
+        # where the big videos go, once the last is put back in the strip
+        self._no_big = EmptyCell(
+            message=translate("Main Window", "Pick a video from the strip"),
+            parent=self.parent(),
+        )
+        self._no_big.hide()
+        # the big videos' part of the window, in pixels
+        self._big_size = (1.0, 1.0)
 
     def init(self):
         self.layout_changed.emit()
@@ -283,6 +322,7 @@ class GridManager(ManagerBase):
         return {
             "set_grid_mode": self.cmd_set_grid_mode,
             "strip_held_video_at": self.strip_held_video_at,
+            "big_drop_at": self.big_drop_at,
             "scroll_strip": self.scroll_strip,
             "forget_strip_share": self.forget_strip_share,
             "is_grid_mode_set_to": lambda m: self._mode == m,
@@ -2588,7 +2628,7 @@ class GridManager(ManagerBase):
                 vb.overlay.set_covered(covered)
 
         strip = self._strip_videos()
-        if strip is not None and strip.is_column:
+        if strip is not None and strip.is_column and not strip.is_collapsed:
             area = self._grid.geometry()
             for vb in strip.strip:
                 own = vb.geometry()
@@ -2846,8 +2886,8 @@ class GridManager(ManagerBase):
 
     def on_single_mode_changed(self):
         if not self._ctx.is_single_mode:
-            self._held_place.hide()
-            self._strip_bar.hide()
+            for widget in self._strip_widgets():
+                widget.hide()
             self._strip_scroll = 0.0
             self.layout_changed.emit()
             return
@@ -2857,11 +2897,9 @@ class GridManager(ManagerBase):
 
         strip = self._strip_videos()
         if strip is not None:
-            self._held_place.set_video(strip.main)
+            self._hold_places(strip)
 
-        self._grid.set_widgets(
-            [*self._ctx.video_blocks, self._held_place, self._strip_bar]
-        )
+        self._grid.set_widgets([*self._ctx.video_blocks, *self._strip_widgets()])
         self._grid.set_place(self._place_single)
         self._grid.activate()
         # the big one, and those in the strip
@@ -2869,15 +2907,64 @@ class GridManager(ManagerBase):
         self._sync_cell_sizable()
 
     def strip_held_video_at(self, global_pos):
-        """The video shown big, where its place held in the Fixed Strip is
-        at this point on the screen."""
+        """The video shown big whose place held in the Fixed Strip is at
+        this point on the screen."""
 
-        place = self._held_place
-        if not place.isVisible() or place.video_block not in self._ctx.video_blocks:
-            return None
-        if place.rect().contains(place.mapFromGlobal(global_pos)):
-            return place.video_block
+        for place in self._held_places:
+            if (
+                _is_over(place, global_pos)
+                and place.video_block in self._ctx.video_blocks
+            ):
+                return place.video_block
         return None
+
+    def _hold_places(self, strip: StripVideos) -> None:
+        # one for each big video that is in the strip too
+        held = [vb for vb in strip.big if vb in strip.strip]
+        while len(self._held_places) < len(held):
+            place = HeldPlace(parent=self.parent())
+            place.hide()
+            self._held_places.append(place)
+        for index, place in enumerate(self._held_places):
+            place.set_video(held[index] if index < len(held) else None)
+
+    def _strip_widgets(self) -> list:
+        # what Single Mode has in sight beside the videos
+        return [*self._held_places, self._strip_bar, self._strip_handle, self._no_big]
+
+    def big_drop_at(self, source, global_pos) -> BigDrop | None:
+        """Where a video dragged in Single Mode would go, dropped at this
+        point on the screen: one of the strip's beside the big one there, on
+        the side of it the pointer is nearer to; a big one, over the strip,
+        back in it. None where it would go nowhere."""
+
+        strip = self._strip_videos()
+        if strip is None or not self.grid_area().contains(global_pos):
+            return None
+
+        cell = next((vb for vb in strip.big if _is_over(vb, global_pos)), None)
+        is_over_big = cell is not None or _is_over(self._no_big, global_pos)
+
+        if source in strip.big:
+            if is_over_big:
+                return None
+            over = next((vb for vb in strip.strip if _is_over(vb, global_pos)), None)
+            return BigDrop(over, DropIndicator.DOT, None)
+
+        if not is_over_big:
+            return None
+        if cell is None:
+            return BigDrop(self._no_big, DropIndicator.DOT, 0)
+
+        # beside it or over and under it, as they will be with one more
+        at = cell.mapFromGlobal(global_pos)
+        if big_columns(_shapes([*strip.big, source]), *self._big_size) > 1:
+            is_after = at.x() > cell.width() / 2
+            arrows = DropIndicator.ARROW_LEFT, DropIndicator.ARROW_RIGHT
+        else:
+            is_after = at.y() > cell.height() / 2
+            arrows = DropIndicator.ARROW_UP, DropIndicator.ARROW_DOWN
+        return BigDrop(cell, arrows[is_after], strip.big.index(cell) + is_after)
 
     def scroll_strip(self, event) -> bool:
         """The Vertical Strip scrolled by a turn of the wheel over it. True
@@ -2885,7 +2972,12 @@ class GridManager(ManagerBase):
         even with no further to go."""
 
         strip = self._strip_videos()
-        if strip is None or not strip.is_column or not self._strip_bar.is_needed:
+        if (
+            strip is None
+            or not strip.is_column
+            or strip.is_collapsed
+            or not self._strip_bar.is_needed
+        ):
             return False
 
         area = self.grid_area()
@@ -2919,6 +3011,7 @@ class GridManager(ManagerBase):
         self._ctx.commands.update_active_under_mouse()
 
     def _place_column(self, strip: StripVideos, width: int, height: int):
+        # as _place_strip
         layout = column_layout(
             len(strip.strip),
             width,
@@ -2935,8 +3028,7 @@ class GridManager(ManagerBase):
         )
         # no further than there is to go: the window made bigger, say
         self._strip_scroll = min(self._strip_scroll, self._strip_bar.most)
-        return [
-            (strip.main, layout.main),
+        return layout.main, [
             *zip(strip.strip, layout.boxes),
             (self._strip_bar, layout.bar),
         ]
@@ -2995,8 +3087,36 @@ class GridManager(ManagerBase):
                 (vb, FULL_BOX) for vb in self._ctx.video_blocks if not vb.isHidden()
             ]
 
-        if strip.is_column:
-            return self._place_column(strip, width, height)
+        # the handle along the window's edge, and the rest beside it
+        side = strip_side(strip.side, width, height, strip.is_column)
+        self._strip_handle.set_strip(side, strip.is_collapsed)
+        area, handle = without_handle(side, width, height, self._strip_handle.bar_width)
+        width = max(round((area[2] - area[0]) * width), 1)
+        height = max(round((area[3] - area[1]) * height), 1)
+
+        strip = strip._replace(side=side)
+        if strip.is_collapsed:
+            main, tiles = FULL_BOX, []
+        elif strip.is_column:
+            main, tiles = self._place_column(strip, width, height)
+        else:
+            main, tiles = self._place_strip(strip, width, height)
+
+        self._big_size = (main[2] - main[0]) * width, (main[3] - main[1]) * height
+        if strip.big:
+            columns = big_columns(_shapes(strip.big), *self._big_size)
+            boxes = big_boxes(len(strip.big), columns)
+            big = [(vb, within(main, box)) for vb, box in zip(strip.big, boxes)]
+        else:
+            big = [(self._no_big, main)]
+
+        return [
+            *((widget, within(area, box)) for widget, box in [*big, *tiles]),
+            (self._strip_handle, handle),
+        ]
+
+    def _place_strip(self, strip: StripVideos, width: int, height: int):
+        """Where the big videos go, all together, and each of the strip's."""
 
         layout = strip_layout(
             len(strip.strip),
@@ -3007,13 +3127,11 @@ class GridManager(ManagerBase):
             strip.side,
             strip.columns,
         )
-        tiles = dict(zip(strip.strip, layout.boxes))
-        placed = [(strip.main, layout.main)]
-        # in the Fixed Strip, the big one's place held
-        held = tiles.pop(strip.main, None)
-        if held is not None:
-            placed.append((self._held_place, held))
-        return placed + list(tiles.items())
+        # in the Fixed Strip, the big ones' places held
+        held = {place.video_block: place for place in self._held_places}
+        return layout.main, [
+            (held.get(vb, vb), box) for vb, box in zip(strip.strip, layout.boxes)
+        ]
 
     def _strip_videos(self) -> StripVideos | None:
         if not self._ctx.is_single_mode:
@@ -3030,7 +3148,7 @@ class GridManager(ManagerBase):
     def _strip_lines(self) -> StripLines | None:
         strip = self._strip_videos()
         area = self._grid.geometry()
-        if strip is None or area.isEmpty():
+        if strip is None or strip.is_collapsed or area.isEmpty():
             return None
 
         return StripLines(
@@ -3038,13 +3156,15 @@ class GridManager(ManagerBase):
             area.width(),
             area.height(),
             self._strip_shape(),
-            strip.main.picture_shape,
+            # several share the room as they fit it best
+            strip.big[0].picture_shape if len(strip.big) == 1 else None,
             self._strip_share,
             strip.side,
             strip.is_column,
             self._strip_bar.bar_width,
             strip.columns,
             strip.share,
+            self._strip_handle.bar_width,
         )
 
     def _place_flow(self, width, height):
@@ -3093,7 +3213,7 @@ class GridManager(ManagerBase):
 
     def _sync_visibility(self, placed):
         placed_set = set(placed)
-        for vb in [*self._ctx.video_blocks, self._held_place, self._strip_bar]:
+        for vb in [*self._ctx.video_blocks, *self._strip_widgets()]:
             if vb not in placed_set:
                 vb.hide()
 

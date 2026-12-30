@@ -51,18 +51,21 @@ class Strip(NamedTuple):
 
 
 class StripVideos(NamedTuple):
-    """In Single Mode with the strip, the video shown big, the videos in the
-    strip in its order, and its side; and whether it is the Vertical Strip,
-    scrolled. In the Fixed Strip, the big one is in the strip too, its
-    place held there. And the columns it is in, 0 for as many as it takes,
-    and its share of the window until moved by hand, None for as it takes."""
+    """In Single Mode with the strip, the videos shown big, in their order,
+    none once the last is put back; the videos in the strip in its order,
+    and its side; and whether it is the Vertical Strip, scrolled. In the
+    Fixed Strip, the big ones are in the strip too, their places held there.
+    And the columns it is in, 0 for as many as it takes, its share of the
+    window until moved by hand, None for as it takes, and whether it is
+    hidden."""
 
-    main: object
+    big: list
     strip: list
     side: StripSide
     is_column: bool = False
     columns: int = 0
     share: float | None = None
+    is_collapsed: bool = False
 
 
 class ColumnStrip(NamedTuple):
@@ -91,6 +94,79 @@ def strip_place(side: StripSide, width: int, height: int) -> tuple[bool, bool]:
         StripSide.LEFT,
         StripSide.TOP,
     }
+
+
+def strip_side(
+    side: StripSide, width: int, height: int, is_column: bool = False
+) -> StripSide:
+    """The side the strip is on in a window of this size, Auto being one or
+    another; the Vertical Strip's, always beside the big video."""
+
+    if is_column:
+        return StripSide.LEFT if side == StripSide.LEFT else StripSide.RIGHT
+    if side == StripSide.AUTO:
+        return StripSide.RIGHT if width >= height else StripSide.BOTTOM
+    return side
+
+
+def without_handle(
+    side: StripSide, width: int, height: int, handle: int
+) -> tuple[Box, Box]:
+    """The window less the strip's handle, along the edge on its side, and
+    the handle."""
+
+    across = handle / max(width, 1)
+    down = handle / max(height, 1)
+    return {
+        StripSide.RIGHT: (Box(0, 0, 1 - across, 1), Box(1 - across, 0, 1, 1)),
+        StripSide.LEFT: (Box(across, 0, 1, 1), Box(0, 0, across, 1)),
+        StripSide.BOTTOM: (Box(0, 0, 1, 1 - down), Box(0, 1 - down, 1, 1)),
+        StripSide.TOP: (Box(0, down, 1, 1), Box(0, 0, 1, down)),
+    }[side]
+
+
+def within(outer: Box, box: Box) -> Box:
+    """A box given in shares of another, in what that one is in shares of."""
+
+    left, top, right, bottom = outer
+    width, height = right - left, bottom - top
+    return Box(
+        left + box[0] * width,
+        top + box[1] * height,
+        left + box[2] * width,
+        top + box[3] * height,
+    )
+
+
+def big_columns(shapes: Sequence[float], width: float, height: float) -> int:
+    """How many of the videos shown big go beside each other in an area of
+    this size: so that they show the largest, more of them where it is all
+    the same."""
+
+    def shown(columns: int) -> float:
+        total = 0.0
+        for box, shape in zip(big_boxes(len(shapes), columns), shapes):
+            wide = (box[2] - box[0]) * width
+            tall = (box[3] - box[1]) * height
+            total += min(wide, tall * shape) * min(tall, wide / shape)
+        return total
+
+    return max(range(len(shapes), 0, -1), key=shown, default=1)
+
+
+def big_boxes(count: int, columns: int) -> list[Box]:
+    """So many videos in rows of so many, the last row's as wide as it
+    leaves room for."""
+
+    rows = math.ceil(count / columns)
+    boxes = []
+    for index in range(count):
+        row, column = divmod(index, columns)
+        in_row = min(columns, count - row * columns)
+        boxes.append(
+            Box(column / in_row, row / rows, (column + 1) / in_row, (row + 1) / rows)
+        )
+    return boxes
 
 
 def strip_share(weights: Weights) -> float | None:
@@ -360,7 +436,17 @@ class StripLines:
         bar_width: int = 0,
         columns: int = 0,
         share_at_first: float | None = None,
+        handle: int = 0,
     ):
+        # the strip's handle, past it, is no part of what they share
+        side = strip_side(side, width, height, is_column)
+        is_beside = side in {StripSide.RIGHT, StripSide.LEFT}
+        self._window_across = width if is_beside else height
+        if is_beside:
+            width = max(width - handle, 1)
+        else:
+            height = max(height - handle, 1)
+
         self.width = width
         self.height = height
         self._count = count
@@ -450,7 +536,7 @@ class StripLines:
 
     def _turned(self, position: float) -> float:
         # where the line is with the strip after the big one, for this side
-        return self._across - position if self._strip.is_before else position
+        return self._window_across - position if self._strip.is_before else position
 
     def span(self, line: Line) -> tuple[int, int]:
         return 0, self._along
@@ -505,4 +591,4 @@ class StripLines:
     def _turned_target(self, target: Target) -> Target:
         if not self._strip.is_before:
             return target
-        return Target(self._across - target.position, target.kind, -target.side)
+        return Target(self._window_across - target.position, target.kind, -target.side)

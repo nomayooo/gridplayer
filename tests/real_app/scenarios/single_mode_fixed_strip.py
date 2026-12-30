@@ -12,11 +12,14 @@ from PyQt6.QtGui import QCursor
 from PyQt6.QtTest import QTest
 
 from gridplayer.params.static import StripMode
+from gridplayer.widgets.strip_handle import StripHandle
 
 # a window twice as wide as tall: the 16:9 videos' strip, at a quarter of
 # the height a video, is 100 * 16 / 9 = 178 wide; its three tiles, 100 high,
 # in the middle of its length
 WIDTH, HEIGHT = 800, 400
+# the strip's handle, along the window's edge past it
+HANDLE = StripHandle.bar_width
 STRIP_LINE = WIDTH - 178
 TILE_TOPS = [50, 150, 250]
 
@@ -26,7 +29,7 @@ def _big(d):
 
 
 def _held(d):
-    return d.player._managers_inst["grid"]._held_place
+    return d.player._managers_inst["grid"]._held_places[0]
 
 
 def _box(widget):
@@ -48,7 +51,7 @@ def _double_click(d, widget):
 
 
 def scenario(d):
-    d.player.resize(WIDTH, HEIGHT)
+    d.player.resize(WIDTH + HANDLE, HEIGHT)
     d.pump(0.3)
 
     d.open(*d.media.clips)
@@ -128,12 +131,12 @@ def scenario(d):
     d.pump(0.3)
     d.check(
         "the big one on the right",
-        _box(d.cells[2]) == (WIDTH - STRIP_LINE, 0, STRIP_LINE, HEIGHT),
+        _box(d.cells[2]) == (HANDLE + WIDTH - STRIP_LINE, 0, STRIP_LINE, HEIGHT),
         _box(d.cells[2]),
     )
     d.check(
         "the strip on the left",
-        all(_box(w)[0] == 0 for w in (d.cells[0], d.cells[1], _held(d))),
+        all(_box(w)[0] == HANDLE for w in (d.cells[0], d.cells[1], _held(d))),
         [_box(w) for w in (d.cells[0], d.cells[1], _held(d))],
     )
     d.shot("3_left")

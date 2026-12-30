@@ -213,6 +213,7 @@ SECTIONS = MappingProxyType(
             "Lock Tile",
             "Show Big",
             "Single Mode ON / OFF",
+            "Hide / Show Strip",
             (
                 "Strip Mode",
                 "Single Mode Strip Off",

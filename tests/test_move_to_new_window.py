@@ -205,6 +205,8 @@ def blocks():
 def manager(blocks):
     commands = MagicMock()
     commands.layout_order = lambda: [str(b.video_params.id) for b in blocks]
+    # no Single Mode, none big in it
+    commands.put_back_in_strip = lambda _block: False
 
     ctx = SimpleNamespace(
         active_block=blocks[0],
@@ -302,6 +304,14 @@ class TestClosing:
 
     def test_nothing_with_nothing_active(self, manager, blocks):
         manager._ctx.active_block = None
+
+        manager.cmd_close_cells()
+
+        assert not any(b.close.called for b in blocks)
+
+    def test_one_big_in_single_mode_goes_back_in_the_strip(self, manager, blocks):
+        manager._ctx.active_block = blocks[1]
+        manager._ctx.commands.put_back_in_strip = lambda vb: vb is blocks[1]
 
         manager.cmd_close_cells()
 

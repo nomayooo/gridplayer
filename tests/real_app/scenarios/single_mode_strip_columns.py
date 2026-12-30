@@ -5,6 +5,9 @@ set."""
 
 from collections import Counter
 
+from gridplayer.widgets.strip_handle import StripHandle
+
+# less the strip's handle, along the window's edge
 WIDTH, HEIGHT = 1000, 500
 
 
@@ -24,7 +27,7 @@ def _big_width(d):
 def scenario(d):
     from gridplayer.utils.layout.strip import strip_weights
 
-    d.player.resize(WIDTH, HEIGHT)
+    d.player.resize(WIDTH + StripHandle.bar_width, HEIGHT)
     d.pump(0.3)
     d.open(*d.media.clips)
     d.open(*d.media.clips)
@@ -60,7 +63,11 @@ def scenario(d):
 
     d.act(first, "Strip Side Left")
     d.pump(0.4)
-    d.check("on the left", first.geometry().right() == WIDTH - 1, first.geometry())
+    d.check(
+        "on the left",
+        first.geometry().right() == d.player.width() - 1,
+        first.geometry(),
+    )
     d.act(first, "Strip Side Right")
 
     d.ctx.commands.set_grid_weights(strip_weights(0.2))
