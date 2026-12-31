@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Hide Single Mode's strip, and show it again, with the handle at the window's edge or E ([#99](https://github.com/nomayooo/gridplayer/pull/99))
+- Drag a video from Single Mode's strip to beside the big one, to play both big ([#99](https://github.com/nomayooo/gridplayer/pull/99))
+- Strip width and Strip columns, in Settings and the Playlist window: how much of the window Single Mode's strip takes, up to 60%, and how many columns its videos are shared evenly between ([#98](https://github.com/nomayooo/gridplayer/pull/98))
 - Vertical Strip in Single Mode, beside Strip and Fixed Strip: the other videos in one column beside the big one, with a scroll bar where it is too long for the window, scrolled with the mouse wheel too ([#96](https://github.com/nomayooo/gridplayer/pull/96))
 - Find Duplicates, in the right-click menu, puts a border round every video open more than once, in every GridPlayer window open, each set of duplicates in a colour of its own: the same file, an exact copy of it whatever its name, or the same link; kept up as videos open and close, until Unmark Duplicates ([#92](https://github.com/nomayooo/gridplayer/pull/92))
 - Help > About in a test build says which pull request and branch it was built from, the pull request linked ([#91](https://github.com/nomayooo/gridplayer/pull/91))
@@ -46,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- Closing a video shown big in Single Mode puts it back in the strip, paused, where there is one ([#99](https://github.com/nomayooo/gridplayer/pull/99))
+- Single Mode's strip can be dragged as wide as 60% of the window, instead of 40% ([#98](https://github.com/nomayooo/gridplayer/pull/98))
 - Add to Favourites and Add All to Favourites start at the favourites folder the window was opened from, and a favourite named otherwise than its file is replaced when saved again, instead of added a second time under the file's name ([#97](https://github.com/nomayooo/gridplayer/pull/97))
 - A click on a video in Single Mode's strip shows it big and playing, in place of a double click, and the one that was big is paused as it goes back into the strip ([#96](https://github.com/nomayooo/gridplayer/pull/96))
 - Loops marked on the seek bar by markers shaped as the bookmarks', hanging from its top in each loop's colour, in place of [ and ]; a whole loop's part of the bar tinted in its colour, the one playing more ([#87](https://github.com/nomayooo/gridplayer/pull/87))
@@ -62,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Show a strip mode or side picked in the Playlist window at once in Single Mode ([#98](https://github.com/nomayooo/gridplayer/pull/98))
 - Dragging something to a window over a GridPlayer, such as a second GridPlayer over a full-screen one, no longer brings the player underneath to the front as the drag crosses it; it comes forward only when something is dropped on it ([#90](https://github.com/nomayooo/gridplayer/pull/90))
 - Next and Previous Bookmark go on to the bookmarks beyond the loop playing, into another loop or out of them, instead of only going round those within it ([#88](https://github.com/nomayooo/gridplayer/pull/88))
 - Open the right-click menu at once, however many favourites there are, instead of after a delay that grew with them ([#74](https://github.com/nomayooo/gridplayer/pull/74))

@@ -610,7 +610,7 @@ class VideoBlock(QWidget):
         qt_connect(
             (overlay.set_vid_pos, partial(self.manual_seek, "seek_percent")),
             (overlay.set_volume, self.audio.set_volume),
-            (overlay.exit_clicked, self.close),
+            (overlay.exit_clicked, self.close_or_put_back),
             (overlay.play_pause_clicked, self.play_pause),
             (overlay.mute_unmute_clicked, self.audio.mute_unmute),
             (overlay.bookmark_clicked, self.bookmarker.jump_to_marker),
@@ -796,6 +796,13 @@ class VideoBlock(QWidget):
         is open for others."""
 
         self._ctx.commands.open_video_parameters_for(self.video_id)
+
+    def close_or_put_back(self):
+        """Closed by its button; shown big in Single Mode, put back in the
+        strip instead."""
+
+        if not self._ctx.commands.put_back_in_strip(self):
+            self.close()
 
     def close(self, notify=True, can_reopen=True):
         """Closed, and with notify, the player told: for Reopen Closed Video

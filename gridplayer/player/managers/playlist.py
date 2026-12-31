@@ -96,6 +96,8 @@ class PlaylistManager(ManagerBase):
     pause_background_videos_loaded = pyqtSignal(bool)
     pause_minimized_loaded = pyqtSignal(bool)
     show_overlay_border_loaded = pyqtSignal(bool)
+    # and the strip's other settings, read where it is laid out
+    single_mode_strip_loaded = pyqtSignal(object)  # StripMode
     single_mode_crop_loaded = pyqtSignal(int)
     overlay_hide_on_timeout_loaded = pyqtSignal(bool)
     overlay_timeout_loaded = pyqtSignal(int)
@@ -709,6 +711,10 @@ class PlaylistManager(ManagerBase):
                 (
                     self.show_overlay_border_loaded,
                     session.get("playlist/show_overlay_border"),
+                ),
+                (
+                    self.single_mode_strip_loaded,
+                    session.get("playlist/single_mode_strip"),
                 ),
                 (
                     self.single_mode_crop_loaded,

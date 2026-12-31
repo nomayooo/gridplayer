@@ -15,7 +15,9 @@ from gridplayer.params.static import (
     MANY_CELLS,
     MAX_FIXED_SIZE,
     MAX_SEEK_STEP_SECONDS,
+    MAX_STRIP_COLUMNS,
     MIN_SEEK_STEP_SECONDS,
+    STRIP_MOST,
     TILED_MODES,
     Background,
     GridMode,
@@ -28,6 +30,11 @@ from gridplayer.utils.qt import translate
 _GRID_LINES = (GridMode.AUTO_ROWS, GridMode.AUTO_COLS)
 _GRID_SHAPES = (GridMode.AUTO_SHAPES,)
 _GRID_FIXED = (GridMode.FIXED,)
+
+_STRIP_ON = When(
+    "playlist/single_mode_strip",
+    (StripMode.SWAP, StripMode.FIXED, StripMode.VERTICAL),
+)
 
 
 def _drop_action_tooltip() -> str:
@@ -111,15 +118,42 @@ PLAYLIST_FIELDS: tuple[SettingField, ...] = (
         settings_key="playlist/single_mode_strip_side",
         label=translate("Playlist Settings", "Strip side"),
         choices=choices.strip_sides,
-        enabled_when=When(
-            "playlist/single_mode_strip",
-            (StripMode.SWAP, StripMode.FIXED, StripMode.VERTICAL),
-        ),
+        enabled_when=_STRIP_ON,
         tooltip=translate(
             "Playlist Settings",
             "Auto puts it on the right of a wide window"
             " and along the bottom of a tall one."
             " Vertical Strip is always on the right, unless this is Left.",
+        ),
+    ),
+    SpinField(
+        settings_key="playlist/single_mode_strip_width",
+        label=translate("Playlist Settings", "Strip width"),
+        minimum=0,
+        maximum=round(STRIP_MOST * 100),
+        special_text=translate("Playlist Settings", "Auto"),
+        suffix="%",
+        enabled_when=_STRIP_ON,
+        tooltip=translate(
+            "Playlist Settings",
+            "How much of the window the strip takes up, at least 5%."
+            " Along the top or bottom, this is its height."
+            " A strip dragged wider or narrower stays so until you change this.",
+        ),
+    ),
+    SpinField(
+        settings_key="playlist/single_mode_strip_columns",
+        label=translate("Playlist Settings", "Strip columns"),
+        minimum=0,
+        maximum=MAX_STRIP_COLUMNS,
+        special_text=translate("Playlist Settings", "Auto"),
+        enabled_when=_STRIP_ON,
+        tooltip=translate(
+            "Playlist Settings",
+            "The videos are shared evenly between the columns."
+            " Along the top or bottom, these are rows."
+            " On Auto, Vertical Strip has one column, and the other strips"
+            " have as many as their videos need.",
         ),
     ),
     ComboField(

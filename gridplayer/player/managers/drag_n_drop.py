@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QMimeData, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor, QDrag
 from PyQt6.QtWidgets import QApplication
 
@@ -35,6 +35,9 @@ from gridplayer.utils.qt import is_modal_open
 # Dolphin keeps the + cursor, and this process never accepts another drop.
 _DRAG_LEAVE_GRACE_MS = 250 if env.IS_LINUX else 0
 
+# a video dragged within Single Mode, for this window alone
+_STRIP_MIME = "application/x-gridplayer-strip-video"
+
 
 class DragNDropManager(ManagerBase):
     playlist_dropped = pyqtSignal(Path)
@@ -54,6 +57,8 @@ class DragNDropManager(ManagerBase):
         self._drop_is_replace = False
         self._drop_is_add_to_list = False
         self._source_block = None
+        # one dragged between the strip and the big videos, in Single Mode
+        self._strip_drag = None
 
         # Overlay Tool windows (and overlay ↔ player) emit DragLeave before
         # the next target's DragEnter. End drag UI on the next tick so a
@@ -163,6 +168,7 @@ class DragNDropManager(ManagerBase):
             with dragging():
                 drag.exec()
             self._end_drag_ui()
+            self._strip_drag = None
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
@@ -177,11 +183,15 @@ class DragNDropManager(ManagerBase):
         self._finish_fake_drag()
 
     def _is_drag_started(self, event):
-        # one video, or one big and a strip: no grid to move it about in,
-        # and none dragged out to another window either (it would be one
-        # drag here, another there). Files dropped from outside are still
-        # added, Single Mode left for the grid they go into
-        if is_modal_open() or self._ctx.is_single_mode:
+        if is_modal_open():
+            return False
+
+        # one video: no grid to move it about in, and none dragged out to
+        # another window either (it would be one drag here, another there).
+        # With a strip, one goes from it to beside the big one, or back.
+        # Files dropped from outside are still added, Single Mode left for
+        # the grid they go into
+        if self._ctx.is_single_mode and not self._ctx.commands.is_strip_there():
             return False
 
         # in Free Tiles, a press on a tile is the tile's until the pointer
@@ -209,7 +219,14 @@ class DragNDropManager(ManagerBase):
 
         self._drag_start_position = None
         drag = QDrag(self.parent())
-        drag.setMimeData(cell_mime_data(block.drag_data, block.media_list))
+        if self._ctx.is_single_mode:
+            # nothing another window takes
+            self._strip_drag = block
+            mime_data = QMimeData()
+            mime_data.setData(_STRIP_MIME, b"1")
+        else:
+            mime_data = cell_mime_data(block.drag_data, block.media_list)
+        drag.setMimeData(mime_data)
         return drag
 
     # --- Fake drag (Linux xcb / XWayland) ---
@@ -222,6 +239,7 @@ class DragNDropManager(ManagerBase):
             return
 
         self._is_fake_drag_active = True
+        self._strip_drag = block if self._ctx.is_single_mode else None
         self._drag_start_position = None
         QApplication.setOverrideCursor(Qt.CursorShape.ClosedHandCursor)
         self._ensure_drag_ui()
@@ -233,11 +251,14 @@ class DragNDropManager(ManagerBase):
         dst = self._drop_block
         zone = self._drop_zone
         is_replace = self._drop_is_replace
+        strip_drag = self._strip_drag
 
         self._cancel_fake_drag()
 
+        if strip_drag is not None:
+            self._drop_in_single_mode(strip_drag, zone)
         # a cell of this player, moved within it
-        if src:
+        elif src:
             self._drop_on_layout([], src, dst, zone, is_replace)
 
         self._is_swallow_click_after_fake_drag = True
@@ -248,6 +269,7 @@ class DragNDropManager(ManagerBase):
 
         self._is_fake_drag_active = False
         self._end_drag_ui()
+        self._strip_drag = None
 
     def handle_fake_drag_click(self, event) -> bool:
         if not (
@@ -339,6 +361,12 @@ class DragNDropManager(ManagerBase):
         zone = self._drop_zone
         is_replace = self._drop_is_replace
 
+        if self._strip_drag is not None:
+            block = self._strip_drag
+            event.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self._drop_in_single_mode(block, zone))
+            return True
+
         drop_files = extract_mime_uris(event.mimeData())
         drop_video, drop_list = self._dropped_video(event.mimeData())
 
@@ -369,6 +397,10 @@ class DragNDropManager(ManagerBase):
             self._drop_video_block(drop_video, drop_list, dst, zone, is_replace)
 
     def _accept_drag(self, event):
+        if self._strip_drag is not None:
+            event.acceptProposedAction()
+            return True
+
         drag_data = event.mimeData()
         if not extract_mime_uris(drag_data) and not mime_has_video(drag_data):
             return False
@@ -388,12 +420,31 @@ class DragNDropManager(ManagerBase):
         return drop_video, extract_mime_list(mime_data)
 
     def _local_block_from_event(self, event):
+        if self._strip_drag is not None:
+            return self._strip_drag
+
         drag_video = extract_mime_video(event.mimeData())
         if not drag_video:
             return None
         return self._ctx.video_blocks.by_id(drag_video.id)
 
     # --- apply drop ---
+
+    def _drop_in_single_mode(self, block, drop):
+        """One of the strip's shown big beside the big ones, or one of those
+        put back (see GridManager.big_drop_at)."""
+
+        self._end_drag_ui()
+
+        # closed meanwhile, or let go of nowhere
+        if drop is None or block not in self._ctx.video_blocks:
+            return
+
+        if drop.place is None:
+            self._ctx.commands.put_back_in_strip(block)
+        else:
+            self._ctx.commands.enlarge(block, drop.place)
+        self._ctx.commands.activate_window()
 
     def _drop_on_layout(self, videos, src_block, dst, zone, is_replace):
         self._ctx.commands.layout_drop(videos, src_block, dst, zone, is_replace)
@@ -517,6 +568,10 @@ class DragNDropManager(ManagerBase):
         )
 
     def _update_drop_target(self, global_pos, is_internal: bool, event=None):
+        if self._strip_drag is not None:
+            self._hover_in_single_mode(global_pos)
+            return
+
         block, zone = self._hover_at(global_pos)
 
         if getattr(block, "is_empty_cell", False):
@@ -537,6 +592,19 @@ class DragNDropManager(ManagerBase):
         )
 
         self._set_hover(block, zone, is_internal, is_replace, is_add_to_list)
+
+    def _hover_in_single_mode(self, global_pos):
+        drop = self._ctx.commands.big_drop_at(self._strip_drag, global_pos)
+        if drop == self._drop_zone:
+            return
+
+        block = None if drop is None else drop.cell
+        self._clear_hover_indicator_if_not(block)
+        self._drop_block = block
+        self._drop_zone = drop
+        self._drop_is_internal = True
+        if block is not None:
+            block.set_drop_indicator(drop.indicator)
 
     def _hover_at(self, global_pos):
         block = self._ctx.commands.get_cell_at(global_pos)

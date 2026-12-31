@@ -112,6 +112,17 @@ ACTIONS = MappingProxyType(
             }
             for name, mode, icon in _STRIP_MODE_ITEMS
         },
+        "Hide / Show Strip": {
+            "title": (
+                translate("Actions", "Hide Strip"),
+                translate("Actions", "Show Strip"),
+            ),
+            "key": "E",
+            "icon": ("single-mode-strip", "single-mode-strip"),
+            "toggle": "is_strip_collapsed",
+            "func": "toggle_strip_collapsed",
+            "show_if": "is_strip_there",
+        },
         **{
             f"Strip Side {side.name.title()}": {
                 "title": title,

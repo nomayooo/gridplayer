@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QPoint, QPointF, QSettings
+from PyQt6.QtCore import QPoint, QPointF, QSettings, Qt
 from PyQt6.QtGui import QRegion
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from gridplayer.models.grid_state import GridState
@@ -11,8 +12,10 @@ from gridplayer.player.managers.grid import GridManager
 from gridplayer.player.managers.single_mode import SingleModeManager
 from gridplayer.playlist_settings import PlaylistSettings
 from gridplayer.settings import Settings
+from gridplayer.utils.drop_zone import DropIndicator
 from gridplayer.utils.layout.boxes import Weights
 from gridplayer.utils.layout.strip import strip_weights
+from gridplayer.widgets.strip_handle import StripHandle
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -121,6 +124,9 @@ class _Cell(QWidget):
         )
         self.video_params = SimpleNamespace(is_paused=False)
 
+    def set_pause(self, paused):
+        self.video_params.is_paused = paused
+
     def set_pause_settled(self, paused):
         self.video_params.is_paused = paused
 
@@ -192,7 +198,7 @@ def test_leaving_single_mode_resizes_only_the_single_video_once(grid_state, sing
 def _grid_and_single_mode(single, grid_state, *, is_pause_background):
     # six videos in a wide window
     window = QWidget()
-    window.resize(1200, 700)
+    window.resize(1200 + StripHandle.bar_width, 700)
     cells = [_Cell(f"v{n}", window) for n in range(6)]
     ctx = SimpleNamespace(
         is_single_mode=False,
@@ -209,6 +215,8 @@ def _grid_and_single_mode(single, grid_state, *, is_pause_background):
         single_mode_video=single_mode.single_mode_video,
         update_active_under_mouse=lambda: None,
         strip_videos=single_mode.strip_videos,
+        forget_strip_share=grid.forget_strip_share,
+        toggle_strip_collapsed=single_mode.toggle_collapsed,
         layout_order=lambda: grid._layout.order(),
     )
     grid.layout_changed.connect(grid.reload_video_grid)
@@ -427,9 +435,13 @@ def test_with_mixed_shapes_the_strip_stays_as_it_is_through_a_swap():
     window.close()
 
 
+def _held_in_sight(grid):
+    return [place for place in grid._held_places if place.isVisible()]
+
+
 def _tiles(cells, grid):
     # where each video is, and the big one's place held
-    held = grid._held_place
+    held = grid._held_places[0]
     return {cell.video_id: cell.geometry() for cell in cells}, (
         held.geometry() if held.isVisible() else None,
         held.video_block,
@@ -482,18 +494,18 @@ def test_the_strip_mode_menu_switches_between_the_strips_and_off():
     ctx.is_pause_background_videos = False
     single_mode.single_mode_on()
     QApplication.processEvents()
-    assert not grid._held_place.isVisible()
+    assert not _held_in_sight(grid)
 
     single_mode.choose_strip(StripMode.FIXED)
     QApplication.processEvents()
     assert single_mode.strip_mode() == StripMode.FIXED
-    assert grid._held_place.isVisible()
+    assert _held_in_sight(grid)
     assert all(c.isVisible() for c in cells)
 
     single_mode.choose_strip(StripMode.SWAP)
     QApplication.processEvents()
     assert single_mode.strip_mode() == StripMode.SWAP
-    assert not grid._held_place.isVisible()
+    assert not _held_in_sight(grid)
 
     # the one that is on, picked again: still on
     single_mode.choose_strip(StripMode.SWAP)
@@ -508,7 +520,7 @@ def test_the_strip_mode_menu_switches_between_the_strips_and_off():
     single_mode.choose_strip(StripMode.FIXED)
     single_mode.single_mode_off()
     QApplication.processEvents()
-    assert not grid._held_place.isVisible()
+    assert not _held_in_sight(grid)
     assert all(c.isVisible() for c in cells)
     window.close()
 
@@ -634,4 +646,201 @@ def test_the_vertical_strip_goes_on_the_left_or_right_alone():
 
     PlaylistSettings().set("playlist/single_mode_strip", StripMode.SWAP)
     assert all(single_mode.is_strip_side_available(s) for s in StripSide)
+    window.close()
+
+
+@pytest.mark.parametrize("mode", [StripMode.SWAP, StripMode.FIXED, StripMode.VERTICAL])
+def test_the_strip_is_as_wide_as_set(mode):
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+
+    PlaylistSettings().set("playlist/single_mode_strip_width", 50)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+    assert cells[0].width() == pytest.approx(600, abs=1)
+
+    # moved by hand, kept through its other settings
+    grid.set_grid_weights(strip_weights(0.2))
+    PlaylistSettings().set("playlist/single_mode_strip_columns", 2)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+    assert cells[0].width() == pytest.approx(960, abs=1)
+
+    # until another width is set
+    PlaylistSettings().set("playlist/single_mode_strip_width", 30)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+    assert cells[0].width() == pytest.approx(840, abs=1)
+    assert grid.grid_state().strip_share is None
+    window.close()
+
+
+@pytest.mark.parametrize("mode", [StripMode.SWAP, StripMode.VERTICAL])
+def test_the_strip_is_in_the_columns_set(mode):
+    window, cells, _ctx, _grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+
+    PlaylistSettings().set("playlist/single_mode_strip_columns", 2)
+    single_mode.apply_strip()
+    QApplication.processEvents()
+
+    lefts = [c.geometry().left() for c in cells[1:]]
+    assert sorted(lefts.count(left) for left in set(lefts)) == [2, 3]
+    window.close()
+
+
+ALL_STRIPS = pytest.mark.parametrize(
+    "mode", [StripMode.SWAP, StripMode.FIXED, StripMode.VERTICAL]
+)
+
+
+def _at(widget, x, y):
+    # a point on the screen, in shares of the widget
+    return widget.mapToGlobal(QPoint(int(widget.width() * x), int(widget.height() * y)))
+
+
+@ALL_STRIPS
+def test_the_strip_is_hidden_and_shown_again_by_its_handle(mode):
+    window, cells, _ctx, grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+    cells[2].video_params.is_paused = True
+    handle = grid._strip_handle
+    QApplication.processEvents()
+    before = [c.geometry() for c in cells]
+    assert handle.isVisible()
+    assert handle.geometry().right() == window.width() - 1
+
+    QTest.mouseClick(handle, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert [c.isVisible() for c in cells] == [True] + [False] * 5
+    assert not _held_in_sight(grid)
+    assert not grid._strip_bar.isVisible()
+    assert cells[0].width() == 1200
+    # out of sight, paused as those behind the one big video are
+    assert all(c.video_params.is_paused for c in cells[1:])
+    assert grid.movable_lines() is None
+
+    QTest.mouseClick(handle, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert [c.geometry() for c in cells] == before
+    assert all(c.isVisible() for c in (cells[0], cells[1]))
+    # as they were
+    assert [c.video_params.is_paused for c in cells] == [False, False, True] + [
+        False
+    ] * 3
+    window.close()
+
+
+@ALL_STRIPS
+def test_one_dragged_from_the_strip_is_big_beside_the_big_one(mode):
+    window, cells, ctx, grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+    cells[3].video_params.is_paused = True
+    QApplication.processEvents()
+
+    # over the strip, nowhere to go
+    assert grid.big_drop_at(cells[3], _at(cells[2], 0.5, 0.5)) is None
+
+    # under it rather than beside it, where they show larger so
+    drop = grid.big_drop_at(cells[3], _at(cells[0], 0.1, 0.9))
+    assert (drop.cell, drop.place) == (cells[0], 1)
+    assert drop.indicator == DropIndicator.ARROW_DOWN
+    single_mode.enlarge(cells[3], drop.place)
+    QApplication.processEvents()
+
+    upper, lower = cells[0].geometry(), cells[3].geometry()
+    assert upper.size() == lower.size()
+    assert (upper.top(), lower.bottom()) == (0, window.height() - 1)
+    assert not cells[0].video_params.is_paused
+    assert not cells[3].video_params.is_paused
+    assert len(_held_in_sight(grid)) == (2 if mode == StripMode.FIXED else 0)
+    assert all(c.isVisible() for c in cells[:2])
+
+    # one picked now takes the place of the last, the first staying
+    ctx.active_block = cells[4]
+    single_mode.show_big()
+    assert single_mode.strip_videos().big == [cells[0], cells[4]]
+    assert cells[3].video_params.is_paused
+    # and Next Video goes past those big already
+    single_mode.next_single_video()
+    single_mode.next_single_video()
+    assert single_mode.strip_videos().big == [cells[0], cells[1]]
+    window.close()
+
+
+@ALL_STRIPS
+def test_a_big_one_closed_goes_back_in_the_strip(mode):
+    window, cells, ctx, grid, single_mode = _strip_grid(mode=mode)
+    single_mode.single_mode_on()
+    QApplication.processEvents()
+    before = [c.geometry() for c in cells]
+
+    single_mode.enlarge(cells[3], 0)
+    assert single_mode.strip_videos().big == [cells[3], cells[0]]
+    # one in the strip is for closing
+    assert not single_mode.put_back(cells[1])
+
+    # dragged back, over the strip alone
+    assert grid.big_drop_at(cells[3], _at(cells[0], 0.5, 0.5)) is None
+    drop = grid.big_drop_at(cells[3], _at(cells[1], 0.5, 0.5))
+    assert (drop.cell, drop.place) == (cells[1], None)
+
+    assert single_mode.put_back(cells[3])
+    QApplication.processEvents()
+    assert [c.geometry() for c in cells] == before
+    assert cells[3].video_params.is_paused
+    assert not cells[0].video_params.is_paused
+
+    # the last one too, the strip hidden till then
+    single_mode.toggle_collapsed()
+    assert single_mode.put_back(cells[0])
+    QApplication.processEvents()
+    assert ctx.is_single_mode
+    assert single_mode.single_mode_video() is None
+    assert grid._no_big.isVisible()
+    assert all(c.isVisible() for c in cells) or mode == StripMode.VERTICAL
+    assert single_mode.strip_videos().strip == cells
+
+    # one dragged there, or picked, is big again
+    drop = grid.big_drop_at(cells[2], _at(grid._no_big, 0.5, 0.5))
+    assert (drop.cell, drop.place) == (grid._no_big, 0)
+    ctx.active_block = cells[2]
+    single_mode.show_big()
+    QApplication.processEvents()
+    assert not grid._no_big.isVisible()
+    assert cells[2].geometry() == before[0]
+    window.close()
+
+
+def test_with_no_strip_a_big_one_is_closed():
+    window, cells, _ctx, _grid, single_mode = _strip_grid(mode=StripMode.OFF)
+    assert not single_mode.put_back(cells[0])
+    single_mode.single_mode_on()
+    assert not single_mode.put_back(cells[0])
+    assert not single_mode.is_strip_there()
+    window.close()
+
+
+@pytest.mark.parametrize("is_any_big", [True, False])
+def test_the_strip_turned_off_leaves_one_big(is_any_big):
+    window, cells, _ctx, grid, single_mode = _strip_grid()
+    single_mode.single_mode_on()
+    if is_any_big:
+        single_mode.enlarge(cells[3], 1)
+    else:
+        single_mode.put_back(cells[0])
+
+    single_mode.choose_strip(StripMode.OFF)
+    QApplication.processEvents()
+
+    big = cells[3] if is_any_big else cells[0]
+    assert [c for c in cells if c.isVisible()] == [big]
+    assert big.size() == window.size()
+    assert not grid._strip_handle.isVisible()
+    assert not grid._no_big.isVisible()
+
+    single_mode.single_mode_off()
+    QApplication.processEvents()
+    assert all(c.isVisible() for c in cells)
+    assert all(c.fill_limits[-1:] in ([], [NO_FILL_LIMIT]) for c in cells)
     window.close()

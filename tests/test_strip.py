@@ -1,12 +1,16 @@
+from itertools import pairwise
+
 import pytest
 
 from gridplayer.params.static import StripSide
 from gridplayer.utils.layout.boxes import Weights, box_rect
 from gridplayer.utils.layout.lines import Line, SnapKind
 from gridplayer.utils.layout.strip import (
-    STRIP_MOST,
+    STRIP_MOST_AT_FIRST,
     STRIP_PER_LINE,
     StripLines,
+    big_boxes,
+    big_columns,
     column_layout,
     strip_layout,
     strip_share,
@@ -68,10 +72,10 @@ def test_more_videos_take_more_lines_not_smaller_tiles():
 def test_the_strip_takes_at_most_its_share_its_tiles_then_smaller():
     strip = strip_layout(20, 1920, 1080, WIDE)
 
-    assert strip.share == STRIP_MOST
+    assert strip.share == STRIP_MOST_AT_FIRST
     # all in the strip, none over another
     for box in strip.boxes:
-        assert box.left >= 1 - STRIP_MOST - 1e-9
+        assert box.left >= 1 - STRIP_MOST_AT_FIRST - 1e-9
         assert 0 <= box.top < box.bottom <= 1
     corners = {(round(b.left, 6), round(b.top, 6)) for b in strip.boxes}
     assert len(corners) == 20
@@ -239,3 +243,162 @@ def test_the_column_s_line_snaps_where_so_many_are_in_sight():
         in_sight = 800 / strip.tile_height
         # to the pixel
         assert in_sight == pytest.approx(round(in_sight), rel=0.02)
+
+
+def _by_line(strip):
+    """How many of the strip's videos are in each line, by where it is."""
+
+    lines = {}
+    for box in strip.boxes:
+        low = round(box.left if strip.is_side else box.top, 6)
+        lines[low] = lines.get(low, 0) + 1
+    return [lines[low] for low in sorted(lines)]
+
+
+@pytest.mark.parametrize("share", [None, 0.1, 0.6])
+@pytest.mark.parametrize(
+    ("count", "columns", "expected"),
+    [
+        (7, 3, [3, 2, 2]),
+        (8, 2, [4, 4]),
+        (10, 4, [3, 3, 2, 2]),
+        (9, 1, [9]),
+        # no more columns than videos
+        (2, 5, [1, 1]),
+    ],
+)
+def test_the_columns_set_have_the_videos_evenly(count, columns, expected, share):
+    strip = strip_layout(count, 1920, 1080, WIDE, share, columns=columns)
+
+    assert _by_line(strip) == expected
+    assert len(strip.boxes) == count
+    # level with one another
+    tops = {}
+    for box in strip.boxes:
+        tops.setdefault(round(box.left, 6), round(box.top, 6))
+    assert len(set(tops.values())) == 1
+    for box in strip.boxes:
+        assert box.left >= strip.main.right - 1e-9
+        assert -1e-9 <= box.top < box.bottom <= 1 + 1e-9
+        assert box.right <= 1 + 1e-9
+
+
+def test_along_the_bottom_they_are_rows():
+    strip = strip_layout(7, 1920, 1080, WIDE, side=StripSide.BOTTOM, columns=3)
+
+    assert _by_line(strip) == [3, 2, 2]
+
+
+def test_a_strip_set_as_wide_as_most_of_the_window():
+    assert strip_layout(3, 1920, 1080, WIDE, 0.6).share == pytest.approx(0.6)
+    assert column_layout(3, 1920, 1080, WIDE, 0.6).share == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("scroll", [0, 0.5, 99])
+@pytest.mark.parametrize("side", [StripSide.RIGHT, StripSide.LEFT])
+def test_the_vertical_strip_in_columns_is_filled_a_row_at_a_time(side, scroll):
+    strip = column_layout(
+        20, 1601, 777, WIDE, 0.5, side, bar_width=12, scroll=scroll, columns=3
+    )
+    tiles = _pixels(strip, 1601, 777)
+
+    assert len({t[1] for t in tiles}) == 7
+    for row in range(7):
+        in_row = tiles[row * 3 : row * 3 + 3]
+        assert len({t[1] for t in in_row}) == 1
+        # from the left, on either side
+        lefts = [t[0] for t in in_row]
+        assert lefts == sorted(lefts)
+        for one, two in pairwise(in_row):
+            assert one[0] + one[2] == two[0]
+
+    # the strip filled across, beside the bar, to the pixel
+    first = tiles[:3]
+    assert sum(t[2] for t in first) == round(0.5 * 1601) - 12
+    assert max(t[2] for t in first) - min(t[2] for t in first) <= 1
+    if scroll == 99:
+        assert max(t[1] + t[3] for t in tiles) == 777
+
+
+def test_more_columns_where_the_rows_all_fit_has_no_bar():
+    one = column_layout(8, 1600, 800, WIDE, 0.3, bar_width=12, columns=1)
+    four = column_layout(8, 1600, 800, WIDE, 0.3, bar_width=12, columns=4)
+
+    assert one.most_scrolled > 0
+    assert four.most_scrolled == 0
+
+
+def test_the_line_put_back_goes_where_the_width_set_has_it():
+    lines = StripLines(
+        3, 1920, 1080, WIDE, main_shape=None, share=0.2, share_at_first=0.5
+    )
+    line = Line(True, 0)
+
+    assert not lines.is_even()
+    assert lines.position(line) == round(0.8 * 1920)
+    assert lines.position(line, lines.evened(line)) == 960
+
+    # not moved by hand: nothing for the grid to keep
+    unmoved = StripLines(3, 1920, 1080, WIDE, main_shape=None, share_at_first=0.5)
+    assert unmoved.is_even()
+    assert unmoved.position(line) == 960
+    assert unmoved.weights() == Weights()
+
+
+@pytest.mark.parametrize("is_column", [True, False])
+def test_the_line_snaps_with_columns_set(is_column):
+    lines = StripLines(
+        12,
+        2400,
+        800,
+        WIDE,
+        main_shape=None,
+        is_column=is_column,
+        bar_width=12,
+        columns=3,
+    )
+    line = Line(True, 0)
+    snaps = lines.snaps(line)
+
+    assert snaps
+    for target in snaps:
+        share = strip_share(lines.moved(line, target.position))
+        if is_column:
+            strip = column_layout(12, 2400, 800, WIDE, share, bar_width=12, columns=3)
+            in_sight = 800 / strip.tile_height
+            assert in_sight == pytest.approx(round(in_sight), rel=0.02)
+        else:
+            strip = strip_layout(12, 2400, 800, WIDE, share, columns=3)
+            # they just fill its length
+            assert min(b.top for b in strip.boxes) == pytest.approx(0, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("side", "line_at"), [(StripSide.RIGHT, 1440), (StripSide.LEFT, 14 + 480)]
+)
+def test_the_line_is_beside_the_strip_with_its_handle(side, line_at):
+    lines = StripLines(3, 1934, 1080, WIDE, main_shape=4 / 3, side=side, handle=14)
+    line = Line(True, 0)
+
+    assert lines.position(line) == line_at
+    assert lines.position(line, lines.moved(line, 700)) == 700 or side == (
+        StripSide.RIGHT
+    )
+    assert line_at in [round(t.position) for t in lines.snaps(line)]
+
+
+def test_big_videos_go_where_they_show_largest():
+    # beside a strip, two wide ones over one another; in a wider area, or
+    # tall ones, beside each other
+    assert big_columns([WIDE, WIDE], 1440, 1080) == 1
+    assert big_columns([WIDE, WIDE], 2560, 1080) == 2
+    assert big_columns([1 / WIDE, 1 / WIDE], 1440, 1080) == 2
+    assert big_columns([WIDE], 1440, 1080) == 1
+    assert big_columns([WIDE] * 4, 1440, 1080) == 2
+
+    # the last row's as wide as there is room for
+    assert big_boxes(3, 2) == [
+        (0, 0, 0.5, 0.5),
+        (0.5, 0, 1, 0.5),
+        (0, 0.5, 1, 1),
+    ]

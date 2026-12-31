@@ -9,7 +9,11 @@ from PyQt6.QtGui import QCursor, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
+from gridplayer.widgets.strip_handle import StripHandle
+
 WIDTH, HEIGHT = 800, 400
+# the strip's handle, along the window's edge past it
+HANDLE = StripHandle.bar_width
 
 
 def _big(d):
@@ -45,7 +49,7 @@ def _wheel(d, cell, at, dy):
 
 
 def scenario(d):
-    d.player.resize(WIDTH, HEIGHT)
+    d.player.resize(WIDTH + HANDLE, HEIGHT)
     d.pump(0.3)
     d.open(*d.media.clips)
     d.open(*d.media.clips)
@@ -122,8 +126,8 @@ def scenario(d):
 
     d.act(last, "Strip Side Left")
     d.pump(0.3)
-    d.check("on the left", d.cells[1].geometry().x() == bar.bar_width)
-    d.check("the bar too", bar.geometry().x() == 0, bar.geometry())
+    d.check("on the left", d.cells[1].geometry().x() == HANDLE + bar.bar_width)
+    d.check("the bar too", bar.geometry().x() == HANDLE, bar.geometry())
     d.shot("4_left")
     d.act(last, "Strip Side Right")
 

@@ -12,8 +12,9 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from gridplayer.params.static import StripMode
+from gridplayer.widgets.strip_handle import StripHandle
 
-# a window twice as wide as tall: the 16:9 videos' strip, at a quarter of
+# a window twice as wide as tall, its strip's handle aside: the 16:9 videos' strip, at a quarter of
 # the height a video, is 100 * 16 / 9 = 178 wide, and the big one just
 # fits at 400 * 16 / 9 = 711
 WIDTH, HEIGHT = 800, 400
@@ -70,7 +71,7 @@ def _tag(d):
 
 
 def scenario(d):
-    d.player.resize(WIDTH, HEIGHT)
+    d.player.resize(WIDTH + StripHandle.bar_width, HEIGHT)
     d.pump(0.3)
 
     d.open(*d.media.clips)

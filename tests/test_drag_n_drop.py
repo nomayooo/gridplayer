@@ -821,9 +821,13 @@ def test_twenty_pixels_out_of_the_box():
     assert default_value("player/drag_start_distance") == 20
 
 
-def test_no_video_drag_in_single_mode():
+@pytest.mark.parametrize("is_strip", [True, False])
+def test_a_video_drag_in_single_mode_only_with_a_strip(is_strip):
     manager, _parent = _make_manager()
     manager._ctx.is_single_mode = True
+    manager._ctx.commands = SimpleNamespace(
+        is_strip_there=lambda: is_strip, is_tile_pressed=lambda: False
+    )
     manager._ctx.active_block = object()
     manager._drag_start_position = QPoint(0, 0)
     move = QMouseEvent(
@@ -834,7 +838,7 @@ def test_no_video_drag_in_single_mode():
         Qt.KeyboardModifier.NoModifier,
     )
 
-    assert not manager._is_drag_started(move)
+    assert manager._is_drag_started(move) == is_strip
 
 
 class TestAPlayerADragGoesOver:
