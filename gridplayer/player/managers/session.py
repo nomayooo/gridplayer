@@ -42,6 +42,7 @@ class SessionManager(ManagerBase):
             "answer_windows": self.answer_windows,
             "windows_asker": self.windows_asker,
             "windows_teller": self.windows_teller,
+            "window_id": lambda: self._own_id,
         }
 
     @property

@@ -3,7 +3,8 @@ its number, as on the window's map, and a ring when the window is for its
 video, corners alone while its box is pointed at; and a mark of its picture
 changed, shown with the controls, or beside the number while the window is
 open (see OverlayCellMarks). And a border while it is one of the duplicates
-Find Duplicates marks (see OverlayDuplicateMark).
+Find Duplicates marks (see OverlayDuplicateMark), or for a moment once Find
+Video has gone to it (see OverlayFoundMark).
 
 Marks are on the overlay, as nothing painted in the player's window shows
 over a hardware video. While the window is open, a cell keeps its overlay up
@@ -22,6 +23,7 @@ class CellMarks(VideoBlockPart):
         self._is_picked = False
         self._is_pointed = False
         self._duplicate_color: int | None = None
+        self._is_found = False
 
     @property
     def number(self) -> int | None:
@@ -59,6 +61,16 @@ class CellMarks(VideoBlockPart):
         self._block.overlay.set_duplicate_color(color)
         self._block.keep_overlay_marks()
 
+    def set_found(self, is_found: bool):
+        """Bordered as the video Find Video went to, or no longer."""
+
+        if is_found == self._is_found:
+            return
+
+        self._is_found = is_found
+        self._block.overlay.set_is_found(is_found)
+        self._block.keep_overlay_marks()
+
     @property
     def is_picture_changed(self) -> bool:
         params = self._block.video_params
@@ -67,7 +79,8 @@ class CellMarks(VideoBlockPart):
     @property
     def is_kept(self) -> bool:
         """Whether there is anything to show with the controls out of sight:
-        only the window's marks and a duplicate's border. A picture changed
+        only the window's marks, and the border of a duplicate or of the
+        video found. A picture changed
         alone is marked only with the controls."""
 
         return (
@@ -75,6 +88,7 @@ class CellMarks(VideoBlockPart):
             or self._is_picked
             or self._is_pointed
             or self._duplicate_color is not None
+            or self._is_found
         )
 
     def sync(self):

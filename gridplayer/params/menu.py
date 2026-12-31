@@ -984,6 +984,7 @@ SECTIONS = MappingProxyType(
             ),
         ],
         "program": [
+            "Find Video",
             (
                 "Add",
                 "Add - Files",

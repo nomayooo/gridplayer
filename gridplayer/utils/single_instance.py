@@ -169,7 +169,7 @@ def is_delegated_to_primary(argv):
 
     # the running one is to come to the front, which Windows only lets a
     # process do that the user is working with, as with this one
-    _allow_foreground()
+    allow_foreground()
 
     try:
         _send_data(argv[1:])
@@ -179,7 +179,10 @@ def is_delegated_to_primary(argv):
     return True
 
 
-def _allow_foreground():
+def allow_foreground():
+    """Let another window come to the front by itself, from this one being
+    worked with."""
+
     if not env.IS_WINDOWS:
         return
 

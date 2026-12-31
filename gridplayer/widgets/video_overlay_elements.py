@@ -117,6 +117,9 @@ def loop_color(index: int) -> str:
 # the ring round a cell picked out with others, to be moved to a new window
 SELECTION_COLOR = "#2f80ed"
 
+# round the video Find Video went to
+FOUND_COLOR = "#ffd21f"
+
 # the borders of duplicates, a colour for each set of the same video: easily
 # told from one another, and from the ring of a cell picked out
 DUPLICATE_COLORS = (
@@ -2542,6 +2545,22 @@ class OverlayDuplicateMark(OverlaySelectionMark):
     @property
     def color(self):
         return QColor(DUPLICATE_COLORS[self.index % len(DUPLICATE_COLORS)])
+
+    @color.setter
+    def color(self, color):
+        # as OverlaySelectionMark: not the video's
+        self.update()
+
+
+class OverlayFoundMark(OverlaySelectionMark):
+    """The cell of the video Find Video went to, for a moment: over any other
+    mark of it."""
+
+    border_width = 10
+
+    @property
+    def color(self):
+        return QColor(FOUND_COLOR)
 
     @color.setter
     def color(self, color):

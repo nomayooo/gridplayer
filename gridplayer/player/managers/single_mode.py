@@ -87,6 +87,7 @@ class SingleModeManager(ManagerBase):
             "is_active_in_strip": self.is_active_in_strip,
             "show_big": self.show_big,
             "enlarge": self.enlarge,
+            "show_in_single_mode": self.show_in_single_mode,
             "put_back_in_strip": self.put_back,
             "is_strip_there": self.is_strip_there,
             "is_strip_collapsed": lambda: self._is_collapsed,
@@ -430,6 +431,17 @@ class SingleModeManager(ManagerBase):
         next_sv = self._find_next_single_video(self._main, is_before)
         if next_sv is None or next_sv is self._main:
             return
+
+        self._show_instead(next_sv)
+
+    def show_in_single_mode(self, vb):
+        """In Single Mode, this video big, if it isn't: to be seen at all
+        with no strip."""
+
+        if self._ctx.is_single_mode and vb not in self._big:
+            self._show_instead(vb)
+
+    def _show_instead(self, next_sv):
 
         if self.is_strip():
             self._show_big(next_sv)

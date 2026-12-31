@@ -17,6 +17,7 @@ from gridplayer.player.managers.drag_n_drop import DragNDropManager
 from gridplayer.player.managers.duplicates import DuplicatesManager
 from gridplayer.player.managers.favourites import FavouritesManager
 from gridplayer.player.managers.file_search import FileSearchManager
+from gridplayer.player.managers.find_video import FindVideoManager
 from gridplayer.player.managers.free_tiles import FreeTilesManager
 from gridplayer.player.managers.grid import GridManager
 from gridplayer.player.managers.grid_edit import GridEditManager
@@ -99,6 +100,8 @@ class Player(QWidget, ManagersManager):
             "session": SessionManager,
             # after the session, whose server it answers the other windows on
             "duplicates": DuplicatesManager,
+            # and this one
+            "find_video": FindVideoManager,
             "new_window": NewWindowManager,
             "file_search": FileSearchManager,
             "delete_files": DeleteFilesManager,
@@ -349,6 +352,9 @@ class Player(QWidget, ManagersManager):
                 ("error", "dialogs.error"),
             ],
             "delete_files": [
+                ("error", "dialogs.error"),
+            ],
+            "find_video": [
                 ("error", "dialogs.error"),
             ],
             "file_search": [

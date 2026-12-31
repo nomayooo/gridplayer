@@ -60,6 +60,7 @@ from gridplayer.widgets.video_overlay_elements import (
     OverlayCellTag,
     OverlayDropIndicator,
     OverlayDuplicateMark,
+    OverlayFoundMark,
     OverlayLabel,
     OverlayListWindowTag,
     OverlayProgressBar,
@@ -341,6 +342,9 @@ class OverlayBlock(QWidget):
         self.duplicate_mark = OverlayDuplicateMark(parent=self)
         self.duplicate_mark.hide()
 
+        self.found_mark = OverlayFoundMark(parent=self)
+        self.found_mark.hide()
+
         # its number and ring while the Video Parameters window is open, and
         # the mark of its picture changed
         self.cell_marks = OverlayCellMarks(parent=self)
@@ -362,6 +366,7 @@ class OverlayBlock(QWidget):
         layout_main.addWidget(self.selection_mark)
         # under the ring of a cell picked out, which it shows inside of
         layout_main.addWidget(self.duplicate_mark)
+        layout_main.addWidget(self.found_mark)
         layout_main.addWidget(self.cell_marks)
         layout_main.addWidget(self.drop_indicator)
         layout_main.addWidget(self.zoom_selection)
@@ -1112,6 +1117,12 @@ class OverlayBlock(QWidget):
         self.duplicate_mark.setVisible(color is not None)
         self.update()
 
+    def set_is_found(self, is_found: bool):
+        """See OverlayFoundMark."""
+
+        self.found_mark.setVisible(is_found)
+        self.update()
+
     def set_is_chrome_visible(self, visible: bool):
         self._is_chrome_visible = visible
         self._fit_controls()
@@ -1601,6 +1612,10 @@ class OverlayBlockFloating(OverlayBlock):
 
     def set_duplicate_color(self, color: int | None):
         super().set_duplicate_color(color)
+        self.refresh_opaque_mask()
+
+    def set_is_found(self, is_found: bool):
+        super().set_is_found(is_found)
         self.refresh_opaque_mask()
 
     def set_is_chrome_visible(self, visible: bool):

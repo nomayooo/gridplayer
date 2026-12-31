@@ -86,7 +86,9 @@ class SessionServer(QObject):
 
     def answer(self, request: str, provider) -> None:
         """Have provider() answer another request too, as the one for the
-        videos is. One only told something answers with an empty list."""
+        videos is. One only told something answers with an empty list. What
+        comes after the request's name and a space, if anything, is given
+        to provider(). A window too old to know the request leaves it."""
 
         self._providers[request] = provider
 
@@ -163,7 +165,7 @@ class SessionServer(QObject):
                     if request == _STOP:
                         break
 
-                    if request not in self._providers:
+                    if request.partition(" ")[0] not in self._providers:
                         continue
 
                     asked = _Asked(request)
@@ -180,7 +182,9 @@ class SessionServer(QObject):
     def _answer(self, asked: _Asked):
         # in a Qt slot: nothing let out of it
         try:
-            asked.videos = self._providers[asked.request]()
+            name, _, about = asked.request.partition(" ")
+            provider = self._providers[name]
+            asked.videos = provider(about) if about else provider()
         except Exception:
             _log.exception(f"Not answered: {asked.request}")
             asked.videos = []

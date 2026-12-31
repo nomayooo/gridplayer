@@ -3907,6 +3907,13 @@ ACTIONS = MappingProxyType(
             "icon": "add-folder",
             "func": "add_folder",
         },
+        "Find Video": {
+            "title": translate("Actions", "Find Video..."),
+            "key": "Ctrl+F",
+            "icon": "zoom",
+            # one open in any of the player's windows
+            "func": "find_video",
+        },
         "Search Files": {
             "title": translate("Actions", "Search Files..."),
             "icon": "zoom",

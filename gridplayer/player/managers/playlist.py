@@ -164,6 +164,7 @@ class PlaylistManager(ManagerBase):
             "remember_last_playlist": self.remember_last_playlist,
             "set_playlist_scratch": self.set_playlist_scratch,
             "set_window_name": self.set_window_name,
+            "window_name": self.window_name,
         }
 
     def set_window_name(self, name: str | None) -> None:
@@ -172,6 +173,14 @@ class PlaylistManager(ManagerBase):
 
         self._window_name = name or None
         self.update_window_title()
+
+    def window_name(self) -> str:
+        """The name of what is open in the window, "" for none, as in its
+        title."""
+
+        if self._saved_playlist_path is not None:
+            return self._saved_playlist_path.stem
+        return self._window_name or ""
 
     def set_playlist_scratch(self) -> None:
         self._is_scratch = True
